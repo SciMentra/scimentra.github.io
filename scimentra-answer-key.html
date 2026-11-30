@@ -5277,6 +5277,15 @@ async function renderAnswerKeyPageFromUrl() {
     }
 
     const data = snap.data() || {};
+    if (Array.isArray(data.answerKeyChunkIds) && data.answerKeyChunkIds.length) {
+      const parts = await Promise.all(data.answerKeyChunkIds.map(id =>
+        previewDb.collection('publicAnswerKeys').doc(id).get()
+      ));
+      if (parts.some(part => !part.exists || typeof part.data()?.answerKeyChunk !== 'string')) {
+        throw new Error('Incomplete answer key data');
+      }
+      data.subjects = JSON.parse(parts.map(part => part.data().answerKeyChunk).join(''));
+    }
     const subjects = data.subjects || [];
     window.__scKeyHelpContext = {
       className: data.className || '',
