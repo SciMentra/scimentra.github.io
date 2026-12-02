@@ -1032,8 +1032,9 @@
         <article class="tool-card" id="teacher-mentor-card" style="display:none">
           <div class="tool-icon">🎙️</div>
           <div class="tool-name">Teacher Mentor</div>
-          <div class="tool-desc">Build subject mastery and practise classroom teaching. After ChatGPT opens, tap its Voice icon and say: SciMentra, unlock wisdom!</div>
+          <div class="tool-desc">Build subject mastery with narrated visual board work where prepared lessons are available, or use the live ChatGPT mentor. Activate with: SciMentra, unlock wisdom!</div>
           <button type="button" class="tool-btn" data-tool="teacher-mentor">Start Teacher Mentoring</button>
+          <button type="button" class="tool-btn" data-tool="teacher-mentor-live">Live ChatGPT Mentor</button>
         </article>
         <article class="tool-card" id="personal-tutor-card" style="display:none">
           <div class="tool-icon">🎧</div>
@@ -4162,6 +4163,7 @@ default:
 
     switch (tool) {
 
+      case "teacher-mentor-live":
       case "teacher-mentor":
         if (selectedRole !== "teacher") throw new Error("Teacher Mentor is available only in teacher mode.");
         return buildTeacherMentorPrompt();
@@ -4246,6 +4248,11 @@ function openChatGPT(promptText) {
           return;
         }
 
+        if (tool === "teacher-mentor" && selectedRole === "teacher" && window.SciMentraVisualMentor) {
+          const chosen = qrSubtopicItems.length ? getSelectedQrSubtopics() : [];
+          const topic = String(topicInput.value || "").trim();
+          if (window.SciMentraVisualMentor.open(TEACHER_CONTEXT, chosen, topic, formatTeacherDisplayName(), () => openChatGPT(buildTeacherMentorPrompt()))) return;
+        }
         const prompt = buildPrompt(tool);
 
         openChatGPT(prompt);
@@ -4259,5 +4266,6 @@ function openChatGPT(promptText) {
   });
 </script>
 
+<script src="scimentra-visual-mentor.js?v=1"></script>
 </body>
 </html>
