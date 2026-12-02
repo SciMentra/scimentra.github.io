@@ -25,7 +25,7 @@ slide("What is a polygon?",["A polygon is a simple closed figure formed by line 
 slide("Sides, vertices and diagonals",["Sides: AB, BC, CD, DA.","Vertices: A, B, C, D.","Diagonals: AC and BD."],"Use quadrilateral A B C D. Name the sides in order. Each corner is a vertex. Join A to C and B to D. These diagonals connect non adjacent vertices, rather than forming sides.",path("M65 140 L105 40 L275 55 L315 140 Z")+line(65,140,275,55)+line(105,40,315,140)+label(50,159,"A")+label(92,30,"B")+label(276,45,"C")+label(318,159,"D"))
 ]},
 {title:"Angles",slides:[
-slide("An angle and its parts",["Two rays with a common endpoint form an angle.","Vertex: O; arms: OA and OB.","Angle AOB: O is the middle letter."],"Draw two rays from point O. These form an angle. Point O is its vertex. The rays O A and O B are its arms. When naming angle A O B, keep the vertex in the middle.",path("M90 145 L310 145 M90 145 L235 30")+arrow(310,145,"right")+path("M219 34 L235 30 L230 46")+path("M145 145 Q143 123 133 112")+dot(90,145)+label(68,164,"O")+label(270,135,"A")+label(204,46,"B")),
+slide("An angle and its parts",["Two rays with a common endpoint form an angle.","Vertex: O; arms: OA and OB.","Angle AOB: O is the middle letter."],"Draw two rays from point O. These form an angle. Point O is its vertex. The rays O A and O B are its arms. When naming angle A O B, keep the vertex in the middle.",line(90,145,310,145)+line(90,145,235,30)+arrow(310,145,"right")+path("M219 34 L235 30 L230 46")+path("M145 145 Q143 123 133 112")+dot(90,145)+label(68,164,"O")+label(270,135,"A")+label(204,46,"B")),
 slide("Size of an angle",["Angle size depends on the opening.","It does not depend on the drawn arm lengths."],"Draw two angles with the same opening but different drawn arm lengths. The angles are equal in size. Students sometimes think longer arms mean a larger angle. Show that it is the opening between the arms that matters.",path("M45 145 L155 145 M45 145 L112 78 M205 145 L345 145 M205 145 L325 25")+path("M75 145 Q75 132 66 124 M235 145 Q235 132 226 124"))
 ]},
 {title:"Triangles and Quadrilaterals",slides:[
@@ -38,6 +38,714 @@ slide("Chord and diameter",["A chord joins two points on the circle.","A diamete
 slide("Arc, sector and segment",["Arc: part of the circle.","Sector: bounded by two radii and an arc.","Segment: bounded by a chord and an arc."],"Draw a circle and two radii to its top and right points. Highlight the sector between them. On a second circle, show a chord and the small segment above it. Distinguish a sector, which uses radii, from a segment, which uses a chord.",'<path class="vm-shade" d="M90 95 L90 30 A65 65 0 0 1 155 95 Z"/>'+path("M90 30 A65 65 0 1 1 89.99 30 Z")+path("M90 30 L90 95 L155 95")+'<path class="vm-shade" d="M217 55 A65 65 0 0 1 319 55 Z"/>'+path("M268 30 A65 65 0 1 1 267.99 30 Z")+line(217,55,319,55)+label(60,179,"Sector")+label(236,179,"Segment"))
 ]}
 ];
+lessons[0].slides.push(slide("Worked example: count endpoints",["Line segment AB: 2 endpoints.","Ray PQ: 1 endpoint."],"",dot(65,55)+label(50,42,"A")+dot(280,55)+label(278,42,"B")+line(65,55,280,55)+dot(65,140)+label(50,129,"P")+dot(180,140)+label(176,129,"Q")+line(65,140,335,140)+arrow(335,140,"right")));
+lessons[1].slides.push(slide("Worked example: classify two figures",["Figure 1: open curve.","Figure 2: simple closed curve."],"",path("M25 120 Q70 20 145 115")+dot(25,120)+dot(145,115)+path("M230 35 L325 135 L190 135 Z")));
+lessons[2].slides.push(slide("Worked example: count diagonals",["Quadrilateral ABCD has 2 diagonals.","AC and BD."],"",path("M65 140 L105 40 L275 55 L315 140 Z")+label(50,159,"A")+label(92,30,"B")+label(276,45,"C")+label(318,159,"D")+line(65,140,275,55)+line(105,40,315,140)));
+lessons[3].slides.push(slide("Worked example: name an angle",["∠PQR: vertex Q.","Arms: QP and QR."],"",dot(90,145)+label(75,165,"Q")+line(90,145,300,145)+arrow(300,145,"right")+label(265,135,"R")+line(90,145,210,25)+path("M194 29 L210 25 L206 41")+label(180,45,"P")+path("M140 145 Q140 124 125 110")));
+lessons[4].slides.push(slide("Worked example: count the elements",["Triangle: 3 sides, 3 vertices, 3 angles.","Quadrilateral: 4 sides, 4 vertices, 4 angles."],"",path("M25 140 L80 35 L145 140 Z")+dot(25,140)+dot(80,35)+dot(145,140)+path("M195 140 L210 40 L315 40 L335 140 Z")+dot(195,140)+dot(210,40)+dot(315,40)+dot(335,140)));
+lessons[5].slides.push(slide("Worked example: find the diameter",["Radius = 4 cm","Diameter = 2 × radius","Diameter = 2 × 4 = 8 cm"],"",dot(180,95)+label(170,116,"O")+path("M180 20 A75 75 0 1 1 179.99 20 Z")+line(180,95,255,95)+label(195,84,"4 cm")+line(105,95,180,95)+label(110,84,"4 cm")+label(145,180,"8 cm")));
+const teachingCues = {
+ "A point": [
+  [
+   [
+    0
+   ],
+   "Mark a small dot on the board."
+  ],
+  [
+   [
+    1
+   ],
+   "Name this point A. A point shows an exact position and has no size.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Line segment and line": [
+  [
+   [
+    1,
+    3
+   ],
+   "First mark point A."
+  ],
+  [
+   [
+    2,
+    4
+   ],
+   "Now mark point B."
+  ],
+  [
+   [
+    0
+   ],
+   "Join A and B with a straight stroke. This is line segment A B. It has two endpoints.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    8,
+    10,
+    9,
+    11
+   ],
+   "Below it, mark C and D."
+  ],
+  [
+   [
+    5
+   ],
+   "Draw a straight line through them."
+  ],
+  [
+   [
+    6,
+    7
+   ],
+   "Add arrowheads at both ends. Line C D continues forever in both directions.",
+   [
+    1
+   ]
+  ]
+ ],
+ "A ray": [
+  [
+   [
+    1,
+    4
+   ],
+   "Mark the starting point P."
+  ],
+  [
+   [
+    2,
+    5
+   ],
+   "Mark point Q."
+  ],
+  [
+   [
+    0
+   ],
+   "Draw a straight path starting at P and passing through Q.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    3
+   ],
+   "Add an arrowhead at the extending end. The ray continues forever in that direction.",
+   [
+    1
+   ]
+  ]
+ ],
+ "What is a curve?": [
+  [
+   [
+    1
+   ],
+   "Start at this point."
+  ],
+  [
+   [
+    0
+   ],
+   "Move the chalk continuously, bending it as we draw."
+  ],
+  [
+   [
+    2
+   ],
+   "Stop here. This continuous drawing is a curve. A curve may be straight or bent.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Open curve": [
+  [
+   [
+    1,
+    3
+   ],
+   "Mark point A."
+  ],
+  [
+   [
+    0
+   ],
+   "Draw a curved path from A without returning to A."
+  ],
+  [
+   [
+    2,
+    4
+   ],
+   "Stop at B. Notice the two ends are different. This is an open curve.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Closed curve": [
+  [
+   [
+    1,
+    2
+   ],
+   "Mark the starting point A."
+  ],
+  [
+   [
+    0
+   ],
+   "Draw a continuous curved path and keep drawing until it returns to A. The ends meet. This simple closed curve encloses a region.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Inside, outside and boundary": [
+  [
+   [
+    0
+   ],
+   "Draw a simple closed curve."
+  ],
+  [
+   [
+    1,
+    2
+   ],
+   "Mark P inside the curve. This is the interior.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    3,
+    4
+   ],
+   "Mark Q outside. This is the exterior.",
+   [
+    1
+   ]
+  ],
+  [
+   [
+    5,
+    6
+   ],
+   "Mark R directly on the curve. This is the boundary.",
+   [
+    2
+   ]
+  ]
+ ],
+ "What is a polygon?": [
+  [
+   [
+    0
+   ],
+   "Draw four straight sides, one after another, returning to the starting corner."
+  ],
+  [
+   [
+    1,
+    2,
+    3,
+    4
+   ],
+   "Name the corners A, B, C and D. A polygon is a simple closed figure made only of line segments.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Sides, vertices and diagonals": [
+  [
+   [
+    0
+   ],
+   "Draw a four sided polygon."
+  ],
+  [
+   [
+    3,
+    4,
+    5,
+    6
+   ],
+   "Label its four vertices A, B, C and D. Its sides are A B, B C, C D and D A.",
+   [
+    0,
+    1
+   ]
+  ],
+  [
+   [
+    1
+   ],
+   "Join A to C."
+  ],
+  [
+   [
+    2
+   ],
+   "Join B to D. These are the two diagonals, joining non adjacent vertices.",
+   [
+    2
+   ]
+  ]
+ ],
+ "An angle and its parts": [
+  [
+   [
+    5,
+    6
+   ],
+   "Mark point O."
+  ],
+  [
+   [
+    0,
+    2,
+    7
+   ],
+   "Draw ray O A."
+  ],
+  [
+   [
+    1,
+    3,
+    8
+   ],
+   "Draw ray O B from the same point.",
+   [
+    0,
+    1
+   ]
+  ],
+  [
+   [
+    4
+   ],
+   "Mark the opening with an arc. Name it angle A O B, keeping O in the middle.",
+   [
+    2
+   ]
+  ]
+ ],
+ "Size of an angle": [
+  [
+   [
+    0
+   ],
+   "Draw two angles with the same opening, but make the second pair of arms longer."
+  ],
+  [
+   [
+    1
+   ],
+   "Mark both openings. They are equal. The length of the arms does not decide the size of an angle.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Triangle": [
+  [
+   [
+    0
+   ],
+   "Draw three straight sides and join the last side to the first."
+  ],
+  [
+   [
+    1,
+    2,
+    3
+   ],
+   "Label the corners A, B and C. Count three sides, three vertices and three angles. This is triangle A B C.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Quadrilateral": [
+  [
+   [
+    0
+   ],
+   "Draw four straight sides to make a closed figure."
+  ],
+  [
+   [
+    1,
+    2,
+    3,
+    4
+   ],
+   "Label the vertices A, B, C and D. Count four sides and four angles.",
+   [
+    0
+   ]
+  ],
+  [
+   [],
+   "A B and C D are opposite sides. B C and D A are also opposite sides.",
+   [
+    1
+   ]
+  ]
+ ],
+ "Circle, centre and radius": [
+  [
+   [
+    2,
+    4
+   ],
+   "Mark centre O."
+  ],
+  [
+   [
+    0
+   ],
+   "Draw a circle around O. Every point on the circle is equally far from O.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    3,
+    5
+   ],
+   "Mark A on the circle."
+  ],
+  [
+   [
+    1
+   ],
+   "Join O to A. This is radius O A.",
+   [
+    1
+   ]
+  ]
+ ],
+ "Chord and diameter": [
+  [
+   [
+    0
+   ],
+   "Draw a circle."
+  ],
+  [
+   [
+    3,
+    8
+   ],
+   "Mark centre O."
+  ],
+  [
+   [
+    2,
+    6,
+    7
+   ],
+   "Draw chord C D between two points on the circle.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    1,
+    4,
+    5
+   ],
+   "Draw A B through the centre. It is a diameter, twice the radius.",
+   [
+    1,
+    2
+   ]
+  ]
+ ],
+ "Arc, sector and segment": [
+  [
+   [
+    1
+   ],
+   "Draw the first circle."
+  ],
+  [
+   [
+    2
+   ],
+   "Draw two radii from its centre to the circle. The curved part between their ends is an arc.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    0,
+    6
+   ],
+   "Shade the region between the two radii and the arc. This is a sector.",
+   [
+    1
+   ]
+  ],
+  [
+   [
+    4
+   ],
+   "Draw a second circle."
+  ],
+  [
+   [
+    5
+   ],
+   "Draw a chord across it."
+  ],
+  [
+   [
+    3,
+    7
+   ],
+   "Shade the region between the chord and the arc. This is a segment.",
+   [
+    2
+   ]
+  ]
+ ],
+ "Worked example: count endpoints": [
+  [
+   [
+    0,
+    1,
+    2,
+    3
+   ],
+   "Mark A and B."
+  ],
+  [
+   [
+    4
+   ],
+   "Join the points. Count two endpoints on segment A B.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    5,
+    6,
+    7,
+    8
+   ],
+   "Mark P and Q below."
+  ],
+  [
+   [
+    9,
+    10
+   ],
+   "Draw the ray from P through Q, with an arrow. Only P is an endpoint.",
+   [
+    1
+   ]
+  ]
+ ],
+ "Worked example: classify two figures": [
+  [
+   [
+    0
+   ],
+   "Draw the first curve."
+  ],
+  [
+   [
+    1,
+    2
+   ],
+   "Mark the two separate ends. Therefore figure one is open.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    3
+   ],
+   "Draw three straight sides, joining the last side to the starting point. Figure two is a simple closed curve. Straight sides can make a closed curve too.",
+   [
+    1
+   ]
+  ]
+ ],
+ "Worked example: count diagonals": [
+  [
+   [
+    0
+   ],
+   "Draw a quadrilateral."
+  ],
+  [
+   [
+    1,
+    2,
+    3,
+    4
+   ],
+   "Name its vertices A, B, C and D."
+  ],
+  [
+   [
+    5
+   ],
+   "Join A to C, giving the first diagonal."
+  ],
+  [
+   [
+    6
+   ],
+   "Join B to D, giving the second. A quadrilateral has two diagonals.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Worked example: name an angle": [
+  [
+   [
+    0,
+    1
+   ],
+   "Mark Q as the common endpoint."
+  ],
+  [
+   [
+    2,
+    3,
+    4
+   ],
+   "Draw ray Q R."
+  ],
+  [
+   [
+    5,
+    6,
+    7
+   ],
+   "Draw ray Q P."
+  ],
+  [
+   [
+    8
+   ],
+   "Mark the opening. The angle is P Q R. Q is the vertex and must be the middle letter.",
+   [
+    0,
+    1
+   ]
+  ]
+ ],
+ "Worked example: count the elements": [
+  [
+   [
+    0
+   ],
+   "Draw a triangle."
+  ],
+  [
+   [
+    1,
+    2,
+    3
+   ],
+   "Mark each corner. Count one, two, three. There are three sides, vertices and angles.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    4
+   ],
+   "Draw a quadrilateral next to it."
+  ],
+  [
+   [
+    5,
+    6,
+    7,
+    8
+   ],
+   "Mark its four corners. Count four sides, four vertices and four angles.",
+   [
+    1
+   ]
+  ]
+ ],
+ "Worked example: find the diameter": [
+  [
+   [
+    0,
+    1,
+    2
+   ],
+   "Draw a circle with centre O."
+  ],
+  [
+   [
+    3,
+    4
+   ],
+   "Draw a radius of four centimetres.",
+   [
+    0
+   ]
+  ],
+  [
+   [
+    5,
+    6
+   ],
+   "Extend the radius in the opposite direction to make a diameter. It contains two radii.",
+   [
+    1
+   ]
+  ],
+  [
+   [
+    7
+   ],
+   "Multiply two by four. The diameter is eight centimetres.",
+   [
+    2
+   ]
+  ]
+ ]
+};
 const byTitle = new Map(lessons.map(l=>[norm(l.title),l]));
 function available(context, selected, topic) {
  if (!/(^|\s)6(?:th)?(?:\s|$)/i.test(String(context.className||"")) || !/math/i.test(context.subject||"") || norm(context.chapter)!=="basic geometrical ideas") return [];
@@ -60,23 +768,47 @@ function open(context, selected, topic, teacher, live) {
  const previousFocus=document.activeElement;
  const oldOverflow=document.body.style.overflow;document.body.style.overflow="hidden";
  function stop(){run++;playing=false;if(speech)speech.cancel();}
- function render(){
+ function render(preview=true){
   const s=lesson.slides[index];q("count").textContent="Step "+(index+1)+" of "+lesson.slides.length;
-  q("title").textContent=s.title;q("svg").innerHTML=s.art;q("svg").setAttribute("aria-label",s.title);
-  q("notes").replaceChildren(...s.board.map(t=>{const li=document.createElement("li");li.textContent=t;return li;}));
-  q("caption").textContent=s.speech;
+  q("title").textContent=s.title;q("svg").innerHTML=preview?s.art:"";q("svg").setAttribute("aria-label",s.title);
+  q("notes").replaceChildren(...(preview?s.board:[]).map(t=>{const li=document.createElement("li");li.textContent=t;return li;}));
+  q("caption").textContent=preview?"Completed board preview. Tap Play teaching to see each drawing stage.":"";
   q("prev").disabled=index===0;q("next").disabled=index===lesson.slides.length-1;
  }
  function speak(){
   if(!activated||closed)return;
-  stop();const token=run;render();
-  if(!speech||!window.SpeechSynthesisUtterance){status("Speech is unavailable in this browser. Use Next to view each board step.");return;}
-  const u=new SpeechSynthesisUtterance(lesson.slides[index].speech);u.lang="en-IN";u.rate=.91;
-  const voices=speech.getVoices();const voice=voices.find(v=>v.lang==="en-IN"&&v.localService)||voices.find(v=>v.lang==="en-IN")||voices.find(v=>v.lang.startsWith("en")&&v.localService)||voices.find(v=>v.lang.startsWith("en"));
-  if(voice)u.voice=voice;
-  u.onend=()=>{if(closed||token!==run)return;playing=false;if(index<lesson.slides.length-1){index++;speak();}else status("Lesson complete. Replay a step or choose another selected subtopic.");};
-  u.onerror=()=>{if(closed||token!==run)return;playing=false;status("Voice playback stopped or is unavailable. Tap Play teaching to retry, or use Next.");};
-  playing=true;status("Teaching in simple English.");speech.speak(u);
+  stop();const token=run;render(false);
+  const s=lesson.slides[index], stages=teachingCues[s.title];
+  const source=document.createElementNS("http://www.w3.org/2000/svg","svg");source.innerHTML=s.art;
+  const shapes=Array.from(source.children), shown=new Set(), notes=new Set();
+  const canSpeak=!!(speech&&window.SpeechSynthesisUtterance);
+  let stage=0;
+  const alive=()=>!closed&&token===run;
+  function finish(){
+   if(!alive())return;playing=false;
+   if(index<lesson.slides.length-1){index++;speak();}
+   else status("Lesson complete. Replay a step or choose another selected subtopic.");
+  }
+  function teachStage(){
+   if(!alive())return;
+   if(stage>=stages.length){finish();return;}
+   const [ids,words,boardIds=[]]=stages[stage++];
+   ids.forEach(id=>{if(shapes[id]&&!shown.has(id)){shown.add(id);q("svg").append(shapes[id].cloneNode(true));}});
+   boardIds.forEach(id=>{if(s.board[id]&&!notes.has(id)){notes.add(id);const li=document.createElement("li");li.textContent=s.board[id];q("notes").append(li);}});
+   q("caption").textContent=words;
+   q("count").textContent="Step "+(index+1)+" of "+lesson.slides.length+" · Drawing "+stage+" of "+stages.length;
+   const started=Date.now();
+   const advance=()=>{if(alive())setTimeout(()=>{if(alive())teachStage();},Math.max(250,1650-(Date.now()-started)));};
+   if(!canSpeak){setTimeout(()=>{if(alive())teachStage();},Math.max(2200,words.split(/\s+/).length*350));return;}
+   const u=new SpeechSynthesisUtterance(words);u.lang="en-IN";u.rate=.91;
+   const voices=speech.getVoices();const voice=voices.find(v=>v.lang==="en-IN"&&v.localService)||voices.find(v=>v.lang==="en-IN")||voices.find(v=>v.lang.startsWith("en")&&v.localService)||voices.find(v=>v.lang.startsWith("en"));
+   if(voice)u.voice=voice;
+   u.onend=advance;
+   u.onerror=()=>{if(!alive())return;playing=false;status("Voice playback stopped. Tap Play teaching to retry, or use Next to see the board.");};
+   speech.speak(u);
+  }
+  playing=true;status(canSpeak?"Drawing and teaching in simple English.":"Voice unavailable; showing the drawing and explanation in stages.");
+  teachStage();
  }
  function unlock(value){
   if(activated||closed)return;
@@ -86,7 +818,7 @@ function open(context, selected, topic, teacher, live) {
   q("greeting").textContent=teacher?"Welcome, "+teacher:"Welcome";
   q("context").textContent=context.className+" • "+context.subject+" • "+context.chapter;
   list.forEach(l=>{const o=document.createElement("option");o.value=l.title;o.textContent=l.title;q("topic").append(o);});
-  render();status("Choose a selected subtopic and tap Play teaching.");q("play").focus();
+  render(false);status("Choose a selected subtopic and tap Play teaching.");q("play").focus();
  }
  q("form").addEventListener("submit",e=>{e.preventDefault();unlock(q("phrase").value);});
  q("mic").onclick=()=>{
@@ -102,7 +834,7 @@ function open(context, selected, topic, teacher, live) {
  q("topic").onchange=()=>{stop();lesson=byTitle.get(norm(q("topic").value));index=0;speak();};
  q("play").onclick=speak;
  q("stop").onclick=()=>{stop();status("Paused. Play teaching restarts the current step.");};
- function move(delta){const wasPlaying=playing;stop();index=Math.max(0,Math.min(lesson.slides.length-1,index+delta));if(wasPlaying)speak();else{render();status("Tap Play teaching to hear this step.");}}
+ function move(delta){const wasPlaying=playing;stop();index=Math.max(0,Math.min(lesson.slides.length-1,index+delta));if(wasPlaying)speak();else{render(!speech||!window.SpeechSynthesisUtterance);status("Tap Play teaching to see and hear this step.");}}
  q("prev").onclick=()=>move(-1);q("next").onclick=()=>move(1);
  function close(){closed=true;stop();if(recognition){try{recognition.abort();}catch(e){}}document.body.style.overflow=oldOverflow;document.removeEventListener("keydown",key);overlay.remove();if(previousFocus)previousFocus.focus();}
  function key(e){if(e.key==="Escape")close();if(e.key==="Tab"){const f=Array.from(overlay.querySelectorAll("button,input,select")).filter(el=>!el.disabled&&el.getClientRects().length);if(!f.length)return;const first=f[0],last=f[f.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}}
