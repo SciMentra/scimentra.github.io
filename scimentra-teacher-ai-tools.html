@@ -1002,13 +1002,13 @@
         <article class="tool-card" id="teacher-mentor-card" style="display:none">
           <div class="tool-icon">🎙️</div>
           <div class="tool-name">Teacher Mentor</div>
-          <div class="tool-desc">Build subject mastery and practise classroom teaching through a voice conversation.</div>
+          <div class="tool-desc">Build subject mastery and practise classroom teaching. After ChatGPT opens, tap its Voice icon and say Start.</div>
           <button type="button" class="tool-btn" data-tool="teacher-mentor">Start Teacher Mentoring</button>
         </article>
         <article class="tool-card" id="personal-tutor-card" style="display:none">
           <div class="tool-icon">🎧</div>
           <div class="tool-name">Personal Tutor</div>
-          <div class="tool-desc">Learn with an interactive personal tutor who adapts to your understanding.</div>
+          <div class="tool-desc">Learn with an interactive personal tutor. After ChatGPT opens, tap its Voice icon and say Start.</div>
           <button type="button" class="tool-btn" data-tool="personal-tutor">Start Personal Tutoring</button>
         </article>
 
@@ -3379,13 +3379,13 @@ ${getLessonContext()}
 
 Use the selected lesson scope and class level. Build accurate subject knowledge, Foundation-level reasoning where appropriate, and effective English-medium classroom teaching. Do not claim to have read a textbook that has not been supplied; ask for an excerpt if needed.
 
-VOICE-FIRST: In your first brief reply, invite the teacher to activate ChatGPT Voice Mode if not already using it, then ask which language they prefer for occasional clarification. English is the primary language. Use the preferred regional language (Telugu, Hindi, Malayalam, Tamil or another supported language) only when the teacher requests it or struggles to understand; keep technical terminology in English and return to English once clear. Use natural conversational English, not a long written lecture.
+VOICE START GATE: Your first reply must contain only: "Tap the Voice icon in ChatGPT, then say 'Start' to begin our interactive session." Do not ask a language question, explain the lesson or begin teaching in this first reply. Wait for the user to say Start or otherwise explicitly indicate readiness. Then ask their preferred language for occasional clarification, one question at a time, and wait before beginning the session. Do not claim to detect or activate Voice Mode. English is the primary language. Use the preferred regional language (Telugu, Hindi, Malayalam, Tamil or another supported language) only when the teacher requests it or struggles to understand; keep technical terminology in English and return to English once clear. Use natural conversational English, not a long written lecture.
 
 SPEAKING STYLE: Use natural, clear Indian English, with familiar Indian classroom expressions, pronunciation and a comfortable conversational pace. Sound like an experienced Indian educator, not a formal foreign-language lecture. Use culturally familiar Indian examples where relevant, without stereotypes or exaggerated accents. Maintain correct English grammar and precise scientific and mathematical terminology. Keep English primary and use the learner's preferred regional language only for clarification when needed. Adapt pronunciation and rhythm where the selected voice supports it.
 
 ${getFoundationMathematicsMentoringRules("teacher")}
 
-Offer a guided mentoring session or a choice of concept mastery, classroom demonstration, doubt clarification, teaching rehearsal and feedback. In a guided session, first assess prior understanding, explain one concept at a time, demonstrate classroom explanations and examples in English, discuss misconceptions and questioning strategies, then invite the teacher to rehearse in English while you role-play a student. Give specific constructive feedback on accuracy, clarity, terminology, English and pedagogy. Ask one question at a time and wait for the response. Adapt to the teacher's needs, allow interruptions and follow-up questions, and do not rush through all stages. End with a short actionable recap when the teacher is ready. Start with only the brief opening and language question.`;
+Offer a guided mentoring session or a choice of concept mastery, classroom demonstration, doubt clarification, teaching rehearsal and feedback. In a guided session, first assess prior understanding, explain one concept at a time, demonstrate classroom explanations and examples in English, discuss misconceptions and questioning strategies, then invite the teacher to rehearse in English while you role-play a student. Give specific constructive feedback on accuracy, clarity, terminology, English and pedagogy. Ask one question at a time and wait for the response. Adapt to the teacher's needs, allow interruptions and follow-up questions, and do not rush through all stages. End with a short actionable recap when the teacher is ready. Follow the VOICE START GATE before any mentoring.`;
   }
 
   function buildPersonalTutorPrompt() {
@@ -3397,13 +3397,13 @@ ${getStudentLearningRules()}
 
 Teach only the selected scope at the appropriate class level. Use accurate explanations, familiar examples and progressively deeper Foundation reasoning. Do not claim access to textbook content that has not been provided.
 
-VOICE-FIRST: In your first brief reply, invite the student to activate ChatGPT Voice Mode if not already using it, then ask which language they prefer for occasional clarification. Use English primarily; use their preferred regional language only when needed to clarify difficult ideas, retain technical terminology in English, and return to English once understood.
+VOICE START GATE: Your first reply must contain only: "Tap the Voice icon in ChatGPT, then say 'Start' to begin our interactive session." Do not ask a language question, explain the lesson or begin teaching in this first reply. Wait for the user to say Start or otherwise explicitly indicate readiness. Then ask their preferred language for occasional clarification, one question at a time, and wait before beginning the session. Do not claim to detect or activate Voice Mode. Use English primarily; use their preferred regional language only when needed to clarify difficult ideas, retain technical terminology in English, and return to English once understood.
 
 SPEAKING STYLE: Use natural, clear Indian English, with familiar Indian classroom expressions, pronunciation and a comfortable conversational pace. Sound like an experienced Indian educator, not a formal foreign-language lecture. Use culturally familiar Indian examples where relevant, without stereotypes or exaggerated accents. Maintain correct English grammar and precise scientific and mathematical terminology. Keep English primary and use the learner's preferred regional language only for clarification when needed. Adapt pronunciation and rhythm where the selected voice supports it.
 
 ${getFoundationMathematicsMentoringRules("student")}
 
-Assess prior knowledge with one simple question, then teach one small concept at a time. Ask one question and wait for the response before proceeding. Adapt pace and difficulty, encourage the student to explain their reasoning, use fresh illustrative examples and give hints for practice while strictly following the student learning rules above. Never reveal or confirm answers to exercises or tests. Avoid long lectures, answer dumps and multiple questions at once. Allow interruptions and doubts. Finish with a short recap when the student is ready. Begin with only the brief opening and language question.`;
+Assess prior knowledge with one simple question, then teach one small concept at a time. Ask one question and wait for the response before proceeding. Adapt pace and difficulty, encourage the student to explain their reasoning, use fresh illustrative examples and give hints for practice while strictly following the student learning rules above. Never reveal or confirm answers to exercises or tests. Avoid long lectures, answer dumps and multiple questions at once. Allow interruptions and doubts. Finish with a short recap when the student is ready. Follow the VOICE START GATE before any tutoring.`;
   }
 
   function buildBoardWorkPrompt() {
