@@ -811,6 +811,36 @@
 </div>
 
 
+<div id="free-teacher-profile-gate" class="auth-gate" style="display:none;">
+  <div class="auth-card">
+    <div class="auth-brand">IIT &amp; NEET FOUNDATION</div>
+    <div class="auth-sub">TEACHER ACCESS</div>
+    <h2 class="auth-title">Teacher Details</h2>
+    <p class="auth-description">Enter your name and title so Teacher Mentor and other tools can address you personally. No school login is required for complimentary access.</p>
+    <form id="free-teacher-profile-form">
+      <div class="auth-field">
+        <label for="free-teacher-name">Teacher Name</label>
+        <input type="text" id="free-teacher-name" class="auth-input" placeholder="Enter teacher name" autocomplete="name" required>
+      </div>
+      <div class="auth-field">
+        <label for="free-teacher-title">Title</label>
+        <select id="free-teacher-title" class="auth-input" required>
+          <option value="">Select Title</option>
+          <option value="Sir">Sir</option>
+          <option value="Madam">Madam</option>
+          <option value="Mr.">Mr.</option>
+          <option value="Ms.">Ms.</option>
+          <option value="Mrs.">Mrs.</option>
+          <option value="Dr.">Dr.</option>
+        </select>
+      </div>
+      <button type="submit" class="auth-login-btn">Continue</button>
+      <div id="free-teacher-profile-error" class="auth-error" role="alert"></div>
+    </form>
+    <button type="button" id="free-teacher-back-btn" class="auth-back-btn">← Back</button>
+  </div>
+</div>
+
 <div id="student-profile-gate" class="auth-gate" style="display:none;">
   <div class="auth-card">
 
@@ -1428,14 +1458,61 @@ const schoolBrandName =
      currentStudentSchoolName = "";
    }
 
-  function openFreeTeacherAccess() {
+  const freeTeacherProfileGate = document.getElementById("free-teacher-profile-gate");
+  const freeTeacherProfileForm = document.getElementById("free-teacher-profile-form");
+  const freeTeacherNameInput = document.getElementById("free-teacher-name");
+  const freeTeacherTitleInput = document.getElementById("free-teacher-title");
+  const freeTeacherProfileError = document.getElementById("free-teacher-profile-error");
 
+  function openFreeTeacherAccess() {
     isFreeTeacherAccess = true;
     selectedRole = "teacher";
-
-    currentSchoolName = "SciMentra Foundation";
-    currentTeacherName = "Teacher";
+    currentTeacherName = "";
     currentTeacherTitle = "";
+    currentSchoolName = "";
+    roleGate.style.display = "none";
+    authGate.style.display = "none";
+    mainPage.style.display = "none";
+    freeTeacherProfileForm.reset();
+    freeTeacherProfileError.style.display = "none";
+    freeTeacherProfileError.textContent = "";
+    freeTeacherProfileGate.style.display = "flex";
+    freeTeacherNameInput.focus();
+  }
+
+  freeTeacherProfileForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = freeTeacherNameInput.value.trim();
+    const title = freeTeacherTitleInput.value;
+    if (!name || /^teacher$/i.test(name)) {
+      freeTeacherProfileError.textContent = "Please enter your actual name.";
+      freeTeacherProfileError.style.display = "block";
+      freeTeacherNameInput.focus();
+      return;
+    }
+    if (!["Sir", "Madam", "Mr.", "Ms.", "Mrs.", "Dr."].includes(title)) {
+      freeTeacherProfileError.textContent = "Please select your title.";
+      freeTeacherProfileError.style.display = "block";
+      freeTeacherTitleInput.focus();
+      return;
+    }
+    currentTeacherName = name;
+    currentTeacherTitle = title;
+    freeTeacherProfileGate.style.display = "none";
+    showFreeTeacherTools();
+  });
+
+  document.getElementById("free-teacher-back-btn").addEventListener("click", () => {
+    selectedRole = "";
+    isFreeTeacherAccess = false;
+    currentTeacherName = "";
+    currentTeacherTitle = "";
+    freeTeacherProfileGate.style.display = "none";
+    roleGate.style.display = "flex";
+  });
+
+  function showFreeTeacherTools() {
+    currentSchoolName = "SciMentra Foundation";
 
     schoolBrandName.textContent =
       "SciMentra Foundation";
@@ -1454,7 +1531,7 @@ const schoolBrandName =
     applyRoleUI("teacher");
 
     modeBadgeText.textContent =
-      "👨‍🏫 Complimentary Teacher Access";
+      "👨‍🏫 " + formatTeacherDisplayName() + " · Complimentary Access";
 
     teacherLogoutBtn.textContent =
       "School Login";
@@ -2262,6 +2339,14 @@ if (qrSubtopicItems.length) {
     });
   }
 
+    function formatTeacherDisplayName() {
+      const name = currentTeacherName.trim();
+      const title = currentTeacherTitle.trim();
+      return /^(Mr\.|Ms\.|Mrs\.|Dr\.)$/.test(title)
+        ? [title, name].filter(Boolean).join(" ")
+        : [name, title].filter(Boolean).join(" ");
+    }
+
     function getLessonContext() {
 
     const topic =
@@ -2282,7 +2367,7 @@ if (qrSubtopicItems.length) {
       if (currentTeacherName) {
 
         const teacherDisplayName =
-          `${currentTeacherName} ${currentTeacherTitle}`.trim();
+          formatTeacherDisplayName();
 
         text +=
           `Teacher Name: ${currentTeacherName}\n` +
@@ -2344,7 +2429,7 @@ if (qrSubtopicItems.length) {
     if (role === "teacher") {
 
            const teacherDisplayName =
-        `${currentTeacherName} ${currentTeacherTitle}`.trim();
+        formatTeacherDisplayName();
 
       modeBadgeText.textContent =
         teacherDisplayName
