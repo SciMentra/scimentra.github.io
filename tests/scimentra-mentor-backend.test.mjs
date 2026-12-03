@@ -122,3 +122,13 @@ test('a rejected replacement preserves the previously connected key',async()=>{
   const res=await handle(connectionRequest('POST','test-teacher','AIzaBadReplacementKey123456789'),f.env,{},(url,init)=>url.includes('identitytoolkit')?f.fetcher(url,init):new Response('secret upstream error',{status:400}));
   assert.equal(res.status,400);assert.equal(JSON.stringify(f.credentials.get('test-teacher')),before);assert.doesNotMatch(await res.text(),/secret upstream error/);
 });
+
+test('new AQ auth keys reach Gemini and remain encrypted',async()=>{
+  const f=await fixture(), personal='AQ.FakeAuthKeyForRegressionTestsOnly1234567890abcdef';
+  const saved=await handle(connectionRequest('POST','teacher-aq',personal),f.env,{},f.fetcher);
+  assert.equal(saved.status,200);assert.equal((await saved.json()).connected,true);
+  assert.equal(f.calls.filter(c=>c.url.includes('/interactions')).at(-1).init.headers['x-goog-api-key'],personal);
+  assert.equal(JSON.stringify(f.credentials.get('teacher-aq')).includes(personal),false);
+  const invalid=await handle(connectionRequest('POST','teacher-aq','AQ.invalid key with spaces and punctuation!'),f.env,{},f.fetcher);
+  assert.equal(invalid.status,400);
+});
