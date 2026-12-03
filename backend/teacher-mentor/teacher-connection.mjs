@@ -72,6 +72,18 @@ export async function connection(request, env, uid, fetcher, parseBody) {
   const data = await parseBody(request);
   const key = typeof data?.apiKey === "string" ? data.apiKey.trim() : "";
   if (!/^(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})$/.test(key)) reject(400,"Enter a valid Gemini API key from Google AI Studio.");
+  // A metadata-only probe distinguishes API access from generation capacity.
+  // Never save a key or label it connected based only on model metadata.
+  if (data?.checkOnly === true) {
+    const model = encodeURIComponent(env.GEMINI_MODEL);
+    const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/" + model, {
+      method:"GET",headers:{"x-goog-api-key":key},signal:AbortSignal.timeout(12000)
+    });
+    if (!response.ok) reject(response.status===429?429:response.status>=500?503:400,"Gemini model access check returned Google HTTP " + response.status + ". Key not saved.");
+    const info = await response.json();
+    if (info.name !== "models/" + env.GEMINI_MODEL) reject(502,"Unexpected model access response. Key not saved.");
+    return {checked:true,message:"Google accepted your key for model metadata (HTTP 200). Text generation is not yet verified. Key not saved."};
+  }
   // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
   const response = await geminiInteraction(env,fetcher,key,{input:"Reply with OK only."},20000);
   if (!response.ok) {
