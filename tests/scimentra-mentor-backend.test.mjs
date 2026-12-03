@@ -203,3 +203,17 @@ test('alternative GenerateContent test checks actual text without storing key',a
   const empty=await run(Response.json({candidates:[]}));assert.equal(empty.status,502);
   assert.equal(JSON.stringify([...f.credentials]),before);
 });
+
+test('Flash-Lite diagnostic uses fixed model and never stores the key',async()=>{
+  const f=await fixture(),before=JSON.stringify([...f.credentials]),key='AQ.FakeKeyForFlashLiteProbe123456';
+  const req=new Request('https://mentor.test/connection',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,'teacher-lite')},body:JSON.stringify({apiKey:key,generateContentCheck:true,flashLiteCheck:true,model:'untrusted-model'})});
+  const result=await handle(req,f.env,{},(url,init)=>{
+    if(url.includes('identitytoolkit'))return f.fetcher(url,init);
+    assert.match(url,/\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
+    assert.equal(init.headers['x-goog-api-key'],key);
+    return Response.json({candidates:[{content:{parts:[{text:'OK'}]}}]});
+  });
+  assert.equal(result.status,200);
+  const body=await result.json();assert.equal(body.checked,true);assert.match(body.message,/gemini-3\.5-flash-lite/);
+  assert.equal(JSON.stringify([...f.credentials]),before);
+});
