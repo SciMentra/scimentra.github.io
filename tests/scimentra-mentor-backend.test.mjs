@@ -132,3 +132,12 @@ test('new AQ auth keys reach Gemini and remain encrypted',async()=>{
   const invalid=await handle(connectionRequest('POST','teacher-aq','AQ.invalid key with spaces and punctuation!'),f.env,{},f.fetcher);
   assert.equal(invalid.status,400);
 });
+
+test('connection diagnostics identify Google auth errors without exposing upstream payload',async()=>{
+  const f=await fixture();
+  const res=await handle(connectionRequest('POST','test-teacher','AQ.FakeKeyForDiagnosticTest123456789'),f.env,{},(url,init)=>url.includes('identitytoolkit')?f.fetcher(url,init):Response.json({error:{status:'UNAUTHENTICATED',message:'private-provider-data',details:[{reason:'ACCESS_TOKEN_TYPE_UNSUPPORTED'}]}},{status:401}));
+  assert.equal(res.status,400);
+  const msg=(await res.json()).message;
+  assert.match(msg,/Google HTTP 401 \/ ACCESS_TOKEN_TYPE_UNSUPPORTED/);
+  assert.doesNotMatch(msg,/private-provider-data|FakeKey/);
+});
