@@ -8,6 +8,7 @@ FIREBASE_PROJECT_ID = "stpatricks-questionbank"
 TEACHER_FIREBASE_PROJECT_ID = "scimentra-teacher-mentor"
 TEACHER_FIREBASE_API_KEY = "AIzaSyDkYX7ekf2wBeSqp_2Z-lTg6pfU1In7XTk"
 GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_FALLBACK_MODEL = "gemini-3.6-flash"
 GEMINI_API_REVISION = "2026-05-20"
 
 # SciMentra pilot resources provisioned; copy this file to wrangler.toml locally.
