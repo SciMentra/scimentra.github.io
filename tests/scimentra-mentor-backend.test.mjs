@@ -8,27 +8,33 @@ const lesson = { title: 'Simple Equations', subtopic: scope.subtopic, stages: [
   { heading: 'Keep both sides balanced', board: '2x + 5 = 17', narration: 'We do the same operation on both sides.', kind: 'concept', diagram: [] },
   { heading: 'Worked solution', board: '2x = 12\nx = 6', narration: 'Subtract five, then divide by two. We obtain six.', kind: 'worked-example', diagram: [] }
 ] };
-const token = () => {
+const token = (teacher = false, uid = 'test-teacher') => {
   const encode = x => Buffer.from(JSON.stringify(x)).toString('base64url'), now = Math.floor(Date.now() / 1000);
-  return encode({ alg: 'RS256', kid: 'test-key' }) + '.' + encode({ sub: 'test-school', aud: 'test-project', iss: 'https://securetoken.google.com/test-project', iat: now - 10, exp: now + 3600 }) + '.signature-verified-by-google-mock';
+  return encode({ alg: 'RS256', kid: 'test-key' }) + '.' + encode({ sub: teacher ? uid : 'test-school', aud: teacher ? 'teacher-project' : 'test-project', iss: 'https://securetoken.google.com/' + (teacher ? 'teacher-project' : 'test-project'), iat: now - 10, exp: now + 3600, ...(teacher ? {firebase:{sign_in_provider:'google.com'}} : {}) }) + '.signature-verified-by-google-mock';
 };
-const request = (body = scope, auth = true, origin = 'https://scimentra.github.io') => new Request('https://mentor.test/lesson', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...(auth ? { Authorization: 'Bearer ' + token() } : {}) }, body: JSON.stringify(body) });
-function fixture() {
-  const storage = new Map(), calls = [];
-  const env = { ALLOWED_ORIGINS: 'https://scimentra.github.io', FIREBASE_PROJECT_ID: 'test-project', GEMINI_API_KEY: 'test-only-placeholder', GEMINI_MODEL: 'test-model',
+const request = (body = scope, auth = true, origin = 'https://scimentra.github.io') => new Request('https://mentor.test/lesson', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Teacher-Token': token(true), ...(auth ? { Authorization: 'Bearer ' + token() } : {}) }, body: JSON.stringify(body) });
+async function fixture() {
+  const storage = new Map(), calls = [], credentials = new Map();
+  const secret = Buffer.alloc(32,42), iv=Buffer.alloc(12,9);
+  const key=await crypto.subtle.importKey('raw',secret,'AES-GCM',false,['encrypt']);
+  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('test-teacher')},key,new TextEncoder().encode('test-only-placeholder'));
+  credentials.set('test-teacher',{iv:iv.toString('base64'),ciphertext:Buffer.from(ciphertext).toString('base64'),updated_at:'2026-12-01'});
+  const env = { ALLOWED_ORIGINS: 'https://scimentra.github.io', FIREBASE_PROJECT_ID: 'test-project', GEMINI_API_KEY: 'must-never-use-shared-key', GEMINI_MODEL: 'test-model', TEACHER_FIREBASE_PROJECT_ID:'teacher-project',TEACHER_FIREBASE_API_KEY:'firebase-public-key',TEACHER_KEY_ENCRYPTION:secret.toString('base64'),
+    TEACHER_DB:{prepare: sql=>({bind:(uid,...args)=>({first:async()=>credentials.get(uid)||null,run:async()=>{if(sql.startsWith('DELETE'))credentials.delete(uid);else credentials.set(uid,{iv:args[0],ciphertext:args[1],updated_at:args[2]});}})})},
     REQUEST_LIMIT: { limit: async () => ({ success: true }) }, GENERATION_LIMIT: { limit: async () => ({ success: true }) },
     LESSONS: { get: async k => storage.has(k) ? JSON.parse(storage.get(k)) : null, put: async (k, value) => storage.set(k, value) }
   };
   const fetcher = async (url, init) => {
     calls.push({ url, init });
     if (url.startsWith('https://firestore.googleapis.com/')) return Response.json({ fields: { active: { booleanValue: true }, schoolName: { stringValue: 'Test School' } } });
+    if (url.includes('identitytoolkit.googleapis.com')) { const token=JSON.parse(init.body).idToken; const p=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));return Response.json({users:[{localId:p.sub,emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]}); }
     const output = calls.filter(c => c.url.includes('/interactions')).length === 1 ? { ...lesson, title: 'Unreviewed draft' } : lesson;
     return Response.json({ status: 'completed', steps: [{ type: 'thought', signature: 'not-lesson-content' }, { type: 'model_output', content: [{ type: 'text', text: JSON.stringify(output) }] }] });
   };
-  return { env, storage, calls, fetcher };
+  return { env, storage, calls, fetcher, credentials };
 }
 test('new lessons are reviewed before saving; repeated requests reuse the reviewed lesson', async () => {
-  const f = fixture();
+  const f = await fixture();
   const first = await handle(request(), f.env, {}, f.fetcher), result = await first.json();
   assert.equal(first.status, 200); assert.equal(result.lesson.title, lesson.title); assert.equal(result.source, 'generated'); assert.equal(f.storage.size, 1);
   const upstream = f.calls.filter(c => c.url.includes('/interactions'));
@@ -39,36 +45,36 @@ test('new lessons are reviewed before saving; repeated requests reuse the review
   assert.equal((await replay.json()).source, 'saved'); assert.equal(f.calls.filter(c => c.url.includes('/interactions')).length, 2);
 });
 test('missing credentials cannot generate or read cached school lessons', async () => {
-  const f = fixture(), response = await handle(request(scope, false), f.env, {}, f.fetcher);
+  const f = await fixture(), response = await handle(request(scope, false), f.env, {}, f.fetcher);
   assert.equal(response.status, 401); assert.equal(f.calls.length, 0); assert.equal(f.storage.size, 0);
 });
 test('a decoded JWT is not sufficient: rejection by Google prevents generation', async () => {
-  const f = fixture(), urls = [];
+  const f = await fixture(), urls = [];
   const response = await handle(request(), f.env, {}, async url => { urls.push(url); return new Response('', { status: 401 }); });
   assert.equal(response.status, 401); assert.equal(urls.length, 1); assert.match(urls[0], /firestore.googleapis.com/); assert.equal(f.storage.size, 0);
 });
 test('inactive schools are denied even when their token is accepted by Google', async () => {
-  const f = fixture();
+  const f = await fixture();
   const response = await handle(request(), f.env, {}, async () => Response.json({ fields: { active: { booleanValue: false }, schoolName: { stringValue: 'Test School' } } }));
   assert.equal(response.status, 403); assert.equal(f.storage.size, 0);
 });
 test('failed academic/format review cannot populate the lesson cache', async () => {
-  const f = fixture();
-  const fetcher = async (url, init) => url.includes('firestore') ? f.fetcher(url, init) : Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ ...lesson, subtopic: 'Unselected subtopic' }) }] }] });
+  const f = await fixture();
+  const fetcher = async (url, init) => /firestore|identitytoolkit/.test(url) ? f.fetcher(url, init) : Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ ...lesson, subtopic: 'Unselected subtopic' }) }] }] });
   const response = await handle(request(), f.env, {}, fetcher);
   assert.equal(response.status, 502); assert.equal(f.storage.size, 0);
 });
 test('unapproved origins and oversized requests are rejected before model calls', async () => {
-  const f = fixture();
+  const f = await fixture();
   assert.equal((await handle(request(scope, true, 'https://unapproved.test'), f.env, {}, f.fetcher)).status, 403);
   assert.equal((await handle(request({ ...scope, extra: 'x'.repeat(9000) }), f.env, {}, f.fetcher)).status, 413);
   assert.equal(f.calls.length, 0);
 });
 test('rate limits and upstream quota failures return actionable errors without leaking provider data', async () => {
-  const f = fixture(); f.env.GENERATION_LIMIT.limit = async () => ({ success: false });
+  const f = await fixture(); f.env.GENERATION_LIMIT.limit = async () => ({ success: false });
   assert.equal((await handle(request(), f.env, {}, f.fetcher)).status, 429); assert.equal(f.storage.size, 0);
-  const g = fixture();
-  const response = await handle(request(), g.env, {}, (url, init) => url.includes('firestore') ? g.fetcher(url, init) : new Response('provider-secret-payload', { status: 429 }));
+  const g = await fixture();
+  const response = await handle(request(), g.env, {}, (url, init) => /firestore|identitytoolkit/.test(url) ? g.fetcher(url, init) : new Response('provider-secret-payload', { status: 429 }));
   assert.equal(response.status, 429); assert.doesNotMatch(await response.text(), /provider-secret-payload|test-only-placeholder/);
 });
 test('unsafe diagram data, invalid paths and unusable formulas are rejected', () => {
@@ -86,4 +92,33 @@ test('teacher entry has one integrated button; legacy teacher activation and red
   const branch = html.slice(html.indexOf('if (tool === "teacher-mentor")'), html.indexOf('const prompt = buildPrompt(tool)'));
   assert.match(branch, /SciMentraTeacherMentor.open/); assert.doesNotMatch(branch, /openChatGPT/);
   assert.match(html, /buildPersonalTutorPrompt/);
+});
+
+const connectionRequest = (method, uid, apiKey) => new Request('https://mentor.test/connection', {method,headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,uid)},...(method==='POST'?{body:JSON.stringify({apiKey})}:{})});
+test('teacher keys are encrypted, isolated and removable; no shared fallback', async()=>{
+  const f=await fixture(), personal='AIzaTeacherBKeyOnlyForTesting123';
+  const a=await handle(connectionRequest('GET','test-teacher'),f.env,{},f.fetcher);
+  const b=await handle(connectionRequest('GET','teacher-b'),f.env,{},f.fetcher);
+  assert.equal((await a.json()).connected,true);assert.equal((await b.json()).connected,false);
+  const saved=await handle(connectionRequest('POST','teacher-b',personal),f.env,{},f.fetcher);
+  assert.equal(saved.status,200);assert.equal((await saved.json()).connected,true);
+  assert.doesNotMatch(JSON.stringify(f.credentials.get('teacher-b')),new RegExp(personal));
+  const req=new Request('https://mentor.test/lesson',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json',Authorization:'Bearer '+token(),'X-Teacher-Token':token(true,'teacher-b')},body:JSON.stringify(scope)});
+  assert.equal((await handle(req,f.env,{},f.fetcher)).status,200);
+  assert.equal(f.calls.filter(c=>c.url.includes('/interactions')).at(-1).init.headers['x-goog-api-key'],personal);
+  await handle(connectionRequest('DELETE','teacher-b'),f.env,{},f.fetcher);
+  assert.equal(f.credentials.has('teacher-b'),false);assert.equal(f.credentials.has('test-teacher'),true);
+  f.storage.clear();
+  const missing=new Request('https://mentor.test/lesson',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json',Authorization:'Bearer '+token(),'X-Teacher-Token':token(true,'teacher-b')},body:JSON.stringify(scope)});
+  assert.equal((await handle(missing,f.env,{},f.fetcher)).status,409);
+});
+test('invalid teacher token cannot access or change stored keys',async()=>{
+  const f=await fixture();
+  const res=await handle(new Request('https://mentor.test/connection',{headers:{Origin:'https://scimentra.github.io','X-Teacher-Token':token(true)}}),f.env,{},async()=>new Response('',{status:401}));
+  assert.equal(res.status,401);assert.equal(f.credentials.size,1);
+});
+test('a rejected replacement preserves the previously connected key',async()=>{
+  const f=await fixture(),before=JSON.stringify(f.credentials.get('test-teacher'));
+  const res=await handle(connectionRequest('POST','test-teacher','AIzaBadReplacementKey123456789'),f.env,{},(url,init)=>url.includes('identitytoolkit')?f.fetcher(url,init):new Response('secret upstream error',{status:400}));
+  assert.equal(res.status,400);assert.equal(JSON.stringify(f.credentials.get('test-teacher')),before);assert.doesNotMatch(await res.text(),/secret upstream error/);
 });
