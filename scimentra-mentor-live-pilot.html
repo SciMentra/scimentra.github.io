@@ -37,7 +37,7 @@ function stop(message){
   if(message)status(message);
 }
 function beginInk(s){
-  const stage=stages[s.index], m=window.SciMentraMath.layoutSteps([{content:stage.board}],{x:50,y:130+s.index*110,width:850,height:100},{height:40});
+  const stage=stages[s.index], m=window.SciMentraMath.layoutSteps([{content:stage.board}],{x:45,y:127+s.index*78,width:855,height:72},{height:23,slant:.015,weight:.075,spacing:1});
   if(m.missing.length||!m.pages.length)throw Error("Board notation is not supported.");
   const paths=m.pages[0].strokes.map(st=>{const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",st.d);p.setAttribute("stroke",st.color||"#fff8e5");p.setAttribute("stroke-width",st.width||2);p.setAttribute("fill","none");p.setAttribute("stroke-linecap","round");q("ink").appendChild(p);const l=Math.max(.1,p.getTotalLength());p.style.strokeDasharray=l+" "+l;p.style.strokeDashoffset=l;return {p,l};});
   const total=paths.reduce((n,p)=>n+p.l,0);
