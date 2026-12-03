@@ -84,6 +84,20 @@ export async function connection(request, env, uid, fetcher, parseBody) {
     if (info.name !== "models/" + env.GEMINI_MODEL) reject(502,"Unexpected model access response. Key not saved.");
     return {checked:true,message:"Google accepted your key for model metadata (HTTP 200). Text generation is not yet verified. Key not saved."};
   }
+  // Independent minimal GenerateContent diagnostic. Never persist on this path.
+  if (data?.generateContentCheck === true) {
+    const model = env.GEMINI_MODEL;
+    const result = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+      method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
+      body:JSON.stringify({contents:[{parts:[{text:"Reply with OK only."}]}]}),
+      signal:AbortSignal.timeout(20000)
+    });
+    if (!result.ok) reject(result.status===429?429:result.status>=500?503:400,"GenerateContent ("+model+") returned Google HTTP "+result.status+". Key not saved.");
+    const data = await result.json();
+    const output = (data.candidates || []).flatMap(c=>c.content?.parts || []).filter(p=>!p.thought && typeof p.text==="string").map(p=>p.text).join("").trim();
+    if (!output) reject(502,"GenerateContent returned no answer. Key not saved.");
+    return {checked:true,message:"GenerateContent ("+model+") succeeded (HTTP 200) and returned text. Key not saved. The alternative API works."};
+  }
   // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
   const response = await geminiInteraction(env,fetcher,key,{input:"Reply with OK only."},20000);
   if (!response.ok) {
