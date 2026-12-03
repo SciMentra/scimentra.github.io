@@ -61,7 +61,24 @@ export async function connection(request, env, uid, fetcher, parseBody) {
     method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key,"Api-Revision":env.GEMINI_API_REVISION || "2026-05-20"},
     body:JSON.stringify({model:env.GEMINI_MODEL,store:false,input:"Reply with OK only."}),signal:AbortSignal.timeout(20000)
   });
-  if (!response.ok) reject(response.status===429?429:400,response.status===429?"Your Gemini project quota is currently exhausted.":"Gemini rejected this key or model. Check your AI Studio project and available model.");
+  if (!response.ok) {
+    // Only disclose fixed diagnostic codes; upstream messages may contain credentials or identifiers.
+    const upstream = await response.json().catch(() => null);
+    const error = upstream?.error;
+    const allowed = new Set(["ACCESS_TOKEN_TYPE_UNSUPPORTED","API_KEY_INVALID","API_KEY_SERVICE_BLOCKED","API_KEY_HTTP_REFERRER_BLOCKED","API_KEY_IP_ADDRESS_BLOCKED","API_KEY_ANDROID_APP_BLOCKED","API_KEY_IOS_APP_BLOCKED","SERVICE_DISABLED","BILLING_DISABLED","CONSUMER_INVALID","PERMISSION_DENIED","UNAUTHENTICATED","RESOURCE_EXHAUSTED","INVALID_ARGUMENT","NOT_FOUND","FAILED_PRECONDITION","UNAVAILABLE","INTERNAL","invalid_request","authentication_error","permission_error","rate_limit_error","not_found_error","server_error"]);
+    const details = Array.isArray(error?.details) ? error.details : [];
+    const candidates = [...details.map(d=>d?.reason), error?.reason, error?.status, error?.code, error?.type];
+    const reason = candidates.find(c=>allowed.has(c));
+    const status = response.status;
+    const diagnostic = " (Google HTTP " + status + (reason ? " / " + reason : "") + ")";
+    let message = "Google rejected the connection request. Check your AI Studio project and API access.";
+    if (status===401 || reason==="API_KEY_INVALID" || reason==="ACCESS_TOKEN_TYPE_UNSUPPORTED") message="Google could not authenticate this Gemini key. Check the key and its AI Studio project.";
+    else if (status===403) message="Google denied API access. Check the project's API enablement and key restrictions.";
+    else if (status===404) message="The configured Gemini model or API endpoint is unavailable for this project.";
+    else if (status===429) message="Your Gemini project quota or rate limit has been reached.";
+    else if (status>=500) message="Google's Gemini service is temporarily unavailable.";
+    reject(status===429?429:status>=500?503:400,message+diagnostic);
+  }
   if ((await response.json()).status !== "completed") reject(502,"Gemini did not complete the connection test.");
   const encrypted=await seal(key,uid,env), updatedAt=new Date().toISOString();
   await db.prepare("INSERT INTO teacher_gemini(uid,iv,ciphertext,updated_at) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at").bind(uid,encrypted.iv,encrypted.ciphertext,updatedAt).run();
