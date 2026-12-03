@@ -90,7 +90,7 @@ async function livePilotToken(request, fetcher) {
   const key = typeof input?.apiKey === "string" ? input.apiKey.trim() : "";
   if (!/^(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})$/.test(key)) fail(400,"Enter a valid personal Gemini API key.");
   const model = "gemini-3.8-live";
-  const setup = {model:"models/"+model,generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:"Charon"}}}},systemInstruction:{parts:[{text:"Mentor an adult mathematics teacher. Speak the requested short explanation faithfully in natural clear English. Do not add unrelated examples or introductions. Do not ask questions."}]}};
+  const setup = {model:"models/"+model,outputAudioTranscription:{},generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:"Charon"}}}},systemInstruction:{parts:[{text:"Mentor an adult mathematics teacher. Speak the requested short explanation faithfully in natural clear English. Do not add unrelated examples or introductions. Do not ask questions."}]}};
   const now = Date.now();
   const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
     method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
