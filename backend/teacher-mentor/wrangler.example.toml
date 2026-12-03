@@ -1,0 +1,26 @@
+name = "scimentra-teacher-mentor"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://scimentra.github.io"
+FIREBASE_PROJECT_ID = "stpatricks-questionbank"
+GEMINI_MODEL = "gemini-4-hydrogen"
+GEMINI_API_REVISION = "2026-05-20"
+
+# Create the namespace, then copy this file to wrangler.toml and insert its ID.
+[[kv_namespaces]]
+binding = "LESSONS"
+id = "REPLACE_WITH_LESSON_NAMESPACE_ID"
+
+[[ratelimits]]
+name = "REQUEST_LIMIT"
+namespace_id = "3401"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "GENERATION_LIMIT"
+namespace_id = "3402"
+simple = { limit = 2, period = 60 }
+
+# GEMINI_API_KEY is a Worker secret, never a vars entry.

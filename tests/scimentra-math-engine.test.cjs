@@ -67,6 +67,14 @@ test('very long steps continue across boards, each with its own narration and st
   assert.ok(result.pages.every(p => p.steps.length && p.steps[0].say && p.steps[0].end === p.strokes.length));
 });
 
+test('explicit board line breaks stay as separate rows, never unsupported handwriting glyphs', () => {
+  const say = 'Subtract five, then divide by two.';
+  const result = M.layoutSteps([{ content: '2x + 5 = 17\n2x = 12\nx = 6', say }]);
+  assert.equal(result.lineCount, 3);
+  assert.equal(result.pages[0].steps[0].say, say);
+  assert.ok(result.pages.flatMap(p => p.strokes).every(s => s.character !== '\n' && s.character !== '\r'));
+});
+
 test('malformed commands, extreme input and unknown elements fail explicitly', () => {
   for (const value of ['\\frac{1}', '\\sqrt{25', 'x^', '\\unknown{1}', '^2', 'x'.repeat(2001)]) assert.throws(() => M.parse(value));
   assert.throws(() => M.measure({ type: 'script', value: 'alert(1)' }));

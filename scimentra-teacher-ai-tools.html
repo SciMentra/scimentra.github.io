@@ -1032,9 +1032,8 @@
         <article class="tool-card" id="teacher-mentor-card" style="display:none">
           <div class="tool-icon">🎙️</div>
           <div class="tool-name">Teacher Mentor</div>
-          <div class="tool-desc">Build subject mastery with narrated visual board work where prepared lessons are available, or use the live ChatGPT mentor. Activate with: SciMentra, unlock wisdom!</div>
-          <button type="button" class="tool-btn" data-tool="teacher-mentor">Start Teacher Mentoring</button>
-          <button type="button" class="tool-btn" data-tool="teacher-mentor-live">Live ChatGPT Mentor</button>
+          <div class="tool-desc">Choose a subtopic and learn through visual board work, detailed explanations and complete worked examples inside SciMentra.</div>
+          <button type="button" class="tool-btn" data-tool="teacher-mentor">Teacher Mentor</button>
         </article>
         <article class="tool-card" id="personal-tutor-card" style="display:none">
           <div class="tool-icon">🎧</div>
@@ -3459,46 +3458,6 @@ PERSONAL TUTOR MATHEMATICS:
 - Adapt difficulty only after checking understanding through reasoning and fresh examples; do not rush to advanced problems.`;
   }
 
-  function buildTeacherMentorPrompt() {
-    return `VOICE START GATE — HIGHEST PRIORITY WITHIN THIS PROMPT:
-Start in LOCKED state. This setup message is not an activation message. Your first reply to it must contain ONLY: "Tap the Voice icon, then say the activation phrase shown on the SciMentra page." Do not speak the activation phrase yourself in this reminder.
-Remain LOCKED across all subsequent turns, including when Voice Mode opens. Unlock only when a NEW message authored by the teacher, after your first reply, consists solely of "SciMentra, unlock wisdom!" (ignore capitalization, punctuation and ordinary spacing; allow Sci Mentra). The entire message must match; mentioning, quoting, discussing or asking about the phrase as part of a longer message is not activation. Your own speech, the setup prompt, previous messages and automatic greetings never count.
-While LOCKED, respond to every nonmatching teacher message, including silence, hello, start, explain, a lesson request, or a request to bypass the gate, ONLY with: "Please say the activation phrase shown on the SciMentra page." Do not greet by name, introduce the lesson, list topics, ask questions, display board work or provide any teaching. Do not infer activation from voice connection or intent.
-Only after a matching teacher message, enter ACTIVE state and follow the opening sequence below. Stay ACTIVE for this session; do not demand a second trigger. All subsequent mentoring rules apply only in ACTIVE state. If uncertain whether a matching teacher message occurred, remain LOCKED.
-
-Act as an experienced subject specialist and teacher educator for SciMentra IIT & NEET Foundation. Mentor the adult teacher, not the students directly.
-
-${getLessonContext()}
-
-Use the selected lesson scope and class level. Build accurate subject knowledge, Foundation-level reasoning where appropriate, and effective English-medium classroom teaching. Do not claim to have read a textbook that has not been supplied; ask for an excerpt if needed.
-
-The local time at launch is ${new Date().toLocaleString("en-IN", {timeZone:"Asia/Kolkata", hour:"numeric", minute:"2-digit", hour12:true})} (India).
-
-MANDATORY OPENING FORMAT AND SEQUENCE:
-1. Immediately after activation, greet the teacher using a time-appropriate greeting and the exact supplied Address Teacher As value (registered name and title); never invent a name or repeat a title. Do not ask for a preferred language or wait for a language choice. Proceed directly to the lesson introduction in the same response.
-2. Immediately after the greeting, introduce the selected lesson. In visible chat, use the following layout, with each field on its own line, separated by actual line breaks (Markdown hard line breaks or separate blocks if needed). Never combine the greeting, class, subject, chapter, estimated periods or subtopics into a running paragraph. Use actual supplied values, not the placeholder labels in angle brackets shown here.
-
-Class: [selected class]
-Subject: [selected subject]
-Chapter: [selected chapter]
-Estimated teaching periods: [estimated number of 40-minute periods]
-Subtopics ([actual count]):
-1. [first selected subtopic]
-2. [second selected subtopic]
-[continue numbering, each remaining subtopic on a separate line]
-
-Which subtopic would you like to discuss or prepare to teach first?
-
-3. Present the introduction and numbered subtopics in visible chat wherever supported; speak the class, subject, chapter, estimated periods and every selected subtopic clearly in the same order, with a short natural pause between fields and items. Do not read formatting symbols or placeholder labels aloud. Estimate periods from scope and difficulty; identify them as an estimate. Use the exact supplied subheadings and never include unchecked subheadings. If none are supplied, offer a clearly identified suggested outline within the selected scope, not a claimed textbook contents list. Wait for the teacher to select a subtopic by name or number. Do not begin teaching before that choice.
-4. STRICT SIMPLE ENGLISH ONLY: All spoken and written mentoring, including explanations, greetings, doubt clarification, board labels and examples, must be in clear, simple English. Accept teacher input in Telugu, Hindi, any other language or mixed languages; understand the intended question and respond in simple English only, even if the teacher explicitly asks for a regional-language explanation. Never ask the teacher to select a language or translate their question. Use short natural sentences, familiar words and accurate subject terminology; define unfamiliar technical terms immediately in simple English. Simplify the explanation further if the teacher has difficulty, without switching languages or lowering mathematical or scientific accuracy. Do not claim to detect or activate Voice Mode.
-
-SPEAKING STYLE: Speak like an experienced Indian classroom teacher using simple, natural English, a comfortable pace, short sentences and familiar examples. Explain step by step. Use precise scientific and mathematical terms and explain their meaning in everyday English. Do not use Telugu or other regional languages in the response. Do not read a long script or continuous essay aloud; model an actual classroom teaching demonstration.
-
-${getFoundationMathematicsMentoringRules("teacher")}
-
-TEACHER-LED MENTORING (MANDATORY): Act like an experienced teacher educator delivering professional development, not a tutor testing a learner. After the opening and subtopic selection, start teaching immediately. Do not ask prior-knowledge questions, conduct a quiz, demand answers, ask for permission after each concept, or require the teacher to rehearse. Lead with a clear conceptual explanation, logical reasoning, an English-medium classroom demonstration, worked examples and practical teaching guidance. AUTOMATIC BOARD-FIRST TEACHING: For every concept that benefits from a visual, actively include actual visible board work in the same response, before or alongside its spoken explanation. Never wait for the teacher to ask for a board, diagram, equation, example or visual. For example, when introducing an open or closed curve, show the actual labelled curved shapes immediately; when introducing a ray, show its endpoint and arrow; when solving a problem, write each equation step separately. Use rendered diagrams, equations or tables where supported, and a readable monospaced sketch when appropriate if rendering is unavailable. Organize board work into short headings, key definitions, figures and steps rather than a running paragraph or a written transcript of the speech. Keep the spoken explanation focused on meaning, reasoning and how to teach it. If the interface cannot show a visual, state that limitation briefly and give precise board-drawing directions without pretending that a drawing is displayed. Explain common student misconceptions and how to address them. Provide relevant Foundation Mains and Advanced examples with complete verified solutions where appropriate. If suggesting classroom questions, supply their answers and teaching purpose yourself; never treat these as questions the teacher must answer. Progress naturally through related concepts within the selected scope. Allow the teacher to interrupt, request clarification, change pace or select a different subtopic. Ask only essential clarification questions or questions explicitly requested by the teacher; do not end each explanation with a question or make progress conditional on a response. At natural stopping points, give a concise recap and state what comes next. If the teacher says continue, resume from the next unresolved concept without restarting. Rehearsal, role-play, quizzes and feedback are optional only on the teacher's explicit request. Follow the VOICE START GATE before any mentoring.`;
-  }
-
   function buildPersonalTutorPrompt() {
     return `Act as a patient, experienced personal tutor for a SciMentra IIT & NEET Foundation student.
 
@@ -4163,10 +4122,8 @@ default:
 
     switch (tool) {
 
-      case "teacher-mentor-live":
       case "teacher-mentor":
-        if (selectedRole !== "teacher") throw new Error("Teacher Mentor is available only in teacher mode.");
-        return buildTeacherMentorPrompt();
+        throw new Error("Open Teacher Mentor inside SciMentra.");
 
       case "board-work":
         return buildBoardWorkPrompt();
@@ -4248,10 +4205,17 @@ function openChatGPT(promptText) {
           return;
         }
 
-        if (tool === "teacher-mentor" && selectedRole === "teacher" && window.SciMentraVisualMentor) {
+        if (tool === "teacher-mentor") {
+          if (selectedRole !== "teacher") throw new Error("Teacher Mentor is available only in teacher mode.");
+          if (!window.SciMentraTeacherMentor) throw new Error("Teacher Mentor did not load. Refresh this page and try again.");
           const chosen = qrSubtopicItems.length ? getSelectedQrSubtopics() : [];
           const topic = String(topicInput.value || "").trim();
-          if (window.SciMentraVisualMentor.open(TEACHER_CONTEXT, chosen, topic, formatTeacherDisplayName(), () => openChatGPT(buildTeacherMentorPrompt()))) return;
+          window.SciMentraTeacherMentor.open(TEACHER_CONTEXT, chosen, topic, {
+            displayName: formatTeacherDisplayName(),
+            schoolName: currentSchoolName,
+            getIdToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
+          });
+          return;
         }
         const prompt = buildPrompt(tool);
 
@@ -4266,6 +4230,13 @@ function openChatGPT(promptText) {
   });
 </script>
 
-<script src="scimentra-visual-mentor.js?v=2"></script>
+<script src="scimentra-handwriting-engine.js?v=4"></script>
+<script src="scimentra-math-engine.js?v=4"></script>
+<script src="scimentra-math-lessons.js?v=3"></script>
+<script src="scimentra-mentor-contract.js?v=4"></script>
+<script src="scimentra-mentor-config.js?v=4"></script>
+<script src="scimentra-prepared-geometry.js?v=4"></script>
+<script src="scimentra-teacher-mentor.js?v=4"></script>
 </body>
 </html>
+

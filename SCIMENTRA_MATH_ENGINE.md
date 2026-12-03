@@ -35,4 +35,4 @@ Run `node --test tests/scimentra-math-engine.test.cjs` for layout, bounds, notat
 
 ## Scope
 
-This stage implements mathematical rendering and worked-example playback. It does not add scientific diagrams, generated biological images, Gemini connectivity, academic validation, automatic chapter generation or saved lesson storage. Those remain subsequent stages in the agreed plan. The main Teacher Tools page is unchanged.
+This stage implements mathematical rendering and worked-example playback. The main Teacher Tools page now reuses it through the integrated Teacher Mentor. Prepared geometry and a Simple Equations example are available there without an activation phrase or ChatGPT redirect. The secure Gemini generation, automated review and KV lesson-storage source is in `backend/teacher-mentor`; it must be deployed and configured before new chapter generation is available. Realistic biological image generation remains a later stage.

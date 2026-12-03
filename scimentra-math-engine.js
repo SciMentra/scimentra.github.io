@@ -143,10 +143,11 @@
     return shifted(box(typeof content === "string" ? parse(content) : content, settings(opts)).strokes, x, baseline);
   }
   function wrap(node, width, opts) {
-    const atoms = node.type === "row" ? node.children.flatMap(n => n.type === "text" ? n.value.split(/(\s+)/).filter(Boolean).map(text) : [n]) : [node];
+    const atoms = node.type === "row" ? node.children.flatMap(n => n.type === "text" ? n.value.split(/(\r\n|[\r\n]|[^\S\r\n]+)/).filter(Boolean).map(text) : [n]) : [node];
     const lines = []; let current = [];
     const push = () => { while (current.length && current[current.length - 1].type === "text" && !current[current.length - 1].value.trim()) current.pop(); if (current.length) lines.push(row(current)); current = []; };
     for (const atom of atoms) {
+      if (atom.type === "text" && /[\r\n]/.test(atom.value)) { push(); continue; }
       const space = atom.type === "text" && !atom.value.trim();
       if (space && !current.length) continue;
       if (box(row([...current, atom]), opts).width <= width) { current.push(atom); continue; }
@@ -210,5 +211,5 @@
     }
     return { pages, missing: [...unsupported], lineCount };
   }
-  global.SciMentraMath = Object.freeze({ version: "2.0.0", parse, narrate, measure, strokeExpression, layoutSteps });
+  global.SciMentraMath = Object.freeze({ version: "2.0.1", parse, narrate, measure, strokeExpression, layoutSteps });
 })(typeof window !== "undefined" ? window : globalThis);
