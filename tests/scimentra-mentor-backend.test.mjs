@@ -141,3 +141,15 @@ test('connection diagnostics identify Google auth errors without exposing upstre
   assert.match(msg,/Google HTTP 401 \/ ACCESS_TOKEN_TYPE_UNSUPPORTED/);
   assert.doesNotMatch(msg,/private-provider-data|FakeKey/);
 });
+
+test('503 retries once on configured fallback using the same key; authentication never falls back',async()=>{
+  const {geminiInteraction}=await import('../backend/teacher-mentor/teacher-connection.mjs');
+  const env={GEMINI_MODEL:'primary',GEMINI_FALLBACK_MODEL:'backup'};
+  const seen=[];
+  const fetcher=async(url,init)=>{seen.push({model:JSON.parse(init.body).model,key:init.headers['x-goog-api-key']});return new Response('{}',{status:seen.length===1?503:200});};
+  assert.equal((await geminiInteraction(env,fetcher,'fake-test-key',{input:'OK'},10000)).status,200);
+  assert.deepEqual(seen,[{model:'primary',key:'fake-test-key'},{model:'backup',key:'fake-test-key'}]);
+  let attempts=0;
+  assert.equal((await geminiInteraction(env,async()=>{attempts++;return new Response('{}',{status:401});},'fake-test-key',{input:'OK'},10000)).status,401);
+  assert.equal(attempts,1);
+});
