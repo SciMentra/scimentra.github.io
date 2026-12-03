@@ -1,0 +1,69 @@
+// Teacher-only identity and encrypted Gemini credentials. Never trust a teacher name or a browser-supplied uid.
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+export class ConnectionError extends Error { constructor(status, message) { super(message); this.status = status; } }
+const reject = (status, message) => { throw new ConnectionError(status, message); };
+const base64 = bytes => btoa(String.fromCharCode(...bytes));
+const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+export function connectionReady(env) {
+  return !!(env.TEACHER_DB && env.TEACHER_KEY_ENCRYPTION && env.TEACHER_FIREBASE_PROJECT_ID && env.TEACHER_FIREBASE_API_KEY && env.GEMINI_MODEL);
+}
+export async function teacherIdentity(request, env, fetcher) {
+  if (!connectionReady(env)) reject(503, "Personal Gemini connections are not configured yet. Contact SciMentra.");
+  const token = request.headers.get("X-Teacher-Token") || "";
+  let p;
+  try {
+    if (token.length > 16384 || token.split(".").length !== 3) throw Error();
+    p = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    const now = Date.now()/1000;
+    if (typeof p.sub !== "string" || !p.sub || p.sub.length > 128 || p.aud !== env.TEACHER_FIREBASE_PROJECT_ID || p.iss !== "https://securetoken.google.com/" + env.TEACHER_FIREBASE_PROJECT_ID || !(p.exp > now) || !(p.iat <= now+60) || p.firebase?.sign_in_provider !== "google.com") throw Error();
+  } catch (_) { reject(401, "Sign in with your personal Google account inside Teacher Mentor."); }
+  const response = await fetcher("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(env.TEACHER_FIREBASE_API_KEY), {
+    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({idToken:token}), signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) reject(401, "Your teacher sign-in expired. Sign in again.");
+  const account = (await response.json()).users?.[0];
+  if (!account || account.localId !== p.sub || account.disabled || account.emailVerified !== true || !account.providerUserInfo?.some(x => x.providerId === "google.com")) reject(403, "A verified Google teacher account is required.");
+  return account.localId;
+}
+async function cipherKey(env) {
+  const raw = bytes(env.TEACHER_KEY_ENCRYPTION);
+  if (raw.length !== 32) reject(503, "Teacher credential storage is not configured.");
+  return crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt","decrypt"]);
+}
+async function seal(key, uid, env) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(uid)},await cipherKey(env),enc.encode(key));
+  return {iv:base64(iv),ciphertext:base64(new Uint8Array(data))};
+}
+export async function readTeacherKey(uid, env) {
+  const row = await env.TEACHER_DB.prepare("SELECT iv, ciphertext FROM teacher_gemini WHERE uid = ?").bind(uid).first();
+  if (!row) reject(409, "Connect My Gemini before generating a new lesson.");
+  try { return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes(row.iv),additionalData:enc.encode(uid)},await cipherKey(env),bytes(row.ciphertext))); }
+  catch (_) { reject(503, "Your saved connection cannot be read. Change your Gemini key."); }
+}
+export async function connection(request, env, uid, fetcher, parseBody) {
+  const db = env.TEACHER_DB;
+  if (request.method === "GET") {
+    const row = await db.prepare("SELECT updated_at FROM teacher_gemini WHERE uid = ?").bind(uid).first();
+    return {connected:!!row, updatedAt:row?.updated_at || null};
+  }
+  if (request.method === "DELETE") {
+    await db.prepare("DELETE FROM teacher_gemini WHERE uid = ?").bind(uid).run();
+    return {connected:false};
+  }
+  if (request.method !== "POST") reject(405,"Unsupported connection operation.");
+  const data = await parseBody(request);
+  const key = typeof data?.apiKey === "string" ? data.apiKey.trim() : "";
+  if (!/^[A-Za-z0-9_-]{20,512}$/.test(key)) reject(400,"Enter a valid Gemini API key from Google AI Studio.");
+  // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
+  const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key,"Api-Revision":env.GEMINI_API_REVISION || "2026-05-20"},
+    body:JSON.stringify({model:env.GEMINI_MODEL,store:false,input:"Reply with OK only."}),signal:AbortSignal.timeout(20000)
+  });
+  if (!response.ok) reject(response.status===429?429:400,response.status===429?"Your Gemini project quota is currently exhausted.":"Gemini rejected this key or model. Check your AI Studio project and available model.");
+  if ((await response.json()).status !== "completed") reject(502,"Gemini did not complete the connection test.");
+  const encrypted=await seal(key,uid,env), updatedAt=new Date().toISOString();
+  await db.prepare("INSERT INTO teacher_gemini(uid,iv,ciphertext,updated_at) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at").bind(uid,encrypted.iv,encrypted.ciphertext,updatedAt).run();
+  return {connected:true,updatedAt};
+}
