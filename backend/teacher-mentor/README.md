@@ -1,44 +1,20 @@
-# SciMentra Gemini lesson service
+# SciMentra personal Gemini connection (phase 1)
 
-This Worker implements `/lesson` for the Teacher Mentor already integrated into the GitHub Pages teacher portal. It is source code ready for deployment; it does not become a running backend merely by committing it to GitHub Pages.
+This branch extends the existing Teacher Mentor modal. QR destinations, Teacher/Student role selection, school authentication, class/chapter/subtopic selection and other tools are not replaced. Prepared lessons remain available. Cloud generation retains existing approved-school authorization and adds a separate personal Google teacher identity. An individual teacher connection does not grant school access.
 
-## Deploy once
+## Cloudflare and Firebase setup before enabling
+1. Create a **separate Firebase project** for personal teacher identity. Enable Google sign-in, add `scimentra.github.io` and the testing origin to Authorized Domains, and register a web app. Review the project's sign-in policies. Do not change the school Firebase project or grant teachers access to its Firestore. Copy the new public web config into `teacherFirebase` in `scimentra-mentor-config.js` only after testing.
+2. In Cloudflare create/reuse the lesson KV namespace, create a D1 database named `scimentra-teacher-credentials`, copy `wrangler.example.toml` to `wrangler.toml`, fill binding IDs and personal teacher Firebase project ID/web API key, and retain the original school Firebase project ID. Verify the configured Gemini model and Interactions API revision with a pilot teacher's AI Studio project. Do not silently select paid models.
+3. Apply schema: `npx wrangler d1 execute scimentra-teacher-credentials --remote --file schema.sql --config wrangler.toml`.
+4. Generate 32 cryptographically random bytes (e.g. `openssl rand -base64 32` locally) and store the value via `npx wrangler secret put TEACHER_KEY_ENCRYPTION --config wrangler.toml`. Never commit it. Back it up securely; losing it requires teacher reconnection. Never set a shared Gemini key; the Worker no longer uses it.
+5. Deploy `npx wrangler deploy --config wrangler.toml`. Set the public Worker HTTPS origin (no path) and personal Firebase config in the public config script; bump script versions. Do not enter secrets there.
+6. In the existing Teacher Mentor, sign in with Google, open AI Studio, paste a personal key and select Test Connection & Save. The test makes a small model request and can use quota or incur costs on a paid project. Disconnect deletes the encrypted stored credential; revoke compromised keys in AI Studio.
 
-1. In a Cloudflare account, create a Workers KV namespace named `SCIMENTRA_LESSONS`.
-2. Copy `wrangler.example.toml` to `wrangler.toml` and replace the namespace ID. Keep the allowed origin `https://scimentra.github.io`. Add an explicit preview origin only for controlled development. Do not use `*`.
-3. Set `GEMINI_API_KEY` as an encrypted Worker secret through the Cloudflare dashboard or `npx wrangler secret put GEMINI_API_KEY`. Never put it into GitHub source, a browser form or `vars`.
-4. Confirm the `GEMINI_MODEL` available to the Google account. The example uses `gemini-4-hydrogen` and the Interactions API revision `2026-05-20`; model availability and quota must be verified in that account. No billing or paid plan is enabled by this repository.
-5. Run `npx wrangler deploy --config wrangler.toml` from this directory. Wrangler bundles the shared mathematical renderer and lesson contract from the repository root. The existing Firebase project and `scimentraSchools/{uid}` active-school policy are reused.
-6. Set `endpoint` in `scimentra-mentor-config.js` to the returned HTTPS Worker origin, without `/lesson`, and publish that small public configuration change. It contains no secret. Bump that configuration script's query version on the teacher page when changing it.
+## Architecture
+The Worker verifies the teacher Firebase token with Google's accounts lookup and verifies the existing school token with Firestore before cloud lesson generation. D1 stores AES-GCM ciphertext with an independent random nonce and UID-bound authenticated data; the key is a Worker secret. No raw key is returned, persisted in browser storage, or placed in generated lessons. Do not enable request-body logging. Connection status means a previously successful test, not guaranteed quota or current validity. Only the authenticated teacher's own stored key is used for new model requests. Validated lesson content (no identity or key) may be shared in the existing KV cache; pending generations are isolated by teacher. Existing local/prepared playback does not consume Gemini quota.
 
-If a deployment already exists, use its endpoint and update its code/secrets instead of creating duplicates. A Cloudflare account, namespace and Gemini API key are required before generation can be enabled.
+## Verification
+Run `node --test tests/*.test.*` on Node 22. Test two separate personal Google accounts against a staging Worker, rejected school tokens, failed key replacement, disconnect, and cached replay. Verify school rules and student navigation remain unchanged. Use separate staging credentials/storage. No production endpoint or Firebase configuration is supplied in this branch.
 
-## API and access
-
-`POST /lesson` accepts exactly the lesson scope:
-
-```json
-{"className":"6th Class","board":"IIT & NEET Foundation","subject":"Math IIT","chapter":"Introduction to Algebra","subtopic":"Constants and Variables"}
-```
-
-The browser forwards the existing signed-in school's Firebase ID token in the Authorization header. The Worker first bounds the request and token, then asks Google's Firestore REST API to read that school's record using the token. Google verifies the token and applies the existing database rules. `active` must be true and `schoolName` must be configured. A forged decoded JWT alone never grants access. This must be tested against the live Firebase project's security rules during deployment.
-
-Prepared lessons remain available under the portal's existing teacher access rules. The existing complimentary algebra chapter includes a prepared Simple Equations lesson. New cloud generation requires an approved school login; anonymous generation is not exposed. Student tools and their access rules are unchanged.
-
-The Worker checks a versioned KV cache, then calls Gemini to generate a structured lesson and separately review/correct it. Mathematical notation and diagram shapes are validated before saving. Reuse avoids generation calls for a saved lesson. Automated review does not prove academic correctness. No teacher names, school names, passwords or ID tokens are sent to Gemini; only the lesson scope and draft content are sent.
-
-The service requires request and generation rate-limit bindings, rejects unapproved origins, limits payload size, cancels slow upstream requests, stores only validated lesson data, and never returns upstream secrets or raw error payloads. Cloudflare's rate limits are approximate; they are not a hard global spending cap. Configure provider quotas according to the account's budget.
-
-## Status and verification
-
-`GET /health` with an allowed Origin returns whether the required bindings and secrets are present. This checks configuration presence, not Gemini key validity or Firebase authorization. Run `node --test tests/scimentra-mentor-backend.test.mjs` from the repository root for mocked generation, storage, authentication rejection and validation checks. After deploying, verify one live request with an approved school account, cached replay, and rate-limit behaviour.
-
-Current biology support is schematic primitives only. Realistic generated biology images and teacher question answering are separate stages; this change does not claim to implement them.
-
-## Primary API references
-
-- [Gemini structured output](https://aistudio.google.com/docs/structured-output)
-- [Gemini Interactions quickstart](https://aistudio.google.com/docs/get-started)
-- [Firestore REST authentication](https://firebase.google.com/docs/firestore/use-rest-api)
-- [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
-- [Cloudflare rate-limit bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+## Remaining stages
+The existing board renderer and prepared lesson player remain unchanged, including its current browser voice. Gemini Live audio, natural male voice, real-time synchronization and interruption, Physics/Chemistry expansion, realistic Biology visuals and media storage are separate work. This phase does not deploy a Worker or claim live voice integration.
