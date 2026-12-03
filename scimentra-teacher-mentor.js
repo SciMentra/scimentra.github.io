@@ -3,7 +3,7 @@
   "use strict";
   const ns = "http://www.w3.org/2000/svg", C = global.SciMentraMentorContract, M = global.SciMentraMath, E = global.SciMentraHandwriting;
   const colors = { white: "#fff8e5", yellow: "#ffda82", green: "#a9edc7" };
-  let openSession = null;
+  let openSession = null, pickerSequence = 0;
   function prepared(scope) {
     if (/(^|\s)6(?:th)?(?:\s|$)/i.test(scope.className) && /math/i.test(scope.subject) && ["introduction to algebra", "inroduction to algebra"].includes(C.norm(scope.chapter)) && C.norm(scope.subtopic) === "simple equations" && global.SciMentraMathLessons) {
       const source = global.SciMentraMathLessons.algebra;
@@ -78,7 +78,7 @@
     const scopeBase = { ...context, board: context.board || "IIT & NEET Foundation" };
     C.scope({ ...scopeBase, subtopic: headings[0] });
     const overlay = document.createElement("div"); overlay.className = "tm-overlay"; overlay.setAttribute("role", "dialog"); overlay.setAttribute("aria-modal", "true"); overlay.setAttribute("aria-label", "Teacher Mentor");
-    overlay.innerHTML = '<section class="tm-panel"><header class="tm-header"><div><strong>Teacher Mentor</strong><p data-tm="greeting"></p></div><button data-tm="close" aria-label="Close Teacher Mentor">Close</button></header><div class="tm-context" data-tm="context"></div><label class="tm-topic">Choose a subtopic <select data-tm="topic"><option value="">Choose a subtopic</option></select></label><div class="tm-board" data-tm="shell"><svg width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="63" data-tm="heading"></text><g data-tm="ink"></g><circle data-tm="pen" r="3" fill="#ffda82" visibility="hidden"/><text class="tm-footer" x="42" y="500" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to begin</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay">Play lesson</button><button data-tm="fspause" disabled>Pause</button><button data-tm="exit">Exit full screen</button></div></div><p class="tm-caption" data-tm="caption" aria-live="polite"></p><div class="tm-controls"><button data-tm="play" disabled>Play lesson</button><button data-tm="pause" disabled>Pause</button><button data-tm="previous" disabled>Previous step</button><button data-tm="next" disabled>Next step</button><button data-tm="preview" disabled>Show board</button><button data-tm="full">Full screen</button></div><div class="tm-settings"><label><input type="checkbox" data-tm="voice" checked> Live voice</label><label>Voice <select data-tm="voices"><option value="">Auto · prefer male English</option></select></label><label>Pace <select data-tm="pace"><option value=".75">Slow</option><option value="1" selected>Normal</option><option value="1.4">Fast</option></select></label></div><p class="tm-status" data-tm="status" role="status"></p></section>';
+    overlay.innerHTML = '<section class="tm-panel"><header class="tm-header"><div><strong>Teacher Mentor</strong><p data-tm="greeting"></p></div><button data-tm="close" aria-label="Close Teacher Mentor">Close</button></header><div class="tm-context" data-tm="context"></div><div class="tm-topic"><span class="tm-topic-label">Choose a subtopic</span><div class="tm-topic-picker" data-tm="topicPicker"><button type="button" class="tm-topic-trigger" data-tm="topic" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a subtopic" value=""><span class="tm-topic-value" data-tm="topicValue">Select a subtopic to begin</span><svg class="tm-chevron" aria-hidden="true" viewBox="0 0 20 20" width="20" height="20"><path d="M5 7.5 10 12.5 15 7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="tm-topic-menu" data-tm="topicMenu" hidden><div class="tm-topic-search-wrap"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input class="tm-topic-search" data-tm="topicSearch" type="search" placeholder="Search subtopics…" aria-label="Search subtopics" autocomplete="off" spellcheck="false"></div><div class="tm-topic-options" data-tm="topicOptions" role="listbox" aria-label="Chapter subtopics"></div><p class="tm-topic-empty" data-tm="topicEmpty" hidden>No matching subtopics. Try another word.</p><p class="tm-topic-count" data-tm="topicCount" role="status"></p></div></div></div><div class="tm-board" data-tm="shell"><svg width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="63" data-tm="heading"></text><g data-tm="ink"></g><circle data-tm="pen" r="3" fill="#ffda82" visibility="hidden"/><text class="tm-footer" x="42" y="500" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to begin</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay">Play lesson</button><button data-tm="fspause" disabled>Pause</button><button data-tm="exit">Exit full screen</button></div></div><p class="tm-caption" data-tm="caption" aria-live="polite"></p><div class="tm-controls"><button data-tm="play" disabled>Play lesson</button><button data-tm="pause" disabled>Pause</button><button data-tm="previous" disabled>Previous step</button><button data-tm="next" disabled>Next step</button><button data-tm="preview" disabled>Show board</button><button data-tm="full">Full screen</button></div><div class="tm-settings"><label><input type="checkbox" data-tm="voice" checked> Live voice</label><label>Voice <select data-tm="voices"><option value="">Auto · prefer male English</option></select></label><label>Pace <select data-tm="pace"><option value=".75">Slow</option><option value="1" selected>Normal</option><option value="1.4">Fast</option></select></label></div><p class="tm-status" data-tm="status" role="status"></p></section>';
     document.body.appendChild(overlay);
     const q = key => overlay.querySelector('[data-tm="' + key + '"]');
     const oldFocus = document.activeElement, oldOverflow = document.body.style.overflow;
@@ -88,7 +88,7 @@
     for (const [label, value] of [["Class", context.className], ["Subject", context.subject], ["Chapter", context.chapter], ["School", profile.schoolName]]) {
       if (!value) continue; const p = document.createElement("p"); p.textContent = label + ": " + value; q("context").appendChild(p);
     }
-    headings.forEach(title => { const option = document.createElement("option"); option.value = title; option.textContent = title; q("topic").appendChild(option); });
+    installTopicPicker();
     let frames = [], frameIndex = 0, cursor = 0, running = false, busy = false, closed = false, epoch = 0, loading = 0, controller = null, drawCancel = null, speechCancel = null, selectedVoices = [], failedVoice = false, interrupted = false;
     const synth = global.speechSynthesis;
     const status = message => { q("status").textContent = message; };
@@ -202,7 +202,7 @@
       }
     }
     function move(delta) { stop(); frameIndex = Math.max(0, Math.min(frames.length - 1, frameIndex + delta)); cursor = 0; interrupted = false; render(0); update(); q("caption").textContent = frames[frameIndex].narration; q("fullcaption").textContent = ""; status("Tap Play lesson to see and hear this step."); }
-    q("topic").onchange = choose;
+
     q("play").onclick = q("fsplay").onclick = () => frames.length ? safePlay() : choose();
     q("pause").onclick = q("fspause").onclick = () => { stop(); interrupted = true; render(cursor); update(); status("Paused. Resume repeats this teaching step with its explanation."); };
     q("previous").onclick = () => move(-1); q("next").onclick = () => move(1);
@@ -210,8 +210,55 @@
     q("voice").onchange = () => { if (!q("voice").checked && speechCancel) { speechCancel(); if (synth) synth.cancel(); } };
     q("full").onclick = async () => { try { await q("shell").requestFullscreen(); } catch (_) { q("shell").classList.add("tm-theater"); } };
     q("exit").onclick = () => { q("shell").classList.remove("tm-theater"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
-    function close() { if (closed) return; closed = true; loading++; stop(); if (controller) controller.abort(); if (synth && synth.removeEventListener) synth.removeEventListener("voiceschanged", refreshVoices); document.removeEventListener("keydown", key); global.removeEventListener("pagehide", close); document.body.style.overflow = oldOverflow; overlay.remove(); if (oldFocus) oldFocus.focus(); if (openSession === close) openSession = null; }
+    function visibleTopics() { return Array.from(q("topicOptions").children).filter(el => !el.hidden); }
+    function filterTopics() {
+      const query = C.norm(q("topicSearch").value);
+      for (const option of q("topicOptions").children) option.hidden = !C.norm(option.value).includes(query);
+      const count = visibleTopics().length;
+      q("topicEmpty").hidden = count > 0;
+      q("topicCount").textContent = count === headings.length ? count + (count === 1 ? " subtopic" : " subtopics") : count + " of " + headings.length + " subtopics";
+    }
+    function closeTopics(restoreFocus = false) {
+      q("topicMenu").hidden = true; q("topic").setAttribute("aria-expanded", "false");
+      if (restoreFocus) q("topic").focus({ preventScroll: true });
+    }
+    function openTopics(focusSearch = true) {
+      q("topicSearch").value = ""; filterTopics(); q("topicMenu").hidden = false; q("topic").setAttribute("aria-expanded", "true");
+      if (focusSearch) q("topicSearch").focus({ preventScroll: true });
+      else { const options = visibleTopics(); (options.find(el => el.value === q("topic").value) || options[0] || q("topicSearch")).focus({ preventScroll: true }); }
+    }
+    function selectTopic(title) {
+      q("topic").value = title; q("topicValue").textContent = title; q("topic").classList.add("has-selection"); q("topic").setAttribute("aria-label", "Choose a subtopic: " + title);
+      for (const option of q("topicOptions").children) option.setAttribute("aria-selected", String(option.value === title));
+      closeTopics(true); choose();
+    }
+    function outsidePicker(event) { if (!q("topicPicker").contains(event.target)) closeTopics(); }
+    function installTopicPicker() {
+      const id = "tm-subtopics-" + (++pickerSequence); q("topicOptions").id = id; q("topic").setAttribute("aria-controls", id);
+      headings.forEach((title, index) => {
+        const option = document.createElement("button"); option.type = "button"; option.className = "tm-topic-option"; option.value = title; option.tabIndex = -1; option.setAttribute("role", "option"); option.setAttribute("aria-selected", "false");
+        const number = document.createElement("span"); number.className = "tm-option-number"; number.textContent = index + 1; number.setAttribute("aria-hidden", "true");
+        const name = document.createElement("span"); name.className = "tm-option-name"; name.textContent = title;
+        const check = document.createElement("span"); check.className = "tm-option-check"; check.textContent = "✓"; check.setAttribute("aria-hidden", "true");
+        option.append(number, name, check); option.onclick = () => selectTopic(title); q("topicOptions").appendChild(option);
+      });
+      q("topic").onclick = () => q("topicMenu").hidden ? openTopics() : closeTopics();
+      q("topic").onkeydown = event => { if (["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); openTopics(false); } };
+      q("topicSearch").oninput = filterTopics;
+      q("topicMenu").onkeydown = event => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeTopics(true); return; }
+        const options = visibleTopics(), index = options.indexOf(document.activeElement);
+        if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && options.length) {
+          if ((event.key === "Home" || event.key === "End") && document.activeElement === q("topicSearch")) return;
+          event.preventDefault(); const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : event.key === "ArrowDown" ? (index + 1) % options.length : index <= 0 ? options.length - 1 : index - 1;
+          options[next].focus({ preventScroll: true }); options[next].scrollIntoView({ block: "nearest" });
+        } else if (event.key === "Enter" && document.activeElement === q("topicSearch") && options.length) { event.preventDefault(); selectTopic(options[0].value); }
+      };
+      document.addEventListener("pointerdown", outsidePicker); filterTopics();
+    }
+    function close() { if (closed) return; closed = true; loading++; stop(); if (controller) controller.abort(); if (synth && synth.removeEventListener) synth.removeEventListener("voiceschanged", refreshVoices); document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", outsidePicker); global.removeEventListener("pagehide", close); document.body.style.overflow = oldOverflow; overlay.remove(); if (oldFocus) oldFocus.focus(); if (openSession === close) openSession = null; }
     function key(event) {
+      if (event.key === "Escape" && !q("topicMenu").hidden) { event.preventDefault(); closeTopics(true); return; }
       if (event.key === "Escape") { if (q("shell").classList.contains("tm-theater")) q("shell").classList.remove("tm-theater"); else if (!document.fullscreenElement) close(); }
       if (event.key === "Tab") {
         const controls = Array.from(overlay.querySelectorAll("button,select,input")).filter(el => !el.disabled && el.getClientRects().length), first = controls[0], last = controls[controls.length - 1];
@@ -221,11 +268,12 @@
     q("close").onclick = close; document.addEventListener("keydown", key); global.addEventListener("pagehide", close); openSession = close;
     if (synth) { refreshVoices(); if (synth.addEventListener) synth.addEventListener("voiceschanged", refreshVoices); }
     status("Choose one of your selected subtopics. Its visual explanation will open here."); update(); q("topic").focus();
-    if (headings.length === 1) { q("topic").value = headings[0]; choose(); }
+    if (headings.length === 1) selectTopic(headings[0]);
     return true;
   }
   const style = document.createElement("style");
   style.textContent = '.tm-overlay{position:fixed;inset:0;z-index:100000;background:#08221ce8;display:flex;justify-content:center;padding:12px;font:16px/1.45 system-ui,sans-serif;color:#183e33}.tm-overlay [hidden]{display:none!important}.tm-panel{background:#f0f5f2;border-radius:14px;width:min(1180px,100%);overflow:auto;padding:16px}.tm-header{display:flex;justify-content:space-between;align-items:start;gap:10px;background:transparent!important;padding:0!important;color:#183e33!important}.tm-header strong{font-size:22px}.tm-header p{margin:4px 0 10px}.tm-context{margin:4px 0 12px}.tm-context p{margin:2px 0;font-size:14px}.tm-topic{display:block;font-weight:650;margin:8px 0 12px}.tm-overlay button,.tm-overlay select{font:600 14px system-ui;border:1px solid #b4c9bd;border-radius:8px;background:white;color:#174e3a;padding:10px 12px;min-height:44px;max-width:100%}.tm-overlay button{cursor:pointer}.tm-overlay button:disabled{opacity:.45;cursor:default}.tm-overlay button:focus-visible,.tm-overlay select:focus-visible{outline:3px solid #d5aa48;outline-offset:2px}.tm-topic select{display:block;width:100%;margin-top:5px}.tm-board{position:relative;background:radial-gradient(ellipse at 45% 30%,#214a3d,#112d24);aspect-ratio:16/9;border:4px solid #9a7853;border-radius:9px;overflow:hidden}.tm-board svg{display:block;width:100%;height:100%}.tm-brand{font:14px system-ui;fill:#aacbbb}.tm-heading{font:600 19px system-ui;fill:#ffda82}.tm-footer{font:13px system-ui;fill:#a9c6b6}.tm-hint{position:absolute;top:44%;left:10%;right:10%;text-align:center;color:#d2e0d7;font-size:clamp(14px,2vw,23px)}.tm-caption{font-size:16px;min-height:3em;margin:12px 0}.tm-controls,.tm-settings{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.tm-controls button:first-child{background:#17644f;color:#fff}.tm-settings{gap:12px;font-size:14px}.tm-settings select{max-width:260px}.tm-status{font-size:14px;min-height:1.5em;color:#456554}.tm-fullcaption,.tm-fscontrols{display:none}.tm-board:fullscreen,.tm-board.tm-theater{width:100%;height:100%;background:#112d24;aspect-ratio:auto;border:0;border-radius:0}.tm-board.tm-theater{position:fixed;inset:0;z-index:100001}.tm-board:fullscreen .tm-fullcaption,.tm-board.tm-theater .tm-fullcaption{display:block;position:absolute;bottom:58px;left:5%;right:5%;background:#102b24ed;color:white;border-radius:8px;padding:7px 12px;font-size:clamp(12px,1.4vw,18px);text-align:center;max-height:6em;overflow:auto}.tm-board:fullscreen .tm-fullcaption:empty,.tm-board.tm-theater .tm-fullcaption:empty{display:none}.tm-board:fullscreen .tm-fscontrols,.tm-board.tm-theater .tm-fscontrols{display:flex;position:absolute;bottom:8px;right:10px;gap:6px}.tm-fscontrols button{background:#1a4338ed;color:white}.tm-settings input{accent-color:#17644f}@media(max-width:600px){.tm-overlay{padding:0}.tm-panel{padding:10px;border-radius:0}.tm-header strong{font-size:20px}.tm-caption{font-size:15px}.tm-context p{font-size:14px}.tm-settings select{max-width:210px}}';
+  style.textContent += '.tm-topic-label{display:block;margin-bottom:7px;font-size:14px;color:#355c4c}.tm-topic-picker{position:relative}.tm-overlay .tm-topic-trigger{width:100%;min-height:58px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;text-align:left;background:#fff;border:1px solid #b9cfc1;border-radius:12px;font-size:16px;font-weight:600;color:#607a6c;box-shadow:0 2px 5px #153e2810}.tm-overlay .tm-topic-trigger.has-selection{color:#174e3a}.tm-topic-trigger:hover{border-color:#49876a}.tm-topic-trigger[aria-expanded="true"]{border-color:#216b4c;box-shadow:0 0 0 3px #216b4c18}.tm-topic-value{overflow-wrap:anywhere;flex:1}.tm-chevron{flex:none;transition:transform .15s}.tm-topic-trigger[aria-expanded="true"] .tm-chevron{transform:rotate(180deg)}.tm-topic-menu{position:absolute;z-index:12;top:calc(100% + 7px);left:0;right:0;background:white;border:1px solid #c5d8cc;border-radius:13px;box-shadow:0 14px 40px #0c352332;overflow:hidden;padding:8px}.tm-topic-search-wrap{display:flex;align-items:center;gap:9px;margin:2px 3px 8px;padding:0 11px;border:1px solid #d4e0d8;border-radius:9px;color:#648775;background:#f5f8f6}.tm-topic-search-wrap:focus-within{border-color:#28764f;box-shadow:0 0 0 2px #28764f15}.tm-overlay .tm-topic-search{width:100%;min-width:0;min-height:44px;border:0!important;outline:0!important;box-shadow:none!important;background:transparent;padding:10px 0!important;color:#183e33;font:16px system-ui;border-radius:0}.tm-topic-options{max-height:260px;max-height:min(260px,38vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#a2bfae transparent}.tm-overlay .tm-topic-option{display:flex;align-items:center;gap:11px;width:100%;border:0;border-radius:8px;min-height:50px;padding:11px 12px;margin:2px 0;text-align:left;font-size:15px;font-weight:550;color:#244f3b;background:white}.tm-overlay .tm-topic-option:hover,.tm-overlay .tm-topic-option:focus{outline:none;background:#edf5ef}.tm-overlay .tm-topic-option:focus-visible{box-shadow:inset 0 0 0 2px #4b8b67}.tm-overlay .tm-topic-option[aria-selected="true"]{background:#e1f0e6;color:#105734}.tm-option-number{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;flex:none;background:#eef3ef;color:#5c7c68;font-size:13px;font-weight:700}.tm-topic-option[aria-selected="true"] .tm-option-number{background:#c6e3d0;color:#145c36}.tm-option-name{flex:1;overflow-wrap:anywhere}.tm-option-check{font-size:18px;color:#176f41;visibility:hidden;flex:none}.tm-topic-option[aria-selected="true"] .tm-option-check{visibility:visible}.tm-topic-empty{padding:16px 12px;font-size:14px;font-weight:400;color:#577260}.tm-topic-count{padding:8px 11px 2px;margin:7px 0 1px;border-top:1px solid #e3ebe5;font-size:13px;font-weight:400;color:#65806e}@media(prefers-reduced-motion:reduce){.tm-chevron{transition:none}}';
   document.head.appendChild(style);
   global.SciMentraTeacherMentor = Object.freeze({ open });
 })(window);
