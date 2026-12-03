@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>SciMentra Teacher Mentor | Connection Pilot</title>
+<style>*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;background:#f0f5f2;color:#183e33;margin:0;padding:20px}main{max-width:740px;margin:30px auto;background:#fff;border:1px solid #b4c9bd;border-radius:16px;padding:24px}h1{font-size:25px;margin:0}p{margin:10px 0}button{font:600 15px system-ui;border:1px solid #b4c9bd;background:#fff;color:#174e3a;border-radius:8px;padding:12px;cursor:pointer}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}input{font:16px system-ui}#health{padding:10px;background:#f0f5f2;border-radius:8px}small{display:block;color:#456554}</style>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script>/* Public Firebase web configuration only. Never add personal Gemini API keys or encryption secrets here. */
+window.SciMentraMentorConfig = Object.freeze({
+  endpoint: "https://scimentra-teacher-mentor.messiahsastry20.workers.dev",
+  teacherFirebase: Object.freeze({
+    apiKey: "AIzaSyDkYX7ekf2wBeSqp_2Z-lTg6pfU1In7XTk",
+    authDomain: "scimentra-teacher-mentor.firebaseapp.com",
+    projectId: "scimentra-teacher-mentor",
+    storageBucket: "scimentra-teacher-mentor.firebasestorage.app",
+    messagingSenderId: "464251478022",
+    appId: "1:464251478022:web:dd2182439c504764a26387"
+  }),
+  version: 4
+});
+</script></head>
+<body><main><h1>SciMentra Teacher Mentor</h1><p>Connection pilot · Google sign-in and personal Gemini key</p><p id="health" role="status">Checking cloud backend…</p><div id="connection"></div><small>This unlisted temporary test page is not a replacement for QR access. It tests personal credentials only, not school access or lesson generation. A connection test uses your own Gemini project's quota; review its billing plan first. Never share a screenshot containing a visible key.</small></main>
+<script>(function (global) {
+  "use strict";
+  let auth = null;
+  function getAuth() {
+    const config = global.SciMentraMentorConfig?.teacherFirebase;
+    if (!config?.apiKey || !config?.projectId || !config?.authDomain || !config?.appId) throw Error("Personal teacher sign-in has not been configured by SciMentra.");
+    if (!auth) {
+      const app = global.firebase.apps.find(x=>x.name==="scimentraMentorTeacher") || global.firebase.initializeApp(config,"scimentraMentorTeacher");
+      auth = app.auth();
+    }
+    return auth;
+  }
+  function endpoint(path) {
+    const raw = global.SciMentraMentorConfig?.endpoint;
+    if (!raw) throw Error("The Gemini backend is not deployed yet. Contact SciMentra.");
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw Error("The Gemini backend configuration is invalid.");
+    return url.origin + path;
+  }
+  async function token() {
+    const a = getAuth();
+    if (!a.currentUser) throw Error("Sign in with your personal Google account inside Teacher Mentor.");
+    return a.currentUser.getIdToken();
+  }
+  async function request(method, data) {
+    const response = await fetch(endpoint("/connection"), {method, headers:{"X-Teacher-Token":await token(), ...(data?{"Content-Type":"application/json"}:{})}, ...(data?{body:JSON.stringify(data)}:{}), cache:"no-store",signal:AbortSignal.timeout(30000)});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.message || "Gemini connection failed.");
+    return result;
+  }
+  function mount(host) {
+    host.innerHTML = '<section aria-label="Connect My Gemini" class="tm-gemini"><strong>Connect My Gemini</strong><p>Use your own Google AI Studio project. Your key is encrypted on the server. The connection test and new lessons use your project quota and may incur charges on paid projects.</p><p data-gm="status" role="status">Checking connection…</p><p data-gm="account"></p><div class="tm-gemini-controls"><button type="button" data-gm="signin">Sign in with Google</button><button type="button" data-gm="signout" hidden>Sign out</button><button type="button" data-gm="change" hidden>Change Key</button><button type="button" data-gm="disconnect" hidden>Disconnect</button></div><div data-gm="form" hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Open Google AI Studio</a><label>Gemini API key <input data-gm="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="512"></label><button type="button" data-gm="test">Test Connection &amp; Save</button> <button type="button" data-gm="check">Check API key only</button> <button type="button" data-gm="alternative">Test alternative API</button> <button type="button" data-gm="flashlite">Test Flash-Lite</button></div></section>';
+    const q = k=>host.querySelector('[data-gm="'+k+'"]');
+    let alive = true, unsubscribe = ()=>{}, version = 0, busy = false;
+    const status = s=>{if(alive)q("status").textContent=s;};
+    function render(user, connected=false, editing=false) {
+      if(!alive)return;
+      q("account").textContent=user?.email || "";
+      q("signin").hidden=!!user; q("signout").hidden=!user;
+      q("change").hidden=!user||!connected; q("disconnect").hidden=!user||!connected;
+      q("form").hidden=!user||(connected&&!editing);
+    }
+    async function refresh(user) {
+      const ticket=++version;
+      q("key").value="";
+      render(user);
+      if(!user){status("Not connected. Sign in with your personal Google account.");return;}
+      try {
+        status("Checking your saved connection…");
+        const result=await request("GET");
+        if(!alive||ticket!==version)return;
+        render(user,result.connected);
+        status(result.connected?"Connected — your own Gemini project":"Not connected. Enter your Gemini API key.");
+      }catch(e){if(alive&&ticket===version)status(e.message);}
+    }
+    async function action(fn) {
+      if(busy||!alive)return;
+      busy=true;
+      const buttons=Array.from(host.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
+      try{await fn();}catch(e){status(e.message||"Connection failed.");}
+      finally{busy=false;if(alive)buttons.forEach(b=>b.disabled=false);}
+    }
+    q("signin").onclick=()=>action(async()=>{const a=getAuth();await a.setPersistence(global.firebase.auth.Auth.Persistence.LOCAL);const provider=new global.firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await a.signInWithPopup(provider);});
+    q("signout").onclick=()=>action(async()=>{q("key").value="";await getAuth().signOut();});
+    q("change").onclick=()=>{q("form").hidden=false;q("key").focus();};
+    q("disconnect").onclick=()=>action(async()=>{await request("DELETE");await refresh(getAuth().currentUser);});
+    q("flashlite").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing Gemini 3.5 Flash-Lite through GenerateContent…");try{const result=await request("POST",{apiKey:key,generateContentCheck:true,flashLiteCheck:true});status(result.checked===true && result.message.includes("gemini-3.5-flash-lite")?result.message:"Flash-Lite diagnostic unavailable on this backend version.");}finally{key="";}});
+    q("alternative").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing GenerateContent with one short text request…");try{const result=await request("POST",{apiKey:key,generateContentCheck:true});status(result.checked===true?result.message:"Alternative diagnostic unavailable on this backend version.");}finally{key="";}});
+    q("check").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Checking Google model access without generating content…");try{const result=await request("POST",{apiKey:key,checkOnly:true});status(result.checked===true?result.message:"The key-only diagnostic is not available on this backend version.");}finally{key="";}});
+    q("test").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing your Gemini project…");try{await request("POST",{apiKey:key});}finally{key="";}await refresh(getAuth().currentUser);});
+    try {endpoint("/connection");unsubscribe=getAuth().onAuthStateChanged(refresh,e=>status(e.message));}
+    catch(e){status(e.message);q("signin").disabled=true;}
+    return ()=>{alive=false;version++;q("key").value="";unsubscribe();};
+  }
+  const style=document.createElement("style");
+  style.textContent=".tm-gemini{background:#fff;border:1px solid #b4c9bd;border-radius:10px;padding:12px;margin:12px 0}.tm-gemini p{font-size:14px;margin:5px 0}.tm-gemini-controls{display:flex;gap:8px;flex-wrap:wrap}.tm-gemini label{display:block;font-size:14px;margin:8px 0}.tm-gemini input{display:block;width:min(100%,420px);padding:10px;font:16px system-ui;border:1px solid #b4c9bd;border-radius:7px;margin-top:4px}.tm-gemini a{display:inline-block;margin-top:8px;color:#17644f}";
+  document.head.appendChild(style);
+  global.SciMentraGeminiConnection=Object.freeze({mount,token});
+})(window);
+</script>
+<script>
+(async function(){
+  const status=document.getElementById("health");
+  try{
+    const r=await fetch(window.SciMentraMentorConfig.endpoint+"/health",{cache:"no-store",signal:AbortSignal.timeout(10000)});
+    const data=await r.json();
+    if(!r.ok||!data.configured)throw Error("Cloud backend is not fully configured.");
+    status.textContent="Cloud backend: Ready";
+    window.SciMentraGeminiConnection.mount(document.getElementById("connection"));
+  }catch(e){status.textContent="Cloud backend check failed: "+e.message;}
+})();
+</script></body></html>

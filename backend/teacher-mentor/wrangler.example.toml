@@ -10,6 +10,10 @@ TEACHER_FIREBASE_API_KEY = "AIzaSyDkYX7ekf2wBeSqp_2Z-lTg6pfU1In7XTk"
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK_MODEL = "gemini-3.6-flash"
 GEMINI_API_REVISION = "2026-05-20"
+GEMINI_API_ROUTE = "generateContent"
+GEMINI_EXTRA_MODELS = "gemini-3.5-flash-lite"
+GEMINI_LIVE_MODEL = "gemini-3.8-live"
+MENTOR_ADMIN_EMAILS = "messiahsastry20@gmail.com"
 
 # SciMentra pilot resources provisioned; copy this file to wrangler.toml locally.
 [[kv_namespaces]]
@@ -25,6 +29,11 @@ simple = { limit = 20, period = 60 }
 name = "GENERATION_LIMIT"
 namespace_id = "3402"
 simple = { limit = 2, period = 60 }
+
+[[ratelimits]]
+name = "IP_LIMIT"
+namespace_id = "3403"
+simple = { limit = 1000, period = 60 }
 
 [[d1_databases]]
 binding = "TEACHER_DB"

@@ -1,20 +1,58 @@
-# SciMentra personal Gemini connection (phase 1)
+# SciMentra Teacher Mentor
 
-This branch extends the existing Teacher Mentor modal. QR destinations, Teacher/Student role selection, school authentication, class/chapter/subtopic selection and other tools are not replaced. Prepared lessons remain available. Cloud generation retains existing approved-school authorization and adds a separate personal Google teacher identity. An individual teacher connection does not grant school access.
+Teacher Mentor extends the existing QR Teacher tool. QR links, Teacher/Student selection, school sign-in, the Student tools and other Teacher tools are retained. Class, board, subject, chapter and checked subtopics come from that page.
 
-## Cloudflare and Firebase setup before enabling
-1. Create a **separate Firebase project** for personal teacher identity. Enable Google sign-in, add `scimentra.github.io` and the testing origin to Authorized Domains, and register a web app. Review the project's sign-in policies. Do not change the school Firebase project or grant teachers access to its Firestore. Copy the new public web config into `teacherFirebase` in `scimentra-mentor-config.js` only after testing.
-2. In Cloudflare create/reuse the lesson KV namespace, create a D1 database named `scimentra-teacher-credentials`, copy `wrangler.example.toml` to `wrangler.toml`, fill binding IDs and personal teacher Firebase project ID/web API key, and retain the original school Firebase project ID. Verify the configured Gemini model and Interactions API revision with a pilot teacher's AI Studio project. Do not silently select paid models.
-3. Apply schema: `npx wrangler d1 execute scimentra-teacher-credentials --remote --file schema.sql --config wrangler.toml`.
-4. Generate 32 cryptographically random bytes (e.g. `openssl rand -base64 32` locally) and store the value via `npx wrangler secret put TEACHER_KEY_ENCRYPTION --config wrangler.toml`. Never commit it. Back it up securely; losing it requires teacher reconnection. Never set a shared Gemini key; the Worker no longer uses it.
-5. Deploy `npx wrangler deploy --config wrangler.toml`. Set the public Worker HTTPS origin (no path) and personal Firebase config in the public config script; bump script versions. Do not enter secrets there.
-6. In the existing Teacher Mentor, sign in with Google, open AI Studio, paste a personal key and select Test Connection & Save. The test makes a small model request and can use quota or incur costs on a paid project. Disconnect deletes the encrypted stored credential; revoke compromised keys in AI Studio.
+## Teacher experience
 
-## Architecture
-The Worker verifies the teacher Firebase token with Google's accounts lookup and verifies the existing school token with Firestore before cloud lesson generation. D1 stores AES-GCM ciphertext with an independent random nonce and UID-bound authenticated data; the key is a Worker secret. No raw key is returned, persisted in browser storage, or placed in generated lessons. Do not enable request-body logging. Connection status means a previously successful test, not guaranteed quota or current validity. Only the authenticated teacher's own stored key is used for new model requests. Validated lesson content (no identity or key) may be shared in the existing KV cache; pending generations are isolated by teacher. Existing local/prepared playback does not consume Gemini quota.
+1. Open Teacher Mentor from the existing Teacher tools.
+2. Say or enter the complete activation phrase shown on the page. No teaching starts while locked.
+3. Connect a personal Google account and Gemini key once. The connection test tries actual text generation and saves a working model/API route with the encrypted key. Metadata success alone never connects an account.
+4. Select a subtopic from the searchable list, choose explanation language and target duration, and prepare the lesson.
+5. Play the natural male Gemini voice alongside the clean-font chalkboard. Pause, resume, repeat, show the board, choose the next subtopic, ask a written question or use the microphone.
+6. Replay saved lesson content and generated voice, download teaching notes, or record the 1920 x 1080 board plus voice to a WebM video. Video recording and saved voice are browser/device features, not cloud MP4 rendering.
 
-## Verification
-Run `node --test tests/*.test.*` on Node 22. Test two separate personal Google accounts against a staging Worker, rejected school tokens, failed key replacement, disconnect, and cached replay. Verify school rules and student navigation remain unchanged. Use separate staging credentials/storage. No production endpoint or Firebase configuration is supplied in this branch.
+The full UI is `scimentra-mentor-ui.js`. `scimentra-teacher-mentor.js` supplies prepared content and styles. All spoken teaching uses `scimentra-live-audio.js`; there is no synthetic browser-voice fallback. Speech recognition, when a browser offers it, is used only to recognise the activation phrase.
 
-## Remaining stages
-The existing board renderer and prepared lesson player remain unchanged, including its current browser voice. Gemini Live audio, natural male voice, real-time synchronization and interruption, Physics/Chemistry expansion, realistic Biology visuals and media storage are separate work. This phase does not deploy a Worker or claim live voice integration.
+## Backend and credentials
+
+The Worker runs from `worker.mjs`. Production retains the approved-school Firestore check for lesson generation and a separately verified personal Firebase Google identity. Credentials are stored in D1 as AES-GCM ciphertext, with independent nonces and UID-bound authenticated data. `TEACHER_KEY_ENCRYPTION` is a Worker secret. It must never be committed or replaced casually. Losing that secret requires teachers to reconnect.
+
+Existing encrypted plain-key records remain readable. New records encrypt an envelope containing the key and its successfully tested model/API route. Keys do not enter lesson prompts, browser storage, shared cache data or API responses. Disconnect removes that teacher's saved credential; key revocation remains in Google AI Studio.
+
+`gemini-api.mjs` supports GenerateContent structured JSON and Interactions. The connection test and actual generation share its response parser. Only configured models are tried; authentication, permission, billing and quota errors stop immediately. Transient failures have bounded delays/fallbacks. The diagnostic TDZ bug that prevented GenerateContent requests was fixed before integration.
+
+Each lesson is generated, checked against the local data-only contract, reviewed in a second model call, and validated before caching. This is automated review and does not guarantee academic correctness. Mathematics, Physics and Chemistry prompts require complete solutions, accurate units/notation and relevant diagrams. Biology prompts request image instructions instead of geometric organ imitations. No textbook-specific coverage is claimed without textbook content.
+
+## Voice and interaction
+
+`/live-token` mints a single-use ephemeral Gemini Live token bound to the configured male voice, selected scope, audio modalities and declared board tools. A permanent Gemini key is never returned to the browser. The client handles PCM16 playback, transcription, stream interruption, microphone input, board tool responses and reconnection. The `show_board` tool blocks narration until its validated board is displayed. `select_subtopic` accepts only a numbered selected topic in the client list.
+
+Prepared lessons animate from the start of each audio step. Synchronisation is at teaching-step level; it does not claim phoneme or pen-stroke timing. Pause stops the current Live session. Resume repeats the current teaching step. Cached generated voice avoids a new speech request for that saved step on the same device/account.
+
+## Storage, limits and admin
+
+- KV stores reviewed, reusable lesson data and optional generated Biology images for 30 days. Cache keys include class, board, subject, chapter, subtopic, language and duration.
+- D1 stores personal encrypted connections and usage/failure counters. Analytics tables initialise idempotently on first use, preserving the existing credential table. Analytics failures do not fail a successful lesson. Counters retain 35 days; failure events retain 7 days.
+- Browser IndexedDB stores lesson copies and natural audio by personal teacher UID, with 30-day audio retention and a 100 MB audio budget. No keys are stored there. A shared-device user must sign out of their personal Google account.
+- No R2 subscription or cloud video storage is required. Exported WebM files are downloaded by the teacher. Cached lesson text and cached audio are distinct: live questions and uncached speech still use the teacher's Gemini quota.
+- Rate limits apply per verified teacher. A separate high-limit IP bucket accommodates teachers sharing one school network. The existing low lesson-generation limit remains per teacher.
+- `scimentra-mentor-admin.html` manages supported default/backup models, teaching guidance, subjects, archived lessons and recent failures. The server checks a verified Google email against `MENTOR_ADMIN_EMAILS`; hiding a button is not the permission check. Raw keys are never visible to admins.
+- `scimentra-mentor-workbench.html` is the Academic In-charge lesson check. Cloud preview calls require that same verified admin identity. The preview flag cannot grant an ordinary teacher extra access.
+
+Biology image generation is implemented but disabled by default. Enabling it does not enable billing. A teacher must also explicitly approve paid image quota for each new image. Text and Live availability on a free project does not establish image access. No paid model, billing plan or subscription is activated automatically.
+
+## Deployment and verification
+
+The existing Cloudflare Git integration deploys `teacher-mentor-personal-gemini` with:
+
+```
+npx wrangler deploy --config backend/teacher-mentor/wrangler.example.toml
+```
+
+Keep the existing D1/KV IDs, Firebase configuration and encryption secret. The public Worker URL is in `scimentra-mentor-config.js`. `wrangler.example.toml` also configures the optional broad IP limiter and the Academic In-charge email. GitHub Pages serves the frontend from `main`.
+
+Run `npm test` on Node 22 or newer. Checks include entry-point syntax/assets, credential encryption and isolation, real response parsing, route persistence, draft/review validation, school/admin access, Live token constraints, activation matching, mathematical layout, PCM WAV output, paid-image gating and 200 simulated cache replays behind one school IP. Simulation is not a live Google capacity test.
+
+Real API acceptance requires a connected teacher project. Verify one new Mathematics lesson, one Physics lesson, actual male voice, a microphone follow-up, pause/resume, cached replay and mobile playback using that project. Automated tests and a successful backend health check do not prove those Google services currently respond. Browser visual QA covers the locked state, selected-name greeting, topic selection, clean chalkboard, diagrams and full-screen presentation.
+
+Prepared Class 6 pilots: Basic Geometrical Ideas (existing), Simple Equations (existing), Exponents and Powers / Multiplication of powers, Reflection of Light / Laws of reflection, and Structure of an Atom / Structure of an Atom. Other combinations use the scoped dynamic engine. These pilots do not replace verification of arbitrary generated topics.

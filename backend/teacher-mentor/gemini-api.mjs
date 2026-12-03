@@ -1,0 +1,58 @@
+// Provider responses are parsed here so connection tests and lessons use the same route.
+const root = 'https://generativelanguage.googleapis.com/v1beta';
+export const textModels = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+export class ProviderError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+export function routes(env, preferred) {
+  const models = [...new Set([preferred?.model, env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL, ...(String(env.GEMINI_EXTRA_MODELS || (textModels.includes(env.GEMINI_MODEL)?'gemini-3.5-flash-lite':'')).split(','))].filter(Boolean))];
+  const choices = models.flatMap(model => [{model, api:'generateContent'}, ...(model.includes('flash-lite') ? [] : [{model,api:'interactions'}])]);
+  if (preferred && ['generateContent','interactions'].includes(preferred.api) && models.includes(preferred.model)) choices.unshift(preferred);
+  return choices.filter((r,i,a) => a.findIndex(x=>x.model===r.model && x.api===r.api)===i).slice(0,6);
+}
+export function extractText(result, api) {
+  if (api === 'generateContent') {
+    const candidate = result.candidates?.[0];
+    if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new ProviderError(502, 'Gemini did not complete the answer (' + (['MAX_TOKENS','SAFETY','RECITATION'].includes(candidate.finishReason) ? candidate.finishReason : 'incomplete') + ').');
+    return (candidate?.content?.parts || []).filter(p=>!p.thought && typeof p.text==='string').map(p=>p.text).join('').trim();
+  }
+  if (result.status !== 'completed') throw new ProviderError(502, 'Gemini did not complete the answer.');
+  return (result.steps || []).filter(s=>s.type==='model_output').flatMap(s=>s.content || []).filter(p=>p.type==='text').map(p=>p.text).join('').trim() || result.output_text || '';
+}
+export async function callRoute(env, fetcher, key, route, {input, system='', schema, maxOutputTokens=12000}, timeout=30000) {
+  const headers={'Content-Type':'application/json','x-goog-api-key':key};
+  let url, payload;
+  if (route.api==='generateContent') {
+    url=root+'/models/'+encodeURIComponent(route.model)+':generateContent';
+    payload={contents:[{role:'user',parts:[{text:input}]}], ...(system?{systemInstruction:{parts:[{text:system}]}}:{}),generationConfig:{maxOutputTokens,...(schema?{responseMimeType:'application/json',responseJsonSchema:schema}:{})}};
+  } else {
+    url=root+'/interactions'; headers['Api-Revision']=env.GEMINI_API_REVISION || '2026-05-20';
+    payload={model:route.model,input,store:false,...(system?{system_instruction:system}:{}),...(schema?{response_format:{type:'text',mime_type:'application/json',schema}}:{})};
+  }
+  let response;
+  try { response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)}); }
+  catch (_) { throw new ProviderError(503,'The Gemini request timed out or could not connect.'); }
+  if (!response.ok) {
+    await response.body?.cancel().catch(()=>{});
+    throw new ProviderError(response.status, 'Google HTTP '+response.status+' — '+({400:'check the model and request settings',401:'check the API key',402:'the project requires credits',403:'check project verification, permissions and API restrictions',404:'this model or API is unavailable',429:'the project quota or rate limit was reached',503:'the service is temporarily unavailable'}[response.status] || 'the request failed')+'.');
+  }
+  let data; try { data=await response.json(); } catch (_) { throw new ProviderError(502,'Google returned an unreadable answer.'); }
+  const text=extractText(data,route.api);
+  if (!text || text.length>180000) throw new ProviderError(502,'Google returned an empty or oversized answer.');
+  return {text,route};
+}
+export async function generateText(env, fetcher, key, options, preferred, budget=60000) {
+  const end=Date.now()+budget; let last;
+  const choices=routes(env,preferred);
+  for (let i=0;i<choices.length && Date.now()<end;i++) {
+    try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(20000,Math.max(1,end-Date.now()))); }
+    catch(error) {
+      last=error;
+      // Credential, permission and quota errors need a teacher/project decision, never a model loop.
+      if ([401,402,403,429].includes(error.status)) throw error;
+      if (![400,404,408,500,502,503,504].includes(error.status)) throw error;
+      if (i+1<choices.length && [408,500,503,504].includes(error.status)) await new Promise(resolve=>setTimeout(resolve,Math.min(1000,150*2**i)+Math.floor(Math.random()*100)));
+    }
+  }
+  throw last || new ProviderError(503,'No Gemini generation route is configured.');
+}

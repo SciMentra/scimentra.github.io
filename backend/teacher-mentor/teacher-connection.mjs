@@ -1,4 +1,5 @@
 // Teacher-only identity and encrypted Gemini credentials. Never trust a teacher name or a browser-supplied uid.
+import { generateText, textModels } from './gemini-api.mjs';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 export class ConnectionError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -8,7 +9,7 @@ const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 export function connectionReady(env) {
   return !!(env.TEACHER_DB && env.TEACHER_KEY_ENCRYPTION && env.TEACHER_FIREBASE_PROJECT_ID && env.TEACHER_FIREBASE_API_KEY && env.GEMINI_MODEL);
 }
-export async function teacherIdentity(request, env, fetcher) {
+export async function teacherAccount(request, env, fetcher) {
   if (!connectionReady(env)) reject(503, "Personal Gemini connections are not configured yet. Contact SciMentra.");
   const token = request.headers.get("X-Teacher-Token") || "";
   let p;
@@ -24,8 +25,9 @@ export async function teacherIdentity(request, env, fetcher) {
   if (!response.ok) reject(401, "Your teacher sign-in expired. Sign in again.");
   const account = (await response.json()).users?.[0];
   if (!account || account.localId !== p.sub || account.disabled || account.emailVerified !== true || !account.providerUserInfo?.some(x => x.providerId === "google.com")) reject(403, "A verified Google teacher account is required.");
-  return account.localId;
+  return account;
 }
+export async function teacherIdentity(request, env, fetcher) { return (await teacherAccount(request, env, fetcher)).localId; }
 async function cipherKey(env) {
   const raw = bytes(env.TEACHER_KEY_ENCRYPTION);
   if (raw.length !== 32) reject(503, "Teacher credential storage is not configured.");
@@ -36,12 +38,18 @@ async function seal(key, uid, env) {
   const data = await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(uid)},await cipherKey(env),enc.encode(key));
   return {iv:base64(iv),ciphertext:base64(new Uint8Array(data))};
 }
-export async function readTeacherKey(uid, env) {
+export async function readTeacherConnection(uid, env) {
   const row = await env.TEACHER_DB.prepare("SELECT iv, ciphertext FROM teacher_gemini WHERE uid = ?").bind(uid).first();
   if (!row) reject(409, "Connect My Gemini before generating a new lesson.");
-  try { return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes(row.iv),additionalData:enc.encode(uid)},await cipherKey(env),bytes(row.ciphertext))); }
+  try {
+    const raw=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes(row.iv),additionalData:enc.encode(uid)},await cipherKey(env),bytes(row.ciphertext)));
+    const value=raw.startsWith('{')?JSON.parse(raw):{apiKey:raw};
+    if (typeof value.apiKey!=='string') throw Error();
+    return value;
+  }
   catch (_) { reject(503, "Your saved connection cannot be read. Change your Gemini key."); }
 }
+export async function readTeacherKey(uid, env) { return (await readTeacherConnection(uid,env)).apiKey; }
 // Use only configured models and the same teacher key. One fallback on explicit
 // provider overload, never on authentication, permission, quota or arbitrary input errors.
 export async function geminiInteraction(env, fetcher, key, payload, timeoutMs) {
@@ -62,7 +70,8 @@ export async function connection(request, env, uid, fetcher, parseBody) {
   const db = env.TEACHER_DB;
   if (request.method === "GET") {
     const row = await db.prepare("SELECT updated_at FROM teacher_gemini WHERE uid = ?").bind(uid).first();
-    return {connected:!!row, updatedAt:row?.updated_at || null};
+    const saved=row?await readTeacherConnection(uid,env):null;
+    return {connected:!!row, updatedAt:row?.updated_at || null, model:saved?.route?.model || null, api:saved?.route?.api || null};
   }
   if (request.method === "DELETE") {
     await db.prepare("DELETE FROM teacher_gemini WHERE uid = ?").bind(uid).run();
@@ -99,8 +108,12 @@ export async function connection(request, env, uid, fetcher, parseBody) {
     return {checked:true,message:"GenerateContent ("+model+") succeeded (HTTP 200) and returned text. Key not saved. The alternative API works."};
   }
   // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
-  const response = await geminiInteraction(env,fetcher,key,{input:"Reply with OK only."},20000);
-  if (!response.ok) {
+  let verifiedRoute=null, response;
+  if (textModels.includes(env.GEMINI_MODEL) || env.GEMINI_API_ROUTE === 'generateContent') {
+    try { verifiedRoute=(await generateText(env,fetcher,key,{input:'Reply with OK only.',maxOutputTokens:1024},null,55000)).route; }
+    catch(error) { reject(error.status===429?429:error.status>=500?503:400,error.message); }
+  } else response = await geminiInteraction(env,fetcher,key,{input:"Reply with OK only."},20000);
+  if (response && !response.ok) {
     // Only disclose fixed diagnostic codes; upstream messages may contain credentials or identifiers.
     const upstream = await response.json().catch(() => null);
     const error = upstream?.error;
@@ -118,8 +131,8 @@ export async function connection(request, env, uid, fetcher, parseBody) {
     else if (status>=500) message="Google's Gemini service is temporarily unavailable.";
     reject(status===429?429:status>=500?503:400,message+diagnostic);
   }
-  if ((await response.json()).status !== "completed") reject(502,"Gemini did not complete the connection test.");
-  const encrypted=await seal(key,uid,env), updatedAt=new Date().toISOString();
+  if (response && (await response.json()).status !== "completed") reject(502,"Gemini did not complete the connection test.");
+  const encrypted=await seal(verifiedRoute?JSON.stringify({apiKey:key,route:verifiedRoute}):key,uid,env), updatedAt=new Date().toISOString();
   await db.prepare("INSERT INTO teacher_gemini(uid,iv,ciphertext,updated_at) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at").bind(uid,encrypted.iv,encrypted.ciphertext,updatedAt).run();
-  return {connected:true,updatedAt};
+  return {connected:true,updatedAt,model:verifiedRoute?.model || env.GEMINI_MODEL,api:verifiedRoute?.api || 'interactions'};
 }

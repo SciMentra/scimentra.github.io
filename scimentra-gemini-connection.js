@@ -23,7 +23,7 @@
     return a.currentUser.getIdToken();
   }
   async function request(method, data) {
-    const response = await fetch(endpoint("/connection"), {method, headers:{"X-Teacher-Token":await token(), ...(data?{"Content-Type":"application/json"}:{})}, ...(data?{body:JSON.stringify(data)}:{}), cache:"no-store",signal:AbortSignal.timeout(30000)});
+    const response = await fetch(endpoint("/connection"), {method, headers:{"X-Teacher-Token":await token(), ...(data?{"Content-Type":"application/json"}:{})}, ...(data?{body:JSON.stringify(data)}:{}), cache:"no-store",signal:AbortSignal.timeout(65000)});
     const result = await response.json();
     if (!response.ok) throw Error(result.message || "Gemini connection failed.");
     return result;
@@ -44,13 +44,15 @@
       const ticket=++version;
       q("key").value="";
       render(user);
+      host.dispatchEvent(new CustomEvent('gemini-identity',{bubbles:true,detail:{uid:user?.uid || 'local'}}));
       if(!user){status("Not connected. Sign in with your personal Google account.");return;}
       try {
         status("Checking your saved connection…");
         const result=await request("GET");
         if(!alive||ticket!==version)return;
         render(user,result.connected);
-        status(result.connected?"Connected — your own Gemini project":"Not connected. Enter your Gemini API key.");
+        status(result.connected?"Connected — your own Gemini project"+(result.model?' · '+result.model:''):"Not connected. Enter your Gemini API key.");
+        host.dispatchEvent(new CustomEvent('gemini-connection',{bubbles:true,detail:{connected:result.connected,uid:user.uid,updatedAt:result.updatedAt}}));
       }catch(e){if(alive&&ticket===version)status(e.message);}
     }
     async function action(fn) {
@@ -75,5 +77,10 @@
   const style=document.createElement("style");
   style.textContent=".tm-gemini{background:#fff;border:1px solid #b4c9bd;border-radius:10px;padding:12px;margin:12px 0}.tm-gemini p{font-size:14px;margin:5px 0}.tm-gemini-controls{display:flex;gap:8px;flex-wrap:wrap}.tm-gemini label{display:block;font-size:14px;margin:8px 0}.tm-gemini input{display:block;width:min(100%,420px);padding:10px;font:16px system-ui;border:1px solid #b4c9bd;border-radius:7px;margin-top:4px}.tm-gemini a{display:inline-block;margin-top:8px;color:#17644f}";
   document.head.appendChild(style);
-  global.SciMentraGeminiConnection=Object.freeze({mount,token});
+  async function call(path,data,profile={},method='POST'){
+    const school=typeof profile.getIdToken==='function'?await profile.getIdToken():null;
+    const response=await fetch(endpoint(path),{method,headers:{'X-Teacher-Token':await token(),...(profile.adminPreview?{'X-Mentor-Preview':'1'}:{}),...(school?{Authorization:'Bearer '+school}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),cache:'no-store',signal:AbortSignal.timeout(150000)});
+    const result=await response.json();if(!response.ok){const error=Error(result.message || 'Teacher Mentor could not complete this request.');error.status=response.status;throw error;}return result;
+  }
+  global.SciMentraGeminiConnection=Object.freeze({mount,token,call,uid:()=>getAuth().currentUser?.uid || 'local'});
 })(window);
