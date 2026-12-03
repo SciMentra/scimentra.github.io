@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#123a32"><title>SciMentra | Handwritten Teaching Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#182b3c;font:16px/1.5 system-ui,sans-serif}main{max-width:850px;margin:auto;padding:14px 14px 28px}header{margin:4px 0 12px}h1{font-size:clamp(22px,4vw,30px);margin:0;color:#133e38}header p{margin:3px 0;color:#526574;font-size:14px}.tag{font-size:12px;font-weight:800;letter-spacing:.1em;color:#507568;text-transform:uppercase}.board{position:relative;overflow:hidden;border:5px solid #9c7854;border-radius:13px;background:#16382f;box-shadow:0 5px 18px #122b2422}.board svg{display:block;width:100%;height:auto;max-height:64vh}.panel{background:#fff;border:1px solid #d8e4e8;border-radius:12px;padding:12px 14px;margin-top:12px}.progress{display:flex;align-items:center;gap:12px;font-size:13px;color:#526574}.track{height:6px;background:#e4eae9;border-radius:8px;flex:1;overflow:hidden}.track div{height:100%;background:#287b63;width:0;transition:width .3s}.caption{min-height:3em;margin:9px 0 12px;font-size:16px}.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}button{font:600 15px system-ui,sans-serif;border:1px solid #bdcfd0;background:#fff;color:#1d4b42;border-radius:8px;padding:11px 13px;cursor:pointer;min-height:44px}button.primary{background:#17644f;color:#fff;border-color:#17644f}button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:3px solid #dbab45;outline-offset:2px}.minor{font-size:12px;color:#526574;margin:8px 0 0}.speech{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:14px}.speech select{font:inherit;border:1px solid #bdcfd0;border-radius:7px;padding:5px;background:white}.speech label{display:flex;gap:6px;align-items:center}.chalk{fill:none;stroke-linecap:round;stroke-linejoin:round}.cursor{fill:#ffedb0;stroke:#17382f;stroke-width:1;opacity:.95;pointer-events:none}
+</style></head><body><main><header><div class="tag">SciMentra · independent prototype</div><h1>Handwritten Teaching Lab</h1><p>Class 6 · Mathematics IIT Foundation · Radius and Diameter</p></header>
+<div class="board"><svg id="board" viewBox="0 0 600 500" role="img" aria-label="Progressive handwritten circle diagram and solution"><g id="ink"></g><circle id="pen" class="cursor" r="4" visibility="hidden"/></svg></div>
+<section class="panel"><div class="progress"><span id="count">Ready · 10 stages</span><div class="track"><div id="bar"></div></div></div><p id="caption" class="caption" aria-live="polite">Tap Start lesson. Watch the chalk strokes appear as the teacher explains how to find a diameter.</p><div class="controls"><button id="play" class="primary">Start lesson</button><button id="pause" disabled>Pause</button><button id="prev" disabled>Previous</button><button id="next">Next</button><button id="restart">Restart</button></div><div class="speech"><label><input type="checkbox" id="voice" checked> English voice</label><label>Speed <select id="speed"><option value=".8">Slow</option><option value="1" selected>Normal</option><option value="1.25">Fast</option></select></label></div><p class="minor" id="status" role="status">This sample is prewritten. No AI API, microphone, login or paid service is needed. Voice depends on your browser.</p></section></main>
+<script>
+"use strict";
+// Single-line glyphs, drawn as genuine pen paths; not a typewriter or font reveal.
+const glyph={
+ A:"0,10 3,0 6,10;1.3,6 4.7,6",B:"0,10 0,0 4,0 6,2 6,3 4,5 0,5;4,5 6,7 6,8 4,10 0,10",
+ C:"6,1 4,0 1,1 0,3 0,7 1,9 4,10 6,9",D:"0,10 0,0 3,0 5,1 6,4 6,6 5,9 3,10 0,10",
+ E:"6,0 0,0 0,10 6,10;0,5 5,5",F:"0,10 0,0 6,0;0,5 5,5",
+ G:"6,1 4,0 1,1 0,3 0,7 1,9 4,10 6,8 6,5 3,5",H:"0,0 0,10;6,0 6,10;0,5 6,5",
+ I:"0,0 6,0;3,0 3,10;0,10 6,10",J:"0,0 6,0 6,8 5,10 2,10 0,8",
+ K:"0,0 0,10;6,0 0,5 6,10",L:"0,0 0,10 6,10",
+ M:"0,10 0,0 3,5 6,0 6,10",N:"0,10 0,0 6,10 6,0",
+ O:"3,0 5,1 6,3 6,7 5,9 3,10 1,9 0,7 0,3 1,1 3,0",P:"0,10 0,0 4,0 6,2 6,4 4,5 0,5",
+ Q:"3,0 5,1 6,3 6,7 5,9 3,10 1,9 0,7 0,3 1,1 3,0;3,7 6,11",R:"0,10 0,0 4,0 6,2 6,4 4,5 0,5;3,5 6,10",
+ S:"6,1 4,0 1,1 0,3 1,4 5,6 6,7 5,9 2,10 0,9",T:"0,0 6,0;3,0 3,10",
+ U:"0,0 0,7 1,9 3,10 5,9 6,7 6,0",V:"0,0 3,10 6,0",W:"0,0 1,10 3,5 5,10 6,0",X:"0,0 6,10;6,0 0,10",Y:"0,0 3,5 6,0;3,5 3,10",Z:"0,0 6,0 0,10 6,10",
+ "0":"3,0 5,1 6,3 6,7 5,9 3,10 1,9 0,7 0,3 1,1 3,0","1":"1,2 3,0 3,10;0,10 6,10",
+ "2":"0,2 1,0 4,0 6,2 6,4 0,10 6,10","3":"0,1 4,0 6,2 4,5 2,5;4,5 6,7 5,9 2,10 0,9",
+ "4":"5,10 5,0 0,7 6,7","5":"6,0 0,0 0,5 4,4 6,6 6,8 4,10 1,10 0,9",
+ "6":"5,0 2,1 0,5 0,8 2,10 4,10 6,8 6,6 4,5 2,5 0,6","7":"0,0 6,0 1,10",
+ "8":"3,0 1,1 0,3 2,5 4,5 6,3 5,1 3,0;2,5 0,7 1,9 3,10 5,9 6,7 4,5",
+ "9":"6,5 4,6 2,6 0,4 0,2 2,0 4,0 6,2 6,6 4,9 1,10",
+ "=":"0,3 6,3;0,7 6,7","×":"0,2 6,8;6,2 0,8","?":"0,2 2,0 4,0 6,2 6,4 3,6 3,7;3,9.8 3,10","-":"0,5 6,5",":":"3,3 3,3.3;3,7 3,7.3"
+};
+const W="#f5f2df", Y="#f9d475", G="#9de0bf";
+const stroke=(d,color=W,width=2.8)=>({d,color,width});
+const dot=(x,y,c=Y)=>stroke("M"+x+" "+y+" l0.1 0.1",c,7);
+function write(s,x,y,h=22,color=W){const scale=h/10,out=[];for(const ch of s.toUpperCase()){if(ch===" "){x+=4.6*scale;continue}const g=glyph[ch];if(!g)throw Error("Missing glyph "+ch);for(const part of g.split(";")){const pts=part.split(" ").map(p=>p.split(",").map(Number));out.push(stroke(pts.map((p,i)=>(i?"L":"M")+(x+p[0]*scale).toFixed(2)+" "+(y+p[1]*scale).toFixed(2)).join(" "),color,Math.max(1.6,h*.088)))}x+=8*scale;}return out}
+const line=(x1,y1,x2,y2,c=W,w=3)=>stroke("M"+x1+" "+y1+" L"+x2+" "+y2,c,w);
+const stages=[
+{say:"Today, let us find the diameter of a circle when we know its radius.",draw:[...write("RADIUS AND DIAMETER",34,25,25,Y),line(34,57,416,57,Y,1.8)]},
+{say:"First, I mark a point O. This will be the centre of our circle.",draw:[dot(300,180),...write("O",283,191,17)]},
+{say:"Keeping the same distance from O, I draw a complete circle. All points on the circle are equally far from its centre.",draw:[stroke("M300 80 A100 100 0 0 1 400 180 A100 100 0 0 1 300 280 A100 100 0 0 1 200 180 A100 100 0 0 1 300 80",W,3)]},
+{say:"I mark point B on the circle and join O to B. This line segment is a radius.",draw:[dot(400,180),...write("B",413,170,19),line(300,180,400,180,Y,3.3)]},
+{say:"In our example, the radius O B is five centimetres. I write five centimetres above it.",draw:[...write("5 CM",317,150,17,Y),...write("RADIUS = 5 CM",45,305,23)]},
+{say:"Now I extend the line through O in the opposite direction until it touches the circle at point A.",draw:[line(300,180,200,180,G,3.3),dot(200,180,G),...write("A",178,170,19),...write("5 CM",218,150,17,G)]},
+{say:"Look at A B. It passes through the centre and joins two points on the circle. It is a diameter, made of two equal radii.",draw:[stroke("M200 245 L200 253 L400 253 L400 245",Y,2),...write("DIAMETER",248,259,14,Y)]},
+{say:"So the rule is diameter equals two times the radius.",draw:[...write("DIAMETER = 2 × RADIUS",45,350,23)]},
+{say:"Substitute five centimetres for the radius. We get two times five centimetres.",draw:[...write("= 2 × 5 CM",180,394,24)]},
+{say:"Two times five is ten. Therefore, the diameter is ten centimetres. Notice that the radius is only half of the diameter.",draw:[...write("= 10 CM",180,438,28,Y),line(178,472,342,472,Y,2),line(178,477,342,477,Y,1.3)]}
+];
+const ns="http://www.w3.org/2000/svg",$=id=>document.getElementById(id),ink=$("ink"),pen=$("pen"),synth=window.speechSynthesis;
+let index=0,epoch=0,running=false,complete=false,started=false;
+function addStroke(s){const p=document.createElementNS(ns,"path");p.setAttribute("d",s.d);p.setAttribute("stroke",s.color);p.setAttribute("stroke-width",s.width);p.setAttribute("class","chalk");ink.appendChild(p);return p}
+function renderPast(n){ink.replaceChildren();for(let i=0;i<n;i++)for(const s of stages[i].draw)addStroke(s);pen.setAttribute("visibility","hidden")}
+function update(){ $("count").textContent=complete?"Lesson complete":started?"Stage "+(index+1)+" of "+stages.length:"Ready · "+stages.length+" stages";$("bar").style.width=(complete?100:index/stages.length*100)+"%";$("play").textContent=complete?"Replay lesson":running?"Playing…":started?"Resume lesson":"Start lesson";$("play").disabled=running;$("pause").disabled=!running;$("prev").disabled=index===0&&!complete;$("next").disabled=complete||index===stages.length-1}
+function stop(){epoch++;running=false;pen.setAttribute("visibility","hidden");if(synth)synth.cancel()}
+function delay(ms){return new Promise(r=>setTimeout(r,ms))}
+function draw(s,t,rate){return new Promise(resolve=>{if(t!==epoch){resolve(false);return}const p=addStroke(s),len=Math.max(.1,p.getTotalLength());p.style.strokeDasharray=len+" "+len;p.style.strokeDashoffset=len;const ms=Math.max(65,Math.min(2400,len*5.2))/rate;let start=null;function frame(now){if(t!==epoch){resolve(false);return}if(start===null)start=now;const f=Math.min(1,(now-start)/ms);p.style.strokeDashoffset=len*(1-f);const at=p.getPointAtLength(len*f);pen.setAttribute("cx",at.x);pen.setAttribute("cy",at.y);pen.setAttribute("visibility","visible");if(f<1)requestAnimationFrame(frame);else{p.style.strokeDasharray="none";p.style.strokeDashoffset="0";resolve(true)}}requestAnimationFrame(frame)})}
+function talk(words,t,rate){const fallback=Math.max(1600,words.split(/\s+/).length*365/rate);if(!$("voice").checked||!synth||!window.SpeechSynthesisUtterance)return delay(fallback);return new Promise(resolve=>{let done=false;let watchdog;const finish=()=>{if(done)return;done=true;clearTimeout(watchdog);resolve()};const u=new SpeechSynthesisUtterance(words);u.lang="en-IN";u.rate=.94*rate;const voices=synth.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==="en-in"&&v.localService)||voices.find(v=>v.lang.toLowerCase()==="en-in")||voices.find(v=>v.lang.toLowerCase().startsWith("en")&&v.localService)||voices.find(v=>v.lang.toLowerCase().startsWith("en"));if(v)u.voice=v;u.onend=finish;u.onerror=()=>{if(t===epoch){$("status").textContent="Voice was unavailable. Captions and handwriting will continue.";setTimeout(finish,fallback)}else finish()};watchdog=setTimeout(()=>{if(t===epoch){synth.cancel();$("status").textContent="Voice timed out; continuing with captions."}finish()},Math.max(15000,fallback*3));try{synth.speak(u)}catch(e){u.onerror()}})}
+async function play(){if(running)return;if(complete){index=0;complete=false}stop();const t=epoch;started=true;running=true;renderPast(index);update();$("status").textContent=$("voice").checked?"Drawing and narrating each teaching stage.":"Drawing with captions only.";for(;index<stages.length;){if(t!==epoch)return;update();const s=stages[index],rate=Number($("speed").value);$("caption").textContent=s.say;const narration=talk(s.say,t,rate);for(const a of s.draw){if(!await draw(a,t,rate))return}pen.setAttribute("visibility","hidden");await narration;if(t!==epoch)return;await delay(500/rate);if(t!==epoch)return;if(index===stages.length-1){complete=true;running=false;update();$("status").textContent="Lesson finished. Replay or revisit a stage.";return}index++}}
+$("play").onclick=play;$("pause").onclick=()=>{stop();renderPast(index);update();$("status").textContent="Paused. Resume restarts this stage."};$("restart").onclick=()=>{stop();index=0;complete=false;started=false;renderPast(0);$("caption").textContent="Tap Start lesson to begin again.";$("status").textContent="Ready to replay.";update()};function move(delta){stop();complete=false;started=true;index=Math.max(0,Math.min(stages.length-1,index+delta));renderPast(index);$("caption").textContent=stages[index].say;$("status").textContent="Selected stage. Tap Resume lesson to draw it.";update()}
+$("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);$("voice").onchange=()=>{if(running){stop();play()}};window.addEventListener("pagehide",stop);update();
+</script></body></html>
