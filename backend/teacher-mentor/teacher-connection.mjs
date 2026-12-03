@@ -55,7 +55,7 @@ export async function connection(request, env, uid, fetcher, parseBody) {
   if (request.method !== "POST") reject(405,"Unsupported connection operation.");
   const data = await parseBody(request);
   const key = typeof data?.apiKey === "string" ? data.apiKey.trim() : "";
-  if (!/^[A-Za-z0-9_-]{20,512}$/.test(key)) reject(400,"Enter a valid Gemini API key from Google AI Studio.");
+  if (!/^(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})$/.test(key)) reject(400,"Enter a valid Gemini API key from Google AI Studio.");
   // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
   const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/interactions", {
     method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key,"Api-Revision":env.GEMINI_API_REVISION || "2026-05-20"},
