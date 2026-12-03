@@ -1,7 +1,7 @@
 import "../../scimentra-handwriting-engine.js";
 import "../../scimentra-math-engine.js";
 import "../../scimentra-mentor-contract.js";
-import { ConnectionError, connectionReady, teacherIdentity, connection, readTeacherKey } from "./teacher-connection.mjs";
+import { ConnectionError, connectionReady, teacherIdentity, connection, readTeacherKey, geminiInteraction } from "./teacher-connection.mjs";
 
 const C = globalThis.SciMentraMentorContract;
 const pending = new Map();
@@ -65,11 +65,7 @@ Each stage includes diagram:[] when no diagram is useful. Scientifically accurat
 Return only a lesson matching the JSON schema. Copy the requested subtopic exactly.`;
 
 async function gemini(env, fetcher, input) {
-  const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.teacherGeminiKey, "Api-Revision": env.GEMINI_API_REVISION || "2026-05-20" },
-    body: JSON.stringify({ model: env.GEMINI_MODEL, store: false, system_instruction: instructions, input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }),
-    signal: AbortSignal.timeout(40000)
-  });
+  const response = await geminiInteraction(env, fetcher, env.teacherGeminiKey, { system_instruction: instructions, input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }, 40000);
   if (!response.ok) fail(response.status === 429 ? 429 : 502, response.status === 429 ? "The lesson service is busy. Please try again later." : "The lesson could not be prepared. Please try again later.");
   const result = await response.json();
   if (result.status !== "completed") fail(502, "The lesson was not completed. Please try again.");
