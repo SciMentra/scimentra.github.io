@@ -5,15 +5,15 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGINS = "https://scimentra.github.io"
 FIREBASE_PROJECT_ID = "stpatricks-questionbank"
-TEACHER_FIREBASE_PROJECT_ID = "REPLACE_WITH_SEPARATE_TEACHER_PROJECT_ID"
-TEACHER_FIREBASE_API_KEY = "REPLACE_WITH_TEACHER_FIREBASE_WEB_API_KEY"
-GEMINI_MODEL = "gemini-4-hydrogen"
+TEACHER_FIREBASE_PROJECT_ID = "scimentra-teacher-mentor"
+TEACHER_FIREBASE_API_KEY = "AIzaSyDkYX7ekf2wBeSqp_2Z-lTg6pfU1In7XTk"
+GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_API_REVISION = "2026-05-20"
 
-# Create the namespace, then copy this file to wrangler.toml and insert its ID.
+# SciMentra pilot resources provisioned; copy this file to wrangler.toml locally.
 [[kv_namespaces]]
 binding = "LESSONS"
-id = "REPLACE_WITH_LESSON_NAMESPACE_ID"
+id = "61c6c911346f40aea73625d69c18e13c"
 
 [[ratelimits]]
 name = "REQUEST_LIMIT"
@@ -28,7 +28,7 @@ simple = { limit = 2, period = 60 }
 [[d1_databases]]
 binding = "TEACHER_DB"
 database_name = "scimentra-teacher-credentials"
-database_id = "REPLACE_WITH_TEACHER_DATABASE_ID"
+database_id = "67484351-7029-41eb-9a38-47fe1a7f284e"
 
 # TEACHER_KEY_ENCRYPTION is a Worker secret: base64 of 32 random bytes.
 # Do not configure a shared GEMINI_API_KEY.
