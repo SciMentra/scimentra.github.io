@@ -167,3 +167,23 @@ test('metadata-only key check never generates or saves credentials',async()=>{
   assert.equal(res.status,200);assert.equal((await res.json()).checked,true);
   assert.equal(JSON.stringify([...f.credentials]),before);
 });
+
+test('Live pilot mints only one short-lived audio token, does not store personal keys',async()=>{
+  const f=await fixture(), before=JSON.stringify([...f.credentials]), key='AQ.FakeKeyForLivePilotRegression12345';
+  const req=()=>new Request('https://mentor.test/live-pilot-token',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,'teacher-live')},body:JSON.stringify({apiKey:key})});
+  let calls=0;
+  const fetcher=async(url,init)=>{
+    if(url.includes('identitytoolkit'))return f.fetcher(url,init);
+    calls++;assert.match(url,/\/v1beta\/auth_tokens$/);assert.equal(init.headers['x-goog-api-key'],key);
+    const data=JSON.parse(init.body);assert.equal(data.uses,1);assert.equal(data.bidiGenerateContentSetup.model,'models/gemini-3.8-live');
+    assert.deepEqual(data.bidiGenerateContentSetup.generationConfig.responseModalities,['AUDIO']);
+    assert.equal(data.bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'Charon');
+    assert.ok(Date.parse(data.expireTime)-Date.now()<=300000);
+    return Response.json({name:'auth_tokens/fake-pilot-token'});
+  };
+  const res=await handle(req(),f.env,{},fetcher);assert.equal(res.status,200);const result=await res.json();
+  assert.equal(result.token,'auth_tokens/fake-pilot-token');assert.equal(JSON.stringify(result).includes(key),false);assert.equal(calls,1);
+  assert.equal(JSON.stringify([...f.credentials]),before);
+  const invalid=new Request('https://mentor.test/live-pilot-token',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json'},body:JSON.stringify({apiKey:key})});
+  assert.equal((await handle(invalid,f.env,{},fetcher)).status,401);assert.equal(calls,1);
+});
