@@ -17,8 +17,8 @@ window.SciMentraMentorConfig = Object.freeze({
 });
 </script></head><body><main><h1>SciMentra · Teacher Mentor</h1><p>Live audio pilot · Mathematics · Exponents and Powers</p>
 <section><p id="account">Checking Google sign-in…</p><button id="signin">Sign in with Google</button><button id="signout" hidden>Sign out</button><div id="credentials" hidden><label for="key">Personal Gemini API key</label><br><input id="key" type="password" autocomplete="off" spellcheck="false" maxlength="512"><small>Used once to request a five-minute Live session. Not saved. Your Google project quota applies; paid projects may incur charges. Use only non-personal lesson content.</small><button class="primary" id="start">Start live lesson</button><button id="stop" disabled>Stop</button></div><p id="status" role="status">Sign in to begin.</p></section>
-<section><svg id="board" viewBox="0 0 1920 1080" role="img" aria-label="Animated mathematics board"><g transform="scale(2)"><text x="45" y="48" fill="#b9dbc6" font-size="18">SCI MENTRA · LIVE TEACHER MENTOR</text><text x="45" y="88" fill="#ffe299" font-size="27">Multiplication of powers</text><g id="ink"></g><text id="step" x="45" y="505" fill="#b9dbc6" font-size="18"></text></g></svg><p id="caption" aria-live="polite"></p><button id="full">Full screen board</button></section>
-<small>Temporary pilot: prepared board content, real-time Gemini audio, approximate step-level synchronization. No microphone, browser speech synthesis, prerecorded audio, or saved lesson changes. Voice quality and service availability require live testing.</small></main>
+<section><svg id="board" font-family="system-ui, sans-serif" viewBox="0 0 1920 1080" role="img" aria-label="Animated mathematics board"><g transform="scale(2)"><text x="45" y="48" fill="#b9dbc6" font-size="18">SCI MENTRA · LIVE TEACHER MENTOR</text><text x="45" y="88" fill="#ffe299" font-size="27">Multiplication of powers</text><g id="ink"></g><g id="chalk" visibility="hidden" pointer-events="none" aria-hidden="true"><g transform="rotate(-36)"><rect x="0" y="-2.7" width="18" height="6" rx="1.5" fill="#111e19" opacity=".35" transform="translate(1 2)"/><rect x="0" y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/><path d="M3 -2 H16" stroke="#fffdf4" stroke-width="1"/></g></g><text id="step" x="45" y="505" fill="#b9dbc6" font-size="18"></text></g></svg><p id="caption" aria-live="polite"></p><button id="full">Full screen board</button><button id="preview">Preview chalk writing (no audio)</button></section>
+<small>Temporary pilot: prepared board content, real-time Gemini audio, approximate step-level synchronization, printed lettering with simulated chalk-tip animation. No microphone, browser speech synthesis, prerecorded audio, or saved lesson changes. Voice quality and service availability require live testing.</small></main>
 <script>
 (function(){
 "use strict";
@@ -29,29 +29,67 @@ const stages=[
  {board:"2^{3} × 2^{2} = 2^{3+2}",say:"Consider two cubed multiplied by two squared. Since the bases are equal, we add three and two."},
  {board:"= 2^{5} = 32",say:"Three plus two is five. Two raised to the fifth power equals thirty-two. This is our final answer."}
 ];
-let session=null,epoch=0;
+let session=null,epoch=0,previewFrame=0;
 function stop(message){
-  epoch++;const s=session;session=null;
+  epoch++;cancelAnimationFrame(previewFrame);previewFrame=0;q("chalk").setAttribute("visibility","hidden");const s=session;session=null;
   if(s){clearTimeout(s.timer);clearTimeout(s.advance);cancelAnimationFrame(s.raf);if(s.ws){s.ws.onclose=null;s.ws.close();}for(const source of s.sources){try{source.stop()}catch(_){}}s.audio.close().catch(()=>{});}
   q("start").disabled=false;q("stop").disabled=true;q("key").value="";
   if(message)status(message);
 }
+// Printed system font, with a progressive chalk-tip reveal (not literal glyph strokes).
+function chalkLine(stage,index){
+  const ns="http://www.w3.org/2000/svg", svg=(tag,attrs={})=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e;};
+  const ink=q("ink"), chalk=q("chalk"), y=153+index*65;
+  const line=svg("text",{x:45,y,"font-size":26,"font-weight":400,fill:"#fff8e5","xml:space":"preserve"});
+  for(const part of stage.board.split(/(\^\{[^{}]+\})/)){
+    if(!part)continue;
+    if(part.startsWith("^{")&&part.endsWith("}")){
+      const sup=svg("tspan",{"font-size":17,"baseline-shift":"super"});sup.textContent=part.slice(2,-1);line.appendChild(sup);
+    }else{const plain=svg("tspan");plain.textContent=part;line.appendChild(plain);}
+  }
+  ink.appendChild(line);
+  const box=line.getBBox(), id="chalk-clip-"+index;
+  const clip=svg("clipPath",{id,clipPathUnits:"userSpaceOnUse"}), rect=svg("rect",{x:box.x-1,y:box.y-2,width:0,height:box.height+4});
+  clip.appendChild(rect);ink.insertBefore(clip,line);line.setAttribute("clip-path","url(#"+id+")");
+  const glyphs=[];
+  for(let i=0;i<line.getNumberOfChars();i++){try{const b=line.getExtentOfChar(i);glyphs.push({x:b.x,y:b.y,w:b.width,h:b.height});}catch(_){}}
+  return function reveal(fraction){
+    const p=Math.max(0,Math.min(1,fraction)), width=(box.width+2)*p, x=box.x-1+width;
+    rect.setAttribute("width",width);
+    if(p<=0||p>=1){chalk.setAttribute("visibility","hidden");return;}
+    const g=glyphs.find(g=>x>=g.x&&x<=g.x+g.w)||{x,y:y-20,w:8,h:24};
+    const local=Math.max(0,Math.min(1,(x-g.x)/Math.max(1,g.w)));
+    const tipY=g.y+g.h*(.48+.24*Math.sin(local*Math.PI*2));
+    chalk.setAttribute("transform","translate("+x+" "+tipY+")");
+    chalk.setAttribute("visibility","visible");
+  };
+}
 function beginInk(s){
-  const stage=stages[s.index], m=window.SciMentraMath.layoutSteps([{content:stage.board}],{x:45,y:127+s.index*78,width:855,height:72},{height:23,slant:.015,weight:.075,spacing:1});
-  if(m.missing.length||!m.pages.length)throw Error("Board notation is not supported.");
-  const paths=m.pages[0].strokes.map(st=>{const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",st.d);p.setAttribute("stroke",st.color||"#fff8e5");p.setAttribute("stroke-width",st.width||2);p.setAttribute("fill","none");p.setAttribute("stroke-linecap","round");q("ink").appendChild(p);const l=Math.max(.1,p.getTotalLength());p.style.strokeDasharray=l+" "+l;p.style.strokeDashoffset=l;return {p,l};});
-  const total=paths.reduce((n,p)=>n+p.l,0);
+  const stage=stages[s.index],reveal=chalkLine(stage,s.index);
+  let shown=0;
   function tick(){
     if(session!==s)return;
     const elapsed=Math.max(0,s.audio.currentTime-s.first);
-    const estimate=Math.max(2.5,stage.say.split(/\s+/).length*.34);
-    const fraction=Math.min(1,elapsed/estimate);
-    let remaining=total*fraction;
-    for(const {p,l} of paths){p.style.strokeDashoffset=String(l-Math.min(l,Math.max(0,remaining)));remaining-=l;}
-    if(fraction<1)s.raf=requestAnimationFrame(tick);
+    const estimate=s.completed?Math.max(.1,s.end-s.first):Math.max(2.5,stage.say.split(/\s+/).length*.34);
+    shown=Math.max(shown,Math.min(1,elapsed/estimate));
+    reveal(shown);
+    if(shown<1)s.raf=requestAnimationFrame(tick);
   }
-  s.finishInk=()=>{cancelAnimationFrame(s.raf);for(const {p} of paths)p.style.strokeDashoffset="0";};
+  s.finishInk=()=>{cancelAnimationFrame(s.raf);reveal(1);};
   s.raf=requestAnimationFrame(tick);
+}
+function previewChalk(){
+  if(session)return;
+  stop();const id=epoch;let i=0,started=null,reveal=null;
+  q("ink").replaceChildren();q("caption").textContent="Visual preview only — no Gemini API request or audio.";
+  function tick(now){
+    if(id!==epoch||session)return;
+    if(!reveal){reveal=chalkLine(stages[i],i);started=now;q("step").textContent="Step "+(i+1)+" of "+stages.length;}
+    const p=Math.min(1,(now-started)/2600);reveal(p);
+    if(p===1){i++;reveal=null;if(i===stages.length){previewFrame=0;return;}}
+    previewFrame=requestAnimationFrame(tick);
+  }
+  previewFrame=requestAnimationFrame(tick);
 }
 function queueAudio(s,data,mime){
   if(!/^audio\/pcm(?:;|$)/i.test(mime||""))throw Error("Unexpected audio format.");
@@ -77,7 +115,7 @@ function sendStage(s){
 async function start(){
   if(session||!auth.currentUser)return;
   let key=q("key").value.trim();q("key").value="";if(!key){status("Enter your personal Gemini API key.");return;}
-  const id=++epoch;let audio;
+  cancelAnimationFrame(previewFrame);previewFrame=0;q("chalk").setAttribute("visibility","hidden");const id=++epoch;let audio;
   try{
     audio=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();
     if(id!==epoch){await audio.close();return;}
@@ -112,7 +150,7 @@ async function start(){
 auth.onAuthStateChanged(user=>{if(!user&&session)stop("Signed out.");q("account").textContent=user?user.email:"Not signed in";q("signin").hidden=!!user;q("signout").hidden=!user;q("credentials").hidden=!user;});
 q("signin").onclick=async()=>{try{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());status("Enter your personal key to begin.");}catch(_){status("Google sign-in could not complete.");}};
 q("signout").onclick=()=>{stop("Signed out.");auth.signOut();};
-q("start").onclick=start;q("stop").onclick=()=>stop("Live lesson stopped. Enter your key to start a new session.");
+q("preview").onclick=previewChalk;q("start").onclick=start;q("stop").onclick=()=>stop("Live lesson stopped. Enter your key to start a new session.");
 q("full").onclick=()=>{q("board").requestFullscreen?.().catch(()=>{});};window.addEventListener("pagehide",()=>stop());
 })();
 </script></body></html>
