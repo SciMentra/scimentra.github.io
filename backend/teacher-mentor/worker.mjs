@@ -83,18 +83,44 @@ async function generate(scope, env, fetcher) {
   for (const stage of lesson.stages) if (globalThis.SciMentraMath.layoutSteps([{ content: stage.board }], {}, { height: 27 }).missing.length) fail(502, "Some lesson notation is not supported yet.");
   return lesson;
 }
+// Temporary Live pilot: a personal key is used only to mint a short-lived,
+// single-session token. No credential or audio storage, no shared key.
+async function livePilotToken(request, fetcher) {
+  const input = await body(request);
+  const key = typeof input?.apiKey === "string" ? input.apiKey.trim() : "";
+  if (!/^(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})$/.test(key)) fail(400,"Enter a valid personal Gemini API key.");
+  const model = "gemini-3.8-live";
+  const setup = {model:"models/"+model,generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:"Charon"}}}},systemInstruction:{parts:[{text:"Mentor an adult mathematics teacher. Speak the requested short explanation faithfully in natural clear English. Do not add unrelated examples or introductions. Do not ask questions."}]}};
+  const now = Date.now();
+  const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+    method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
+    body:JSON.stringify({uses:1,expireTime:new Date(now+5*60000).toISOString(),newSessionExpireTime:new Date(now+60000).toISOString(),bidiGenerateContentSetup:setup}),
+    signal:AbortSignal.timeout(12000)
+  });
+  if (!response.ok) fail(response.status===429?429:response.status>=500?503:400,"Gemini Live session token request failed (Google HTTP "+response.status+").");
+  const token = (await response.json()).name;
+  if (typeof token !== "string" || !token.startsWith("auth_tokens/") || token.length>4096) fail(502,"Gemini returned an unexpected session token.");
+  return {token,model,setup};
+}
+
 export async function handle(request, env, ctx = {}, fetcher = fetch) {
   const origin = request.headers.get("Origin") || "", allowed = String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
   if (!origin || !allowed.includes(origin)) return json({ message: "Origin is not allowed." }, 403);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Teacher-Token", "Access-Control-Max-Age": "600", Vary: "Origin" } });
   const pathname = new URL(request.url).pathname;
   if (pathname === "/health" && request.method === "GET") return json({ service: "scimentra-teacher-mentor", configured: !!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID) }, 200, origin);
-  if (pathname !== "/lesson" && pathname !== "/connection") return json({ message: "Not found." }, 404, origin);
+  if (pathname !== "/lesson" && pathname !== "/connection" && pathname !== "/live-pilot-token") return json({ message: "Not found." }, 404, origin);
   if (pathname === "/lesson" && request.method !== "POST") return json({ message: "Use POST for lesson requests." }, 405, origin);
   try {
     if (!env.LESSONS || !env.REQUEST_LIMIT || !env.GENERATION_LIMIT || !env.FIREBASE_PROJECT_ID) fail(503, "The lesson service is not ready. Please contact your SciMentra administrator.");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (!(await env.REQUEST_LIMIT.limit({ key: "ip:" + ip })).success) fail(429, "Too many requests. Please try again shortly.");
+    if (pathname === "/live-pilot-token") {
+      if (request.method !== "POST") fail(405,"Use POST for the Live pilot.");
+      const teacher = await teacherIdentity(request, env, fetcher);
+      if (!(await env.GENERATION_LIMIT.limit({key:"live-pilot:"+teacher})).success) fail(429,"Too many Live session requests.");
+      return json(await livePilotToken(request,fetcher),200,origin);
+    }
     if (pathname === "/connection") {
       const teacher = await teacherIdentity(request, env, fetcher);
       if (!(await env.REQUEST_LIMIT.limit({key:"teacher-connection:"+teacher})).success) fail(429,"Too many connection requests.");
