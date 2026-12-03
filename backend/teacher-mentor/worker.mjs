@@ -1,6 +1,7 @@
 import "../../scimentra-handwriting-engine.js";
 import "../../scimentra-math-engine.js";
 import "../../scimentra-mentor-contract.js";
+import { ConnectionError, connectionReady, teacherIdentity, connection, readTeacherKey } from "./teacher-connection.mjs";
 
 const C = globalThis.SciMentraMentorContract;
 const pending = new Map();
@@ -65,7 +66,7 @@ Return only a lesson matching the JSON schema. Copy the requested subtopic exact
 
 async function gemini(env, fetcher, input) {
   const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY, "Api-Revision": env.GEMINI_API_REVISION || "2026-05-20" },
+    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.teacherGeminiKey, "Api-Revision": env.GEMINI_API_REVISION || "2026-05-20" },
     body: JSON.stringify({ model: env.GEMINI_MODEL, store: false, system_instruction: instructions, input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }),
     signal: AbortSignal.timeout(40000)
   });
@@ -89,38 +90,45 @@ async function generate(scope, env, fetcher) {
 export async function handle(request, env, ctx = {}, fetcher = fetch) {
   const origin = request.headers.get("Origin") || "", allowed = String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
   if (!origin || !allowed.includes(origin)) return json({ message: "Origin is not allowed." }, 403);
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "POST, GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600", Vary: "Origin" } });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Teacher-Token", "Access-Control-Max-Age": "600", Vary: "Origin" } });
   const pathname = new URL(request.url).pathname;
-  if (pathname === "/health" && request.method === "GET") return json({ service: "scimentra-teacher-mentor", configured: !!(env.GEMINI_API_KEY && env.GEMINI_MODEL && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID) }, 200, origin);
-  if (pathname !== "/lesson") return json({ message: "Not found." }, 404, origin);
-  if (request.method !== "POST") return json({ message: "Use POST for lesson requests." }, 405, origin);
+  if (pathname === "/health" && request.method === "GET") return json({ service: "scimentra-teacher-mentor", configured: !!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID) }, 200, origin);
+  if (pathname !== "/lesson" && pathname !== "/connection") return json({ message: "Not found." }, 404, origin);
+  if (pathname === "/lesson" && request.method !== "POST") return json({ message: "Use POST for lesson requests." }, 405, origin);
   try {
     if (!env.LESSONS || !env.REQUEST_LIMIT || !env.GENERATION_LIMIT || !env.FIREBASE_PROJECT_ID) fail(503, "The lesson service is not ready. Please contact your SciMentra administrator.");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (!(await env.REQUEST_LIMIT.limit({ key: "ip:" + ip })).success) fail(429, "Too many requests. Please try again shortly.");
+    if (pathname === "/connection") {
+      const teacher = await teacherIdentity(request, env, fetcher);
+      if (!(await env.REQUEST_LIMIT.limit({key:"teacher-connection:"+teacher})).success) fail(429,"Too many connection requests.");
+      return json(await connection(request, env, teacher, fetcher, body), 200, origin);
+    }
     let scope; try { scope = C.scope(await body(request)); } catch (error) { if (error instanceof ServiceError) throw error; fail(400, error.message); }
     const uid = await authorize(request, env, fetcher);
+    const teacher = await teacherIdentity(request, env, fetcher);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(C.key(scope)));
     const cacheKey = "lesson:v1:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     const cached = await env.LESSONS.get(cacheKey, "json");
     if (cached) {
       try { return json({ lesson: C.validate(cached.lesson, scope), source: "saved", reviewedAt: cached.reviewedAt }, 200, origin); } catch (_) { /* Regenerate an invalid/outdated cache entry. */ }
     }
-    if (!env.GEMINI_API_KEY || !env.GEMINI_MODEL) fail(503, "The lesson service is not ready. Please contact your SciMentra administrator.");
-    if (!(await env.GENERATION_LIMIT.limit({ key: "school:" + uid })).success || !(await env.REQUEST_LIMIT.limit({ key: "all-generation" })).success) fail(429, "This school has recently prepared several lessons. Please try again shortly.");
-    if (!pending.has(cacheKey)) {
+    const teacherGeminiKey = await readTeacherKey(teacher, env);
+    if (!(await env.GENERATION_LIMIT.limit({ key: "teacher:" + teacher })).success || !(await env.REQUEST_LIMIT.limit({ key: "all-generation" })).success) fail(429, "This school has recently prepared several lessons. Please try again shortly.");
+    const pendingKey = cacheKey + ":" + teacher;
+    if (!pending.has(pendingKey)) {
       const task = (async () => {
-        const lesson = await generate(scope, env, fetcher), reviewedAt = new Date().toISOString();
+        const lesson = await generate(scope, { ...env, teacherGeminiKey }, fetcher), reviewedAt = new Date().toISOString();
         await env.LESSONS.put(cacheKey, JSON.stringify({ lesson, reviewedAt }), { expirationTtl: 30 * 86400000 });
         return { lesson, reviewedAt };
       })();
-      pending.set(cacheKey, task);
+      pending.set(pendingKey, task);
     }
-    const task = pending.get(cacheKey);
+    const task = pending.get(pendingKey);
     try { const result = await task; return json({ ...result, source: "generated" }, 200, origin); }
-    finally { if (pending.get(cacheKey) === task) pending.delete(cacheKey); }
+    finally { if (pending.get(pendingKey) === task) pending.delete(pendingKey); }
   } catch (error) {
-    return json({ message: error instanceof ServiceError ? error.message : error.name === "TimeoutError" ? "Preparing this lesson took too long. Please try again." : "The lesson service is temporarily unavailable. Please try again later." }, error instanceof ServiceError ? error.status : 503, origin);
+    return json({ message: (error instanceof ServiceError || error instanceof ConnectionError) ? error.message : error.name === "TimeoutError" ? "Preparing this lesson took too long. Please try again." : "The lesson service is temporarily unavailable. Please try again later." }, (error instanceof ServiceError || error instanceof ConnectionError) ? error.status : 503, origin);
   }
 }
 export default { fetch: handle };
