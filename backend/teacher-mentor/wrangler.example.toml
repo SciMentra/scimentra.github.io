@@ -5,6 +5,8 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGINS = "https://scimentra.github.io"
 FIREBASE_PROJECT_ID = "stpatricks-questionbank"
+TEACHER_FIREBASE_PROJECT_ID = "REPLACE_WITH_SEPARATE_TEACHER_PROJECT_ID"
+TEACHER_FIREBASE_API_KEY = "REPLACE_WITH_TEACHER_FIREBASE_WEB_API_KEY"
 GEMINI_MODEL = "gemini-4-hydrogen"
 GEMINI_API_REVISION = "2026-05-20"
 
@@ -23,4 +25,10 @@ name = "GENERATION_LIMIT"
 namespace_id = "3402"
 simple = { limit = 2, period = 60 }
 
-# GEMINI_API_KEY is a Worker secret, never a vars entry.
+[[d1_databases]]
+binding = "TEACHER_DB"
+database_name = "scimentra-teacher-credentials"
+database_id = "REPLACE_WITH_TEACHER_DATABASE_ID"
+
+# TEACHER_KEY_ENCRYPTION is a Worker secret: base64 of 32 random bytes.
+# Do not configure a shared GEMINI_API_KEY.
