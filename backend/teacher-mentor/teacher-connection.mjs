@@ -42,6 +42,22 @@ export async function readTeacherKey(uid, env) {
   try { return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes(row.iv),additionalData:enc.encode(uid)},await cipherKey(env),bytes(row.ciphertext))); }
   catch (_) { reject(503, "Your saved connection cannot be read. Change your Gemini key."); }
 }
+// Use only configured models and the same teacher key. One fallback on explicit
+// provider overload, never on authentication, permission, quota or arbitrary input errors.
+export async function geminiInteraction(env, fetcher, key, payload, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  const send = model => fetcher("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key,"Api-Revision":env.GEMINI_API_REVISION || "2026-05-20"},
+    body:JSON.stringify({...payload,model,store:false}),signal:AbortSignal.timeout(Math.max(1,deadline-Date.now()))
+  });
+  const first = await send(env.GEMINI_MODEL);
+  const fallback = env.GEMINI_FALLBACK_MODEL;
+  if (first.status !== 503 || !fallback || fallback === env.GEMINI_MODEL || deadline-Date.now()<2000) return first;
+  // A different model has separate capacity; at most one extra request per interaction.
+  await first.body?.cancel().catch(()=>{});
+  return send(fallback);
+}
+
 export async function connection(request, env, uid, fetcher, parseBody) {
   const db = env.TEACHER_DB;
   if (request.method === "GET") {
@@ -57,10 +73,7 @@ export async function connection(request, env, uid, fetcher, parseBody) {
   const key = typeof data?.apiKey === "string" ? data.apiKey.trim() : "";
   if (!/^(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})$/.test(key)) reject(400,"Enter a valid Gemini API key from Google AI Studio.");
   // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
-  const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key,"Api-Revision":env.GEMINI_API_REVISION || "2026-05-20"},
-    body:JSON.stringify({model:env.GEMINI_MODEL,store:false,input:"Reply with OK only."}),signal:AbortSignal.timeout(20000)
-  });
+  const response = await geminiInteraction(env,fetcher,key,{input:"Reply with OK only."},20000);
   if (!response.ok) {
     // Only disclose fixed diagnostic codes; upstream messages may contain credentials or identifiers.
     const upstream = await response.json().catch(() => null);
