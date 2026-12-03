@@ -88,6 +88,9 @@
     for (const [label, value] of [["Class", context.className], ["Subject", context.subject], ["Chapter", context.chapter], ["School", profile.schoolName]]) {
       if (!value) continue; const p = document.createElement("p"); p.textContent = label + ": " + value; q("context").appendChild(p);
     }
+    const geminiPanel = document.createElement("div");
+    q("context").after(geminiPanel);
+    const unmountGemini = global.SciMentraGeminiConnection?.mount(geminiPanel) || (() => {});
     installTopicPicker();
     let frames = [], frameIndex = 0, cursor = 0, running = false, busy = false, closed = false, epoch = 0, loading = 0, controller = null, drawCancel = null, speechCancel = null, selectedVoices = [], failedVoice = false, interrupted = false;
     const synth = global.speechSynthesis;
@@ -185,8 +188,10 @@
             const requestController = new AbortController(); controller = requestController; const timeout = setTimeout(() => requestController.abort(), 95000);
             try {
               const auth = typeof profile.getIdToken === "function" ? await profile.getIdToken() : null;
+              if (!global.SciMentraGeminiConnection) throw new Error("Refresh the teacher page to load personal Gemini connections.");
+              const teacherToken = await global.SciMentraGeminiConnection.token();
               if (closed || ticket !== loading) return;
-              const response = await fetch(endpoint.href.replace(/\/$/, "") + "/lesson", { method: "POST", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: "Bearer " + auth } : {}) }, body: JSON.stringify(scope), signal: requestController.signal });
+              const response = await fetch(endpoint.href.replace(/\/$/, "") + "/lesson", { method: "POST", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: "Bearer " + auth } : {}), "X-Teacher-Token": teacherToken }, body: JSON.stringify(scope), signal: requestController.signal });
               const payload = await response.json();
               if (!response.ok) throw new Error(payload.message || "The lesson service is unavailable. Please try again later.");
               lesson = C.validate(payload.lesson, scope);
@@ -256,7 +261,7 @@
       };
       document.addEventListener("pointerdown", outsidePicker); filterTopics();
     }
-    function close() { if (closed) return; closed = true; loading++; stop(); if (controller) controller.abort(); if (synth && synth.removeEventListener) synth.removeEventListener("voiceschanged", refreshVoices); document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", outsidePicker); global.removeEventListener("pagehide", close); document.body.style.overflow = oldOverflow; overlay.remove(); if (oldFocus) oldFocus.focus(); if (openSession === close) openSession = null; }
+    function close() { if (closed) return; closed = true; loading++; unmountGemini(); stop(); if (controller) controller.abort(); if (synth && synth.removeEventListener) synth.removeEventListener("voiceschanged", refreshVoices); document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", outsidePicker); global.removeEventListener("pagehide", close); document.body.style.overflow = oldOverflow; overlay.remove(); if (oldFocus) oldFocus.focus(); if (openSession === close) openSession = null; }
     function key(event) {
       if (event.key === "Escape" && !q("topicMenu").hidden) { event.preventDefault(); closeTopics(true); return; }
       if (event.key === "Escape") { if (q("shell").classList.contains("tm-theater")) q("shell").classList.remove("tm-theater"); else if (!document.fullscreenElement) close(); }
