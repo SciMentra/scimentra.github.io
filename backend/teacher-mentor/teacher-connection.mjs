@@ -86,7 +86,7 @@ export async function connection(request, env, uid, fetcher, parseBody) {
   }
   // Independent minimal GenerateContent diagnostic. Never persist on this path.
   if (data?.generateContentCheck === true) {
-    const model = env.GEMINI_MODEL;
+    const model = data.flashLiteCheck === true ? "gemini-3.5-flash-lite" : env.GEMINI_MODEL;
     const result = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
       method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
       body:JSON.stringify({contents:[{parts:[{text:"Reply with OK only."}]}]}),
