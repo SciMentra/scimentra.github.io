@@ -93,8 +93,8 @@ export async function connection(request, env, uid, fetcher, parseBody) {
       signal:AbortSignal.timeout(20000)
     });
     if (!result.ok) reject(result.status===429?429:result.status>=500?503:400,"GenerateContent ("+model+") returned Google HTTP "+result.status+". Key not saved.");
-    const data = await result.json();
-    const output = (data.candidates || []).flatMap(c=>c.content?.parts || []).filter(p=>!p.thought && typeof p.text==="string").map(p=>p.text).join("").trim();
+    const generated = await result.json();
+    const output = (generated.candidates || []).flatMap(c=>c.content?.parts || []).filter(p=>!p.thought && typeof p.text==="string").map(p=>p.text).join("").trim();
     if (!output) reject(502,"GenerateContent returned no answer. Key not saved.");
     return {checked:true,message:"GenerateContent ("+model+") succeeded (HTTP 200) and returned text. Key not saved. The alternative API works."};
   }
