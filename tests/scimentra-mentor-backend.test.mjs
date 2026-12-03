@@ -153,3 +153,17 @@ test('503 retries once on configured fallback using the same key; authentication
   assert.equal((await geminiInteraction(env,async()=>{attempts++;return new Response('{}',{status:401});},'fake-test-key',{input:'OK'},10000)).status,401);
   assert.equal(attempts,1);
 });
+
+test('metadata-only key check never generates or saves credentials',async()=>{
+  const f=await fixture(), before=JSON.stringify([...f.credentials]);
+  const key='AQ.FakeKeyForMetadataCheck123456789';
+  const req=new Request('https://mentor.test/connection',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,'teacher-meta')},body:JSON.stringify({apiKey:key,checkOnly:true})});
+  const res=await handle(req,f.env,{},(url,init)=>{
+    if(url.includes('identitytoolkit'))return f.fetcher(url,init);
+    assert.match(url,/\/v1beta\/models\/test-model$/);
+    assert.equal(init.method,'GET');assert.equal(init.headers['x-goog-api-key'],key);
+    return Response.json({name:'models/test-model'});
+  });
+  assert.equal(res.status,200);assert.equal((await res.json()).checked,true);
+  assert.equal(JSON.stringify([...f.credentials]),before);
+});
