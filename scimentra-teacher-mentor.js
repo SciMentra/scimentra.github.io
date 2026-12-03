@@ -53,7 +53,7 @@
   function compile(lesson) {
     return lesson.stages.flatMap((stage, index) => {
       if (lesson.prepared && stage.cues) {
-        const notes = M.layoutSteps(stage.board.split("\n").map(content => ({ content })), { x: 42, y: 88, width: 470, height: 345 }, { height: 27 });
+        const notes = M.layoutSteps(stage.board.split("\n").map(content => ({ content })), { x: 42, y: 88, width: 470, height: 345 }, { height: 18, slant: .015, weight: .075, spacing: 1 });
         if (notes.missing.length) throw new Error("Some lesson notation cannot be displayed yet.");
         if (notes.pages.length === 1) {
           const board = notes.pages[0], noteStrokes = board.steps.map(s => board.strokes.slice(s.start, s.end));
@@ -66,7 +66,7 @@
           });
         }
       }
-      const result = M.layoutSteps([{ content: stage.board, say: stage.narration }], { x: 42, y: 88, width: stage.diagram.length ? 470 : 876, height: 345 }, { height: 27 });
+      const result = M.layoutSteps([{ content: stage.board, say: stage.narration }], { x: 42, y: 88, width: stage.diagram.length ? 470 : 876, height: 345 }, { height: 18, slant: .015, weight: .075, spacing: 1 });
       if (result.missing.length) throw new Error("Some lesson notation cannot be displayed yet.");
       return result.pages.map((page, part) => ({ heading: stage.heading, kind: stage.kind, narration: page.steps.map(s => s.say).join(" "), strokes: [...diagramStrokes(stage.diagram), ...page.strokes], start: 0, stage: index, part }));
     });
