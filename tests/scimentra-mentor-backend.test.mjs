@@ -187,3 +187,19 @@ test('Live pilot mints only one short-lived audio token, does not store personal
   const invalid=new Request('https://mentor.test/live-pilot-token',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json'},body:JSON.stringify({apiKey:key})});
   assert.equal((await handle(invalid,f.env,{},fetcher)).status,401);assert.equal(calls,1);
 });
+
+test('alternative GenerateContent test checks actual text without storing key',async()=>{
+  const f=await fixture(),before=JSON.stringify([...f.credentials]),key='AQ.FakeKeyForAlternativeProbe123456';
+  const req=()=>new Request('https://mentor.test/connection',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,'teacher-alt')},body:JSON.stringify({apiKey:key,generateContentCheck:true})});
+  const run=async(response)=>handle(req(),f.env,{},(url,init)=>{
+    if(url.includes('identitytoolkit'))return f.fetcher(url,init);
+    assert.match(url,/\/v1beta\/models\/test-model:generateContent$/);assert.equal(init.headers['x-goog-api-key'],key);
+    assert.equal(JSON.parse(init.body).contents[0].parts[0].text,'Reply with OK only.');
+    return response;
+  });
+  const ok=await run(Response.json({candidates:[{content:{parts:[{text:'OK'}]}}]}));
+  assert.equal(ok.status,200);assert.equal((await ok.json()).checked,true);
+  const fail=await run(new Response(null,{status:503}));assert.equal(fail.status,503);
+  const empty=await run(Response.json({candidates:[]}));assert.equal(empty.status,502);
+  assert.equal(JSON.stringify([...f.credentials]),before);
+});
