@@ -56,3 +56,9 @@ test('complete classes have no selected minute target and do not reuse old timed
   const value={className:'6',subject:'Math',chapter:'Algebra',subtopic:'Terms'},C=globalThis.SciMentraMentorContract;
   assert.equal(C.scope(value).duration,'complete');assert.notEqual(C.key(value),C.key({...value,duration:5}));
 });
+
+test('movie captions are short and follow seek position without repeating entire narration',()=>{
+  const {captionCues,captionAt}=globalThis.SciMentraLessonPlayer;
+  const narration='Five apples stay fixed in the first container. The second container may hold a different number of apples. This is a variable.';
+  const cues=captionCues(narration);assert.ok(cues.length>=3);assert.ok(cues.every(c=>c.text.length<=64));assert.equal(cues.map(c=>c.text).join(' '),narration);assert.equal(captionAt(cues,0,15),cues[0].text);assert.equal(captionAt(cues,15,15),cues.at(-1).text);assert.equal(captionAt([],1,2),'');
+});
