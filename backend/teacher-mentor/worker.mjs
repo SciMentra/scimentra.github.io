@@ -7,6 +7,8 @@ import { settings, validateSettings, usage, ownUsage, lessonKey, savedLessons, f
 
 import { ParentError, parentStatus, parentIdentity, parentMetadata, revokeParentKey, requireParentRole } from './parent-connection.mjs';
 
+import { pilotAllowed, runPilot } from './parent-ai-pilot.mjs';
+
 const C = globalThis.SciMentraMentorContract;
 const pending = new Map();
 class ServiceError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -189,8 +191,21 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
         try{await requireParentRole(env,uid);}catch(e){if(e instanceof ParentError&&e.status===403)return json({ownership:'parent',ready:false,connected:false,approvalRequired:true},200,origin);throw e;}
       }else await requireParentRole(env,uid);
       const result=request.method==='DELETE'?await revokeParentKey(env,uid):await parentMetadata(env,uid);
-      return json({...result,ownership:'parent',ready:false},200,origin);
+      return json({...result,ownership:'parent',ready:false,adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Parent connection unavailable.'},known?e.status:503,origin);}
+  }
+  if(path.startsWith('/parent/pilot/')){
+    try{
+      if(request.method!=='POST')fail(405,'Use POST for the adult provider pilot.');
+      if(!env.REQUEST_LIMIT||!env.IP_LIMIT||env.PARENT_AI_ADULT_PILOT!=='1')fail(503,'Adult provider pilot is not enabled.');
+      if(!(await env.IP_LIMIT.limit({key:'parent-pilot-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown')})).success)fail(429,'Too many requests.');
+      const uid=await parentIdentity(request,env,fetcher,path==='/parent/pilot/connect');
+      if(!pilotAllowed(env,uid))fail(403,'Adult provider pilot is not enabled for this account.');
+      if(!(await env.REQUEST_LIMIT.limit({key:'parent-pilot:'+uid})).success)fail(429,'Too many requests. Try again shortly.');
+      const result=await runPilot({path,env,uid,input:await body(request),fetcher});
+      if(result.audio)return new Response(result.audio,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Origin':origin}});
+      return json(result,200,origin);
+    }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Adult provider pilot is temporarily unavailable.'},known?e.status:503,origin);}
   }
   if (path.startsWith('/parent/') || path.startsWith('/student/')) return json({message:'Parent-owned student AI is not enabled. No API key is accepted.'},503,origin);
   if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
