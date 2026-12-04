@@ -36,8 +36,9 @@
     const board=global.SciMentraChalkBoard.create(q('svg'));
     const status=message=>{if(!closed)q('status').textContent=message;};
     const call=(path,data,method='POST')=>{if(student)throw Error('Live student AI is not enabled. A student-eligible service must be configured.');return G.call(path,data,profile,method);};
+    const pilot={active:false,available:false,connected:false,id:null,api:null};
     const introduced=new Set();
-    const live=student?new P.StudentPreviewVoice():new global.SciMentraLiveAudio.LiveAudio({
+    const live=student?new P.AdultPilotVoice():new global.SciMentraLiveAudio.LiveAudio({
       requestToken:value=>call('/live-token',{...value,subtopics:headings}),store,getOwner:()=>G.uid(),
       onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=P.captionCues(q('caption').textContent).slice(-1)[0]?.text || '';}},
       onInputTranscript:text=>{q('heard').textContent+=' '+text;},onState:status,
@@ -77,27 +78,52 @@
       const controls=document.createElement('div');controls.className='tm-gemini-controls';
       const button=(title)=>{const b=document.createElement('button');b.type='button';b.textContent=title;b.hidden=true;controls.append(b);return b;};
       const signIn=button('Parent sign-in'),signOut=button('Sign out'),revoke=button('Disconnect API');
-      parentPanel.append(owner,description,parentState,privacy,controls);q('connection').replaceChildren(parentPanel);
+      const pilotBox=document.createElement('section');pilotBox.hidden=true;pilotBox.setAttribute('aria-label','Adult-only AI provider evaluation');
+      const pilotTitle=document.createElement('strong');pilotTitle.textContent='Adult-only provider test';
+      const pilotInfo=document.createElement('p');pilotInfo.textContent='For an approved adult tester only. No students, student information or voice input. Uses your own Cloudflare Workers AI account and may incur charges. Only sample Class 6 topics are supported.';
+      const consent=(text)=>{const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label.append(check,document.createTextNode(' '+text));pilotBox.append(label);return check;};
+      pilotBox.append(pilotTitle,pilotInfo);
+      const adult=consent('I am the approved adult tester and will use this test myself.'),cost=consent('I authorize the requests against my own Workers AI account and quota.');
+      const fields=document.createElement('div');fields.hidden=true;
+      const input=(name,kind)=>{const label=document.createElement('label'),field=document.createElement('input');field.type=kind;field.autocomplete='off';field.spellcheck=false;field.autocapitalize='off';label.append(document.createTextNode(name),field);fields.append(label);return field;};
+      const account=input('My Cloudflare account ID','text'),tokenField=input('My scoped Workers AI API token','password');account.maxLength=32;tokenField.maxLength=512;
+      const testSave=document.createElement('button');testSave.type='button';testSave.textContent='Test connection & save';fields.append(testSave);
+      const startPilot=document.createElement('button');startPilot.type='button';startPilot.textContent='Start adult test';startPilot.hidden=true;
+      const stopPilot=document.createElement('button');stopPilot.type='button';stopPilot.textContent='Exit adult test';stopPilot.hidden=true;
+      pilotBox.append(fields,startPilot,stopPilot);
+      function resetPilot(message){
+        const wasActive=pilot.active;pilot.active=false;pilot.id=null;live.setRemote(null);adult.checked=cost.checked=false;tokenField.value='';account.value='';startPilot.hidden=true;stopPilot.hidden=true;fields.hidden=true;
+        notice.textContent='Preview mode · Prepared lessons are available. Live AI is not enabled yet.';q('regenerate').hidden=true;label.hidden=false;q('example').textContent='Go to worked example';
+        if(wasActive){ticket++;pause(message||'Adult test ended.');lesson=null;frames=[];scope=null;index=0;seconds=0;busy=false;timeline=new P.Timeline();clearBoard();update();}
+      }
+      function renderPilot(){pilotBox.hidden=!pilot.available;const permitted=pilot.available&&adult.checked&&cost.checked;fields.hidden=!permitted||pilot.connected||pilot.active;startPilot.hidden=!permitted||!pilot.connected||pilot.active;stopPilot.hidden=!pilot.active;}
+      adult.onchange=cost.onchange=()=>{if(pilot.active&&(!adult.checked||!cost.checked))resetPilot('Adult test ended.');renderPilot();};
+      startPilot.onclick=()=>{if(!pilot.available||!pilot.connected||!adult.checked||!cost.checked)return;pilot.active=true;notice.textContent='ADULT-ONLY TEST · Not for student use. Requests use your own Workers AI quota.';q('regenerate').hidden=false;label.hidden=true;q('example').textContent='Another example';details.open=false;renderPilot();if(selected)prepare(true);};
+      stopPilot.onclick=()=>{resetPilot('Adult test ended.');renderPilot();};
+      parentPanel.append(owner,description,parentState,privacy,controls,pilotBox);q('connection').replaceChildren(parentPanel);
       let parentAuth=null,unsubscribeParent=()=>{},parentVersion=0;
-      parentUnmount=()=>{parentVersion++;unsubscribeParent();if(parentAuth)parentAuth.signOut().catch(()=>{});};
+      parentUnmount=()=>{parentVersion++;unsubscribeParent();tokenField.value='';if(parentAuth)parentAuth.signOut().catch(()=>{});};
       const configuredParentEndpoint=global.SciMentraMentorConfig?.endpoint;
       if(configuredParentEndpoint)try{
         const endpoint=new URL(configuredParentEndpoint);
         if(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/'){
-          async function parentRequest(method='GET'){
+          async function parentRequest(method='GET',path='/parent/connection',payload,signal){
             if(!parentAuth?.currentUser)throw Error('Sign in with the parent account.');
-            const response=await fetch(endpoint.origin+'/parent/connection',{method,credentials:'omit',cache:'no-store',headers:{'X-Parent-Token':await parentAuth.currentUser.getIdToken(true)},signal:AbortSignal.timeout(15000)});
+            const response=await fetch(endpoint.origin+path,{method,credentials:'omit',cache:'no-store',headers:{'X-Parent-Token':await parentAuth.currentUser.getIdToken(true),...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),signal:signal||AbortSignal.timeout(path.endsWith('/lesson')?140000:130000)});
+            if(response.ok&&path.endsWith('/voice'))return response.arrayBuffer();
             const data=await response.json();if(!response.ok)throw Error(data.message||'Parent connection unavailable.');return data;
           }
+          pilot.api=(path,data,signal)=>parentRequest('POST',path,data,signal);
           async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=false;}}
           async function refreshParent(user){
             const own=++parentVersion;if(closed)return;
             signIn.hidden=!!user;signOut.hidden=!user;revoke.hidden=true;
             summary.textContent='Parent API Connection · Not connected';
-            if(!user){parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
+            if(!user){pilot.available=pilot.connected=false;resetPilot();renderPilot();parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
             try{const data=await parentRequest();if(closed||own!==parentVersion)return;
               summary.textContent=data.connected&&data.ready?'Parent API Connection · Connected':'Parent API Connection · Parent signed in';
               parentState.textContent=data.approvalRequired?'Parent signed in. Administrator approval is required.':data.connected?'A saved parent connection exists. Student AI remains disabled.':'Parent signed in. API registration is not yet enabled.';
+              pilot.available=data.adultPilotAvailable===true;pilot.connected=data.adultPilotConnected===true;if(!pilot.available||!pilot.connected&&pilot.active)resetPilot();renderPilot();
               revoke.hidden=!data.connected;if(data.connected&&data.ready)details.open=false;
             }catch(e){if(!closed&&own===parentVersion)parentState.textContent=e.message;}
           }
@@ -113,8 +139,9 @@
               if(closed)return;
               const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
               signIn.onclick=()=>manage(async()=>{await parentAuth.signInWithPopup(provider());if(closed)await parentAuth.signOut();});
-              signOut.onclick=()=>manage(()=>parentAuth.signOut());
-              revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
+              signOut.onclick=()=>manage(async()=>{resetPilot();await parentAuth.signOut();});
+              testSave.onclick=()=>manage(async()=>{if(!pilot.available||!adult.checked||!cost.checked||!parentAuth.currentUser)return;const accountId=account.value.trim(),apiToken=tokenField.value.trim();tokenField.value='';testSave.disabled=true;try{await parentAuth.currentUser.reauthenticateWithPopup(provider());await pilot.api('/parent/pilot/connect',{accountId,apiToken,adultOnly:true,costConsent:true});await refreshParent(parentAuth.currentUser);parentState.textContent='Adult test connection verified and saved.';}finally{testSave.disabled=false;}});
+              revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;resetPilot();await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
               unsubscribeParent=parentAuth.onAuthStateChanged(refreshParent,e=>{if(!closed)parentState.textContent=e.message;});
             }).catch(()=>{if(!closed)parentState.textContent='Parent connection is not available yet.';});
         }
@@ -179,7 +206,7 @@
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
     function load(value,wanted){scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
-    async function prepare(force=false,question=''){
+    async function prepare(force=false,question='',pilotMode='lesson'){
       if(!selected)return false;
       const previous=lesson?snapshot():null;pause('');const own=++ticket;
       if(question && !mainLesson && previous)mainLesson=previous;else if(!question)mainLesson=null;
@@ -187,7 +214,8 @@
       emptyNote=question?'Preparing your worked explanation…':'Preparing the class for '+selected+'…';update();status(emptyNote);
       const wanted=currentScope();
       try{
-        let value;if(!force && !question && wanted.language==='English')value=global.SciMentraPreparedMentor?.prepared(wanted);
+        let value;if(student&&pilot.active){const result=await pilot.api('/parent/pilot/lesson',{...wanted,mode:pilotMode});if(closed||own!==ticket||!pilot.active)return false;value=C.validate(result.lesson,wanted);pilot.id=result.id;live.setRemote((words,signal)=>pilot.api('/parent/pilot/voice',{id:pilot.id,text:words},signal));}
+        else if(!force && !question && wanted.language==='English')value=global.SciMentraPreparedMentor?.prepared(wanted);
         if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
         if(closed || own!==ticket)return false;
         if(student&&!value)throw Error('A prepared lesson is not available for this subtopic yet. Live student lesson generation is not configured.');
@@ -201,12 +229,12 @@
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
-      if(student&&live.enabled)seconds=0;
+      if(student&&!pilot.active&&live.enabled)seconds=0;
       const singleStep=frames[index].step;
       const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
         await live.unlock();if(own!==epoch || closed)return;
-        if(!skipIntro && !introduced.has(C.key(scope))){
+        if(!pilot.active && !skipIntro && !introduced.has(C.key(scope))){
           introduced.add(C.key(scope));
           for(const line of [q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.']){
             if(own!==epoch || closed)return;
@@ -258,7 +286,7 @@
     q('seek').onchange=()=>{if(!scrubbing)return;scrubbing=false;update();revealControls();if(resumeAfterSeek)safePlay({skipIntro:true});else status('Position selected. Press Play class to continue.');};
     q('seek').onpointercancel=()=>{if(!scrubbing)return;scrubbing=false;syncPosition();revealControls();if(resumeAfterSeek)safePlay({skipIntro:true});};
     q('nexttopic').onclick=()=>{const next=headings[headings.indexOf(selected)+1];if(next)select(next);};
-    q('example').onclick=async()=>{if(student){const examples=frames.map((f,i)=>({f,i})).filter(({f,i})=>f.stage.kind==='worked-example'&&(i===0||frames[i-1].stage!==f.stage));if(!examples.length){status('No worked example is available for this prepared lesson.');return;}const next=examples.find(({i})=>i>index)||examples[0];pause('');index=next.i;seconds=0;showFrame(false);safePlay({skipIntro:true});return;}if(await prepare(false,'Explain another different worked example in full. State the question, show every solution step on the board, explain why each step is valid and check the answer.'))safePlay({skipIntro:true});};
+    q('example').onclick=async()=>{if(student&&pilot.active){if(await prepare(true,'','another-example'))safePlay({skipIntro:true});return;}if(student){const examples=frames.map((f,i)=>({f,i})).filter(({f,i})=>f.stage.kind==='worked-example'&&(i===0||frames[i-1].stage!==f.stage));if(!examples.length){status('No worked example is available for this prepared lesson.');return;}const next=examples.find(({i})=>i>index)||examples[0];pause('');index=next.i;seconds=0;showFrame(false);safePlay({skipIntro:true});return;}if(await prepare(false,'Explain another different worked example in full. State the question, show every solution step on the board, explain why each step is valid and check the answer.'))safePlay({skipIntro:true});};
     q('ask').onclick=async()=>{const question=q('question').value.trim();if(!question){status('Enter a question about this subtopic.');return;}q('question').value='';if(await prepare(false,question))safePlay({skipIntro:true});};
     q('resume').onclick=()=>{pause('');if(mainLesson){({lesson,frames,index,seconds,scope,timeline}=mainLesson);mainLesson=null;}voiceQuestion=false;q('resume').hidden=true;preparedStage=null;showFrame(false);update();status('Ready to continue the class.');};
     q('microphone').onclick=async()=>{if(live.microphone){live.stopListening();q('microphone').textContent='Ask by voice';return;}pause('');voiceQuestion=true;q('heard').textContent='';q('caption').textContent='';q('resume').hidden=false;update();try{await live.listen(scope || currentScope());q('microphone').textContent='Finish question';}catch(error){status(error.message);q('microphone').textContent='Ask by voice';}};
