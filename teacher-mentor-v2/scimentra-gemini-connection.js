@@ -79,8 +79,8 @@
   document.head.appendChild(style);
   async function call(path,data,profile={},method='POST'){
     const school=typeof profile.getIdToken==='function'?await profile.getIdToken():null;
-    const response=await fetch(endpoint(path),{method,headers:{'X-Teacher-Token':await token(),...(profile.adminPreview?{'X-Mentor-Preview':'1'}:{}),...(school?{Authorization:'Bearer '+school}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),cache:'no-store',signal:AbortSignal.timeout(150000)});
-    const result=await response.json();if(!response.ok){const error=Error(result.message || 'Teacher Mentor could not complete this request.');error.status=response.status;throw error;}return result;
+    let response;try{response=await fetch(endpoint(path),{method,headers:{'X-Teacher-Token':await token(),...(profile.adminPreview?{'X-Mentor-Preview':'1'}:{}),...(school?{Authorization:'Bearer '+school}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),cache:'no-store',signal:AbortSignal.timeout(['/lesson','/question','/admin/preview'].includes(path)&&method==='POST'?310000:65000)});}catch(cause){throw Error(cause?.name==='TimeoutError'||cause?.name==='AbortError'?'Lesson preparation exceeded its time limit. Try again later.':'Could not connect to Teacher Mentor. Check your internet connection.');}
+    let result;try{result=await response.json();}catch(_){throw Error('Teacher Mentor returned an unreadable response (HTTP '+response.status+').');}if(!response.ok){const error=Error(result.message || 'Teacher Mentor could not complete this request.');error.status=response.status;throw error;}return result;
   }
   global.SciMentraGeminiConnection=Object.freeze({mount,token,call,uid:()=>getAuth().currentUser?.uid || 'local'});
 })(window);
