@@ -103,7 +103,10 @@ test('teacher entry has one integrated button; legacy teacher activation and red
   assert.doesNotMatch(html, /Start Teacher Mentoring|Live ChatGPT Mentor|buildTeacherMentorPrompt|teacher-mentor-live/);
   const branch = html.slice(html.indexOf('if (tool === "teacher-mentor")'), html.indexOf('const prompt = buildPrompt(tool)'));
   assert.match(branch, /SciMentraTeacherMentor.open/); assert.doesNotMatch(branch, /openChatGPT/);
-  assert.match(html, /buildPersonalTutorPrompt/);
+  assert.equal((html.match(/data-tool="personal-tutor"/g) || []).length,1);
+  assert.doesNotMatch(html,/buildPersonalTutorPrompt/);
+  const student = html.slice(html.indexOf('if (tool === "personal-tutor")'),html.indexOf('if (tool === "teacher-mentor")'));
+  assert.match(student,/SciMentraPersonalTutor.open/);assert.doesNotMatch(student,/openChatGPT|getIdToken/);
 });
 
 const connectionRequest = (method, uid, apiKey) => new Request('https://mentor.test/connection', {method,headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,uid)},...(method==='POST'?{body:JSON.stringify({apiKey})}:{})});
@@ -277,4 +280,16 @@ test('200 simulated teacher accounts can reuse a saved lesson behind one school 
   const counts=new Map();f.env.REQUEST_LIMIT.limit=async({key})=>{const count=(counts.get(key)||0)+1;counts.set(key,count);return {success:count<=20};};f.env.IP_LIMIT={limit:async()=>({success:true})};
   const responses=await Promise.all(Array.from({length:200},(_,i)=>handle(new Request('https://mentor.test/lesson',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1',Authorization:'Bearer '+token(),'X-Teacher-Token':token(true,'teacher-'+i)},body:JSON.stringify(scope)}),f.env,{},f.fetcher)));
   assert.ok(responses.every(r=>r.status===200));assert.equal(f.calls.filter(c=>c.url.includes('/interactions')).length,generationCalls);assert.equal(counts.size,200);
+});
+
+test('parent ownership status is independent of teacher identity and credentials',async()=>{
+  const env={ALLOWED_ORIGINS:'https://scimentra.github.io'};
+  const noProvider=()=>{throw Error('Parent status must not contact a provider');};
+  const headers={Origin:'https://scimentra.github.io','Content-Type':'application/json'};
+  const r=await handle(new Request('https://mentor.test/parent/connection-status',{headers}),env,{},noProvider);
+  assert.equal(r.status,200);assert.equal((await r.json()).ownership,'parent');
+  const disabled=await handle(new Request('https://mentor.test/parent/connection',{method:'POST',headers,body:JSON.stringify({apiKey:'test-not-a-real-key'})}),env,{},noProvider);
+  assert.equal(disabled.status,503);assert.doesNotMatch(await disabled.text(),/test-not-a-real-key/);
+  const lesson=await handle(new Request('https://mentor.test/student/lesson',{method:'POST',headers,body:'{}'}),env,{},noProvider);assert.equal(lesson.status,503);
+  const denied=await handle(new Request('https://mentor.test/parent/connection-status',{headers:{Origin:'https://not-allowed.test'}}),env,{},noProvider);assert.equal(denied.status,403);
 });

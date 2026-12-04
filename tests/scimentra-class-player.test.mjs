@@ -105,3 +105,57 @@ test('buffered teaching audio is not scheduled before a complete cue has arrived
   await voice.message({serverContent:{turnComplete:true}});
   assert.equal(decoded,1);assert.equal(scheduled,1);assert.equal(turn.duration,.5);clearTimeout(turn.finishTimer);voice.turn=null;
 });
+
+test('student preview never chooses a remotely hosted speech voice',async()=>{
+  const {StudentPreviewVoice}=globalThis.SciMentraLessonPlayer;
+  const remote={name:'Cloud',lang:'en-IN',localService:false},local={name:'Device',lang:'en-GB',localService:true};
+  const voice=new StudentPreviewVoice({speechSynthesis:{getVoices:()=>[remote,local]},SpeechSynthesisUtterance:class{}});
+  assert.equal(voice.localVoice(),local);
+  const unavailable=new StudentPreviewVoice({speechSynthesis:{getVoices:()=>[remote]},SpeechSynthesisUtterance:class{}});
+  unavailable.enabled=true;await assert.rejects(unavailable.unlock(),/No local English voice/);
+});
+test('student preview can play a visual cue without any speech provider',async()=>{
+  const voice=new globalThis.SciMentraLessonPlayer.StudentPreviewVoice({});
+  const progress=[];
+  const result=await voice.narrate({},'A point',{offsetSeconds:1.5,onProgress:p=>progress.push(p)});
+  assert.equal(result.duration,1.5);assert.equal(progress.at(-1).known,true);assert.equal(voice.active,null);
+});
+test('student preview pause cancels the reading cue',async()=>{
+  const voice=new globalThis.SciMentraLessonPlayer.StudentPreviewVoice({});
+  const pending=voice.narrate({},'A new diagram',{onProgress:()=>{}});
+  await Promise.resolve();voice.stop();
+  await assert.rejects(pending,error=>error.cancelled===true);assert.equal(voice.active,null);
+});
+test('student preview uses only its chosen local voice and never starts a microphone',async()=>{
+  const voiceItem={name:'Offline',lang:'en-IN',localService:true};let spoken;
+  const host={speechSynthesis:{getVoices:()=>[voiceItem],speak:u=>{spoken=u;u.onstart();u.onend();},cancel(){}},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}};
+  const voice=new globalThis.SciMentraLessonPlayer.StudentPreviewVoice(host);voice.enabled=true;
+  const result=await voice.narrate({},'Draw a line',{offsetSeconds:0.8});
+  assert.equal(spoken.voice,voiceItem);assert.equal(spoken.text,'Draw a line');assert.ok(result.duration>0);
+  assert.equal(voice.listen,undefined);assert.equal(voice.requestToken,undefined);
+});
+test('student tutor entry is internal and isolated from teacher API and identity',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const page=await readFile(new URL('../scimentra-teacher-ai-tools.html',import.meta.url),'utf8');
+  const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
+  const entry=await readFile(new URL('../scimentra-teacher-mentor.js',import.meta.url),'utf8');
+  const route=page.slice(page.indexOf('if (tool === "personal-tutor")'),page.indexOf('if (tool === "teacher-mentor")'));
+  assert.match(route,/SciMentraPersonalTutor.open/);assert.doesNotMatch(route,/openChatGPT|getIdToken/);
+  assert.match(entry,/role:'student'/);
+  assert.match(ui,/student\?'student-preview-local':G.uid\(\)/);
+  assert.match(ui,/student\?\(\)=>\{\}:G.mount/);
+  assert.match(ui,/if\(student\)throw Error\('Live student AI is not enabled/);
+  assert.match(ui,/if\(student&&!value\)throw/);
+  assert.match(ui,/student\?new P.StudentPreviewVoice/);
+  assert.match(ui,/q\('question'\).closest\('section'\).hidden=true/);
+  assert.match(page,/case "practice-me":\s*return buildPracticeMePrompt/);
+});
+
+test('student preview presents only parent-owned connection and no credential entry',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
+  assert.match(ui,/Parent API Connection/);assert.match(ui,/Parent-owned API only/);
+  const parent=ui.slice(ui.indexOf("const parentPanel="),ui.indexOf("const notice="));
+  assert.match(parent,/credentials:'omit'/);assert.doesNotMatch(parent,/G\.call|G\.mount|X-Teacher-Token|apiKey:|type='password'/);
+  assert.match(parent,/Do not enter an API key here yet/);
+});
