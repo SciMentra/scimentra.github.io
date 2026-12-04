@@ -1,0 +1,63 @@
+// Independent guardian identity and credential vault. No teacher identity, database, or encryption fallback.
+const enc=new TextEncoder(),dec=new TextDecoder();
+const b64=bytes=>btoa(String.fromCharCode(...bytes));
+const unb64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+export class ParentError extends Error {constructor(status,message){super(message);this.status=status;}}
+const reject=(status,message)=>{throw new ParentError(status,message);};
+export function parentConfig(env){
+  const projectId=env.PARENT_FIREBASE_PROJECT_ID,apiKey=env.PARENT_FIREBASE_API_KEY,authDomain=env.PARENT_FIREBASE_AUTH_DOMAIN,appId=env.PARENT_FIREBASE_APP_ID;
+  if(!projectId||projectId===env.TEACHER_FIREBASE_PROJECT_ID||projectId===env.FIREBASE_PROJECT_ID||!apiKey||!appId||authDomain!==projectId+'.firebaseapp.com')return null;
+  return {projectId,apiKey,authDomain,appId};
+}
+export function vaultReady(env){
+  try{return !!(env.PARENT_DB&&env.PARENT_DB!==env.TEACHER_DB&&env.PARENT_KEY_ENCRYPTION!==env.TEACHER_KEY_ENCRYPTION&&unb64(env.PARENT_KEY_ENCRYPTION).length===32);}
+  catch(_){return false;}
+}
+export function parentStatus(env){
+  const firebase=parentConfig(env);
+  return {ownership:'parent',ready:false,authReady:!!firebase,vaultReady:vaultReady(env),...(firebase?{firebase}:{}),message:'Student AI provider setup is pending.'};
+}
+export async function parentIdentity(request,env,fetcher,requireFresh=false){
+  const config=parentConfig(env);if(!config)reject(503,'Parent sign-in is not configured.');
+  const token=request.headers.get('X-Parent-Token')||'';let p;
+  try{
+    if(token.length>16384||token.split('.').length!==3)throw Error();
+    const decode=s=>JSON.parse(atob(s.replace(/-/g,'+').replace(/_/g,'/')));
+    const header=decode(token.split('.')[0]);p=decode(token.split('.')[1]);const now=Date.now()/1000;
+    if(header.alg!=='RS256'||typeof header.kid!=='string'||typeof p.sub!=='string'||!p.sub||p.sub.length>128||p.aud!==config.projectId||p.iss!=='https://securetoken.google.com/'+config.projectId||!(p.exp>now)||!(p.iat<=now+60)||p.firebase?.sign_in_provider!=='google.com')throw Error();
+    if(requireFresh&&(!(p.auth_time>now-300)||p.auth_time>now+60))reject(401,'Sign in again to manage the parent connection.');
+  }catch(e){if(e instanceof ParentError)throw e;reject(401,'Sign in with your parent account.');}
+  const response=await fetcher('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(config.apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token}),signal:AbortSignal.timeout(10000)});
+  if(!response.ok)reject(401,'Your parent sign-in expired. Sign in again.');
+  const user=(await response.json()).users?.[0];
+  if(!user||user.localId!==p.sub||user.disabled||user.emailVerified!==true||!user.providerUserInfo?.some(x=>x.providerId==='google.com'))reject(403,'A verified parent account is required.');
+  return user.localId;
+}
+async function cipher(env){if(!vaultReady(env))reject(503,'Parent credential storage is not configured.');return crypto.subtle.importKey('raw',unb64(env.PARENT_KEY_ENCRYPTION),'AES-GCM',false,['encrypt','decrypt']);}
+function aad(uid,provider){return enc.encode(JSON.stringify(['scimentra-parent-v1',uid,provider]));}
+export async function sealParentKey(env,uid,provider,key){
+  if(typeof key!=='string'||!key.trim()||key.length>2048||typeof provider!=='string'||!provider||!uid)reject(400,'Invalid parent credential.');
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(uid,provider)},await cipher(env),enc.encode(key));
+  return {iv:b64(iv),ciphertext:b64(new Uint8Array(data))};
+}
+export async function openParentKey(env,uid,provider,row){
+  try{return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:aad(uid,provider)},await cipher(env),unb64(row.ciphertext)));}
+  catch(_){reject(503,'Parent credential cannot be read. Reconnect the project.');}
+}
+// Vault operations are server-only. No public key registration or student generation
+// endpoint is enabled until a provider adapter and guardian authorisation are approved.
+export async function saveParentKey(env,uid,provider,key){
+  const sealed=await sealParentKey(env,uid,provider,key);
+  await env.PARENT_DB.prepare('INSERT INTO parent_api_credentials(uid,provider,iv,ciphertext,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET provider=excluded.provider,iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at').bind(uid,provider,sealed.iv,sealed.ciphertext,new Date().toISOString()).run();
+}
+export async function parentMetadata(env,uid){
+  if(!vaultReady(env))return {connected:false,vaultReady:false};
+  const row=await env.PARENT_DB.prepare('SELECT provider,updated_at FROM parent_api_credentials WHERE uid=?').bind(uid).first();
+  return {connected:!!row,vaultReady:true,provider:row?.provider||null,updatedAt:row?.updated_at||null};
+}
+export async function revokeParentKey(env,uid){
+  if(!vaultReady(env))reject(503,'Parent credential storage is not configured.');
+  await env.PARENT_DB.prepare('DELETE FROM parent_api_credentials WHERE uid=?').bind(uid).run();
+  return {connected:false};
+}
