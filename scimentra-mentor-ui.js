@@ -239,7 +239,7 @@
       const wanted=currentScope();
       try{
         let value;if(student&&pilot.active){const result=await pilot.api('/parent/pilot/lesson',{...wanted,mode:pilotMode});if(closed||own!==ticket||!pilot.active)return false;value=C.validate(result.lesson,wanted);pilot.id=result.id;live.setRemote((words,signal)=>pilot.api('/parent/pilot/voice',{id:pilot.id,text:words},signal));}
-        else if(!force && !question && wanted.language==='English')value=global.SciMentraPreparedMentor?.prepared(wanted);
+        else if(!force && !question && wanted.language==='English')value=(student?global.SciMentraPreparedScience?.patternLesson(wanted):null)||global.SciMentraPreparedMentor?.prepared(wanted);
         if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
         if(closed || own!==ticket)return false;
         if(student&&!value)throw Error('A prepared lesson is not available for this subtopic yet. Live student lesson generation is not configured.');
@@ -248,7 +248,7 @@
         load(value,wanted);
         if(!student&&!question)store.saveLesson(scope,lesson).catch(()=>{});
         if(own!==ticket || closed)return false;status('Class ready. Press Play class for the full spoken explanation and worked examples.');return true;
-      }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote='The class for '+selected+' is not ready. Press Prepare again to retry.';update();status(error.message);return false;}
+      }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':'The class for '+selected+' is not ready. Press Prepare again to retry.';update();status(error.message);return false;}
     }
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
