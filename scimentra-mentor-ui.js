@@ -78,6 +78,11 @@
       const controls=document.createElement('div');controls.className='tm-gemini-controls';
       const button=(title)=>{const b=document.createElement('button');b.type='button';b.textContent=title;b.hidden=true;controls.append(b);return b;};
       const signIn=button('Sign in with Google'),signOut=button('Sign out'),change=button('Change Key'),revoke=button('Disconnect');
+      const registerBox=document.createElement('section');registerBox.hidden=true;registerBox.setAttribute('aria-label','Register parent account');
+      const registerLabel=document.createElement('label'),registerCheck=document.createElement('input');registerCheck.type='checkbox';
+      registerLabel.append(registerCheck,document.createTextNode(' I confirm that I am a parent or legal guardian registering for Personal Tutor.'));
+      const registerButton=document.createElement('button');registerButton.type='button';registerButton.textContent='Register Parent Account';registerButton.disabled=true;
+      registerCheck.onchange=()=>{registerButton.disabled=!registerCheck.checked;};registerBox.append(registerLabel,registerButton);
       const pilotBox=document.createElement('section');pilotBox.hidden=true;pilotBox.setAttribute('aria-label','Adult-only AI provider evaluation');
       const pilotTitle=document.createElement('strong');pilotTitle.textContent='Connect Workers AI';
       const pilotInfo=document.createElement('p');pilotInfo.textContent='Approved administrator test only. Not available to students.';
@@ -105,7 +110,7 @@
       change.onclick=()=>{resetPilot('Connection settings opened.');changing=true;details.open=true;renderPilot();};
       startPilot.onclick=()=>{if(!pilot.available||!pilot.connected||!consentCheck.checked)return;pilot.active=true;notice.textContent='ADULT-ONLY TEST · Not for student use. Requests use your own Workers AI quota.';q('regenerate').hidden=false;label.hidden=true;q('example').textContent='Another example';details.open=false;renderPilot();if(selected)prepare(true);};
       stopPilot.onclick=()=>{resetPilot('Adult test ended.');renderPilot();};
-      parentPanel.append(owner,description,parentState,privacy,controls,pilotBox);q('connection').replaceChildren(parentPanel);
+      parentPanel.append(owner,description,parentState,privacy,controls,registerBox,pilotBox);q('connection').replaceChildren(parentPanel);
       let parentAuth=null,unsubscribeParent=()=>{},parentVersion=0;
       parentUnmount=()=>{parentVersion++;unsubscribeParent();tokenField.value='';if(parentAuth)parentAuth.signOut().catch(()=>{});};
       const configuredParentEndpoint=global.SciMentraMentorConfig?.endpoint;
@@ -122,12 +127,15 @@
           async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=change.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=change.disabled=false;}}
           async function refreshParent(user){
             const own=++parentVersion;if(closed)return;
-            signIn.hidden=!!user;signOut.hidden=!user;revoke.hidden=true;
+            signIn.hidden=!!user;signOut.hidden=!user;revoke.hidden=true;registerBox.hidden=true;registerCheck.checked=false;registerButton.disabled=true;
+            description.hidden=!!user;
             summary.textContent='Parent API Connection · Not connected';
-            if(!user){pilot.available=pilot.connected=false;privacy.hidden=true;resetPilot();renderPilot();parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
+            if(!user){pilot.available=pilot.connected=false;privacy.hidden=true;resetPilot();renderPilot();parentState.textContent='Sign in to register your parent account.';return;}
             try{const data=await parentRequest();if(closed||own!==parentVersion)return;
-              summary.textContent=data.adultPilotConnected?'Parent API Connection · Connected (test)':'Parent API Connection · Signed in';
-              parentState.textContent=data.adultPilotConnected?'Connected.':data.adultPilotAvailable?'Get your API key and paste it below.':data.approvalRequired?'Signed in. Administrator approval is required.':'Signed in. Interactive tutoring is not available yet.';
+              summary.textContent=data.adultPilotConnected?'Parent API Connection · Connected (test)':data.registered?'Parent API Connection · Registered':'Parent API Connection · Signed in';
+              parentState.textContent=data.adultPilotConnected?'Connected.':data.adultPilotAvailable?'Get your API key and paste it below.':data.registered?'Parent account registered. Prepared lessons are available. Live AI is not enabled yet.':data.registrationAvailable?'Complete your one-time parent registration.':'Parent registration is not available for this account.';
+              registerBox.hidden=data.registrationAvailable!==true;
+              if(data.registered&&!data.adultPilotAvailable)details.open=false;
               pilot.available=data.adultPilotAvailable===true;pilot.connected=data.adultPilotConnected===true;if(!pilot.available||!pilot.connected&&pilot.active)resetPilot();privacy.hidden=!pilot.available;renderPilot();
               revoke.hidden=!data.connected;if(data.connected&&data.ready)details.open=false;
             }catch(e){if(!closed&&own===parentVersion)parentState.textContent=e.message;}
@@ -145,6 +153,17 @@
               const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
               signIn.onclick=()=>manage(async()=>{await parentAuth.signInWithPopup(provider());if(closed)await parentAuth.signOut();});
               signOut.onclick=()=>manage(async()=>{resetPilot();await parentAuth.signOut();});
+              registerButton.onclick=()=>manage(async()=>{
+                if(registerBox.hidden||!registerCheck.checked||!parentAuth.currentUser)return;
+                registerButton.disabled=true;const uid=parentAuth.currentUser.uid;
+                try{
+                  const tokenInfo=await parentAuth.currentUser.getIdTokenResult();
+                  if(!tokenInfo.authTime||Date.now()-Date.parse(tokenInfo.authTime)>240000)await parentAuth.currentUser.reauthenticateWithPopup(provider());
+                  if(closed||parentAuth.currentUser?.uid!==uid||!registerCheck.checked)return;
+                  await parentRequest('POST','/parent/register',{guardianDeclaration:true,consentVersion:'parent-preview-v1'});
+                  if(!closed&&parentAuth.currentUser?.uid===uid)await refreshParent(parentAuth.currentUser);
+                }finally{if(!closed)registerButton.disabled=!registerCheck.checked||registerBox.hidden;}
+              });
               testSave.onclick=()=>manage(async()=>{if(!pilot.available||!consentCheck.checked||!parentAuth.currentUser)return;const accountId=account.value.trim(),apiToken=tokenField.value.trim();if(!accountId||!apiToken)throw Error('Enter Account ID and API Key.');tokenField.value='';testSave.disabled=true;parentState.textContent='Testing connection…';try{await parentAuth.currentUser.reauthenticateWithPopup(provider());await pilot.api('/parent/pilot/connect',{accountId,apiToken,adultOnly:true,costConsent:true});changing=false;account.value='';await refreshParent(parentAuth.currentUser);if(pilot.connected&&consentCheck.checked){parentState.textContent='Connected.';startPilot.click();}}finally{renderPilot();}});
               revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;resetPilot();await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
               unsubscribeParent=parentAuth.onAuthStateChanged(refreshParent,e=>{if(!closed)parentState.textContent=e.message;});
