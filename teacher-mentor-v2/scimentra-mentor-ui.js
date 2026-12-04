@@ -188,7 +188,7 @@
       let step=0;
       return value.stages.flatMap(stage=>{
         const count=board.pages(stage),first=step;step+=count;
-        return P.teachingFrames(stage,count).map(frame=>({...frame,step:first+frame.page}));
+        return (student?P.teachingFrames(stage,count):P.teacherFrames(stage,count)).map(frame=>({...frame,step:first+frame.page}));
       });
     }
     function stepTotal(){return (frames.at(-1)?.step??-1)+1;}
@@ -217,7 +217,7 @@
       q('nexttopic').disabled=busy || !selected || headings.indexOf(selected)>=headings.length-1;
       q('cancelPrepare').hidden=!preparation;q('language').disabled=busy;D.sync(overlay);
       q('image').hidden=q('paidLabel').hidden=student||!/bio|botany|zoology/i.test(context.subject) || !frames[index]?.stage.illustrationPrompt;
-      q('hint').hidden=ready || voiceQuestion;q('hint').textContent=emptyNote;
+      q('hint').hidden=(ready&&!audioPrep) || voiceQuestion;q('hint').textContent=emptyNote;
       q('seek').disabled=!ready || busy || voiceQuestion;
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
     }
@@ -260,7 +260,7 @@
       const prepared=[],startIndex=index,startSeconds=seconds;
       const introKey=C.key(scope);
       const addIntro=!skipIntro&&!introduced.has(introKey);
-      const greeting=addIntro?[q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.'].flatMap(line=>P.captionCues(line).map(c=>({text:c.text,frameIndex:-1,offset:0}))):[];
+      const greeting=addIntro?[{text:[q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.'].join(' '),frameIndex:-1,offset:0}]:[];
       const requested=[...greeting];
       for(let i=startIndex;i<frames.length;i++){
         if(single&&frames[i].step!==singleStep)break;
@@ -268,13 +268,16 @@
         else timeline.measure(i,.001);
       }
       audioPrep=true;update();setCaption('');
-      for(let i=0;i<requested.length;i++){
+      const prepStarted=Date.now();let completed=0;
+      const progressNote=()=>{if(!alive()||!audioPrep)return;const message='Preparing voice · '+completed+' of '+requested.length+' sections · '+P.clock((Date.now()-prepStarted)/1000)+' elapsed';q('hint').hidden=false;q('hint').textContent=message;status(message);};
+      const progressTimer=setInterval(progressNote,1000);progressNote();
+      try{for(let i=0;i<requested.length;i++){
         if(!alive())return false;
         const entry=requested[i],key=await S.audioKey(scope,'cue-v1|'+entry.text);
         if(!alive())return false;
         let buffer=teacherBuffers.get(key);
         if(!buffer){
-          status('Preparing continuous teacher voice · '+(i+1)+' of '+requested.length+' · playback starts when ready.');
+          progressNote();
           buffer=await live.prepareCue(scope,entry.text,key);
           if(!alive())return false;
           const bytes=buffer.length*buffer.numberOfChannels*4;
@@ -283,17 +286,17 @@
           teacherBuffers.set(key,buffer);teacherBufferBytes+=bytes;
         }
         if(entry.frameIndex>=0)timeline.measure(entry.frameIndex,buffer.duration);
-        prepared.push({...entry,buffer,key});syncPosition();
-      }
+        prepared.push({...entry,buffer,key,captions:P.captionCues(entry.text)});completed++;syncPosition();progressNote();
+      }}finally{clearInterval(progressTimer);}
       if(!alive())return false;
       audioPrep=false;update();status('Teaching · continuous audio ready.');
       let activeFrame=-2;
       await live.playSequence(prepared,(entry,progress)=>{
         if(!alive())return;
-        if(entry.frameIndex<0){setCaption(progress.audible?entry.text:'');return;}
+        if(entry.frameIndex<0){setCaption(progress.audible?P.captionAt(entry.captions,progress.seconds,progress.duration):'');return;}
         if(addIntro)introduced.add(introKey);
         if(activeFrame!==entry.frameIndex){index=entry.frameIndex;seconds=entry.offset||0;activeFrame=index;showFrame(false);}
-        seconds=progress.seconds;renderFrame(frames[index],seconds,progress.duration);setCaption(progress.audible?entry.text:'');syncPosition();
+        seconds=progress.seconds;renderFrame(frames[index],seconds,progress.duration);setCaption(progress.audible?P.captionAt(entry.captions,seconds,progress.duration):'');syncPosition();
       });
       if(!alive())return false;
       if(addIntro)introduced.add(introKey);
@@ -342,7 +345,7 @@
           index++;seconds=0;
         }
         playing=false;update();status(single?'Explanation complete. Play continues from this position.':student?'Lesson complete. Replay any part or choose the next subtopic.':'Class complete. Replay any part, ask a question or choose the next subtopic.');
-      }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;audioPrep=false;board.stop();update();status(error.message);}
+      }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;audioPrep=false;board.stop();live.stop();update();q('hint').hidden=false;q('hint').textContent=String(error.message||'Voice preparation failed.').slice(0,220);status(error.message);}
     }
     const safePlay=options=>play(options).catch(error=>{playing=false;audioPrep=false;update();status(error.message);});
     function markTopic(title){selected=title;q('topicValue').textContent=title;q('topic').classList.add('has-selection');q('topic').setAttribute('aria-label','Choose a subtopic: '+title);q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');for(const b of q('topicOptions').children)b.setAttribute('aria-selected',String(b.value===title));}
