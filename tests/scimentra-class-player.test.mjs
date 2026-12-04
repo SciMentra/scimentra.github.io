@@ -143,7 +143,7 @@ test('student tutor entry is internal and isolated from teacher API and identity
   assert.match(route,/SciMentraPersonalTutor.open/);assert.doesNotMatch(route,/openChatGPT|getIdToken/);
   assert.match(entry,/role:'student'/);
   assert.match(ui,/student\?'student-preview-local':G.uid\(\)/);
-  assert.match(ui,/student\?\(\)=>\{\}:G.mount/);
+  assert.match(ui,/student\?\(\)=>parentUnmount\(\):G.mount/);
   assert.match(ui,/if\(student\)throw Error\('Live student AI is not enabled/);
   assert.match(ui,/if\(student&&!value\)throw/);
   assert.match(ui,/student\?new P.StudentPreviewVoice/);
@@ -158,4 +158,14 @@ test('student preview presents only parent-owned connection and no credential en
   const parent=ui.slice(ui.indexOf("const parentPanel="),ui.indexOf("const notice="));
   assert.match(parent,/credentials:'omit'/);assert.doesNotMatch(parent,/G\.call|G\.mount|X-Teacher-Token|apiKey:|type='password'/);
   assert.match(parent,/Do not enter an API key here yet/);
+});
+
+test('parent panel is collapsed by default and uses an isolated transient sign-in',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
+  const parent=ui.slice(ui.indexOf('const details=q(\'connectionDetails\')'),ui.indexOf('const notice='));
+  assert.match(parent,/details.open=false/);
+  assert.match(parent,/scimentraParent/);assert.match(parent,/Persistence.NONE/);
+  assert.match(parent,/X-Parent-Token/);assert.match(parent,/reauthenticateWithPopup/);
+  assert.doesNotMatch(parent,/X-Teacher-Token|type='password'|apiKey:/);
 });
