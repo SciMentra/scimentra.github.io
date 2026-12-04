@@ -62,7 +62,8 @@ export async function registrationState(env,uid,roles){
   if(!registrationReady(env))return {registered:false,registrationAvailable:false};
   const db=await registrationTable(env);
   const row=await db.prepare('SELECT consent_version,registered_at FROM parent_self_registrations WHERE uid=?').bind(uid).first();
-  return {registered:!!row,registrationAvailable:!row&&(!roles||roles.teacher_allowed===1),guardianVerified:false};
+  const existingTeacherConnection=!row&&!roles&&!!(await db.prepare('SELECT uid FROM teacher_gemini WHERE uid=?').bind(uid).first());
+  return {registered:!!row,registrationAvailable:!row&&!existingTeacherConnection&&(!roles||roles.teacher_allowed===1),guardianVerified:false,existingTeacherConnection};
 }
 export async function registerParent(env,uid,input){
   if(input?.guardianDeclaration!==true||input?.consentVersion!=='parent-preview-v1'||Object.keys(input).some(k=>!['guardianDeclaration','consentVersion'].includes(k)))reject(400,'Confirm the parent registration statement.');
@@ -72,7 +73,7 @@ export async function registerParent(env,uid,input){
   // Do not lift an existing explicit deny. Repeat submissions are idempotent.
   // D1 batch commits registration and deny-by-default teacher guard atomically.
   await db.batch([
-    db.prepare('INSERT INTO parent_self_registrations(uid,consent_version,registered_at) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM mentor_account_roles WHERE uid=? AND parent_allowed=0 AND teacher_allowed=0) ON CONFLICT(uid) DO NOTHING').bind(uid,'parent-preview-v1',new Date().toISOString(),uid),
+    db.prepare('INSERT INTO parent_self_registrations(uid,consent_version,registered_at) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM mentor_account_roles WHERE uid=? AND parent_allowed=0 AND teacher_allowed=0) AND NOT EXISTS (SELECT 1 FROM teacher_gemini WHERE uid=? AND NOT EXISTS (SELECT 1 FROM mentor_account_roles WHERE uid=? AND teacher_allowed=1)) ON CONFLICT(uid) DO NOTHING').bind(uid,'parent-preview-v1',new Date().toISOString(),uid,uid,uid),
     db.prepare('INSERT INTO mentor_account_roles(uid,parent_allowed,teacher_allowed) SELECT ?,0,0 WHERE EXISTS (SELECT 1 FROM parent_self_registrations WHERE uid=?) ON CONFLICT(uid) DO NOTHING').bind(uid,uid)
   ]);
   const state=await registrationState(env,uid,await accountRoles(env,uid));
