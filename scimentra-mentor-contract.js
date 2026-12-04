@@ -43,6 +43,19 @@
     }
     return out;
   }
+  // A teaching action references existing diagram primitives and original board lines, never executable markup.
+  function teachingActions(value,board,diagram){
+    if(value===undefined)return undefined;
+    if(!Array.isArray(value)||!value.length||value.length>24)throw Error('Invalid teaching actions.');
+    const lineCount=board.split('\n').length,seenD=new Set(),seenL=new Set();
+    const indices=(list,max,seen)=>{
+      if(!Array.isArray(list)||list.length>max)throw Error('Invalid teaching action targets.');
+      return list.map(i=>{if(!Number.isInteger(i)||i<0||i>=max||seen.has(i))throw Error('Invalid or repeated teaching action target.');seen.add(i);return i;});
+    };
+    const actions=value.map(a=>({narration:string(a?.narration,'teaching action narration',500),diagram:indices(a?.diagram,diagram.length,seenD),lines:indices(a?.lines,lineCount,seenL)}));
+    if(seenD.size!==diagram.length||board.split('\n').some((line,i)=>line.trim()&&!seenL.has(i)))throw Error('Teaching actions must cover every board line and diagram element.');
+    return actions;
+  }
   function validate(value, expected) {
     if (!value || typeof value !== "object" || !Array.isArray(value.stages) || value.stages.length < 2 || value.stages.length > 40) throw new Error("The lesson must contain 2 to 40 teaching stages.");
     const title = string(value.title, "lesson title", 240), subtopic = string(value.subtopic, "lesson subtopic", 240);
@@ -54,7 +67,9 @@
       if (global.SciMentraMath) global.SciMentraMath.parse(board);
       const illustrationPrompt = stage.illustrationPrompt ? string(stage.illustrationPrompt, 'illustration prompt', 1200) : '';
       const image=typeof stage.image==='string' && stage.image.length<=5600000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(stage.image)?stage.image:'';
-      return { heading, board, narration, kind: stage.kind, diagram, ...(illustrationPrompt?{illustrationPrompt}:{}),...(image?{image}:{}) };
+      const actions=teachingActions(stage.actions,board,diagram);
+      if(actions && actions.map(a=>a.narration).join(' ').replace(/\s+/g,' ')!==narration.replace(/\s+/g,' '))throw Error('Teaching actions must reproduce the full stage narration in order.');
+      return { heading, board, narration, kind: stage.kind, diagram, ...(actions?{actions}:{}), ...(illustrationPrompt?{illustrationPrompt}:{}),...(image?{image}:{}) };
     });
     if (!stages.some(s => s.kind === "worked-example")) throw new Error("The lesson needs a complete worked example.");
     return { version: 1, title, subtopic, stages };
@@ -64,14 +79,15 @@
     d: { type: "string" }, text: { type: "string" },
     ...Object.fromEntries(["x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "x", "y"].map(k => [k, { type: "number" }]))
   }, required: ["kind"] };
+  const actionSchema={type:'object',properties:{narration:{type:'string'},diagram:{type:'array',items:{type:'integer'}},lines:{type:'array',items:{type:'integer'}}},required:['narration','diagram','lines']};
   const schema = { type: "object", properties: {
     title: { type: "string" }, subtopic: { type: "string" }, stages: { type: "array", minItems: 2, maxItems: 40, items: { type: "object", properties: {
-      heading: { type: "string" }, board: { type: "string" }, narration: { type: "string" }, kind: { type: "string", enum: kinds }, diagram: { type: "array", items: diagramSchema }, illustrationPrompt: {type:'string'}
+      heading: { type: "string" }, board: { type: "string" }, narration: { type: "string" }, kind: { type: "string", enum: kinds }, diagram: { type: "array", items: diagramSchema }, illustrationPrompt: {type:'string'}, actions:{type:'array',items:actionSchema}
     }, required: ["heading", "board", "narration", "kind", "diagram"] } }
   }, required: ["title", "subtopic", "stages"] };
   // Constrained decoding must not branch across every unused diagram coordinate.
   // Keep the Live tool contract, but give text generation five small shape variants.
   const variant = (names, fields) => ({ type:'object', properties:{kind:{type:'string',enum:names},color:diagramSchema.properties.color,...Object.fromEntries(fields.map(name=>[name,diagramSchema.properties[name]]))},required:['kind','color',...fields] });
   const generationSchema={...schema,properties:{...schema.properties,stages:{type:'array',items:{...schema.properties.stages.items,properties:{...schema.properties.stages.items.properties,diagram:{type:'array',items:{anyOf:[variant(['path'],['d']),variant(['line','arrow'],['x1','y1','x2','y2']),variant(['circle','dot'],['cx','cy','r']),variant(['ellipse'],['cx','cy','rx','ry']),variant(['label'],['x','y','text'])]}}}}}}};
-  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, schema, generationSchema });
+  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, teachingActions, schema, generationSchema });
 })(typeof window !== "undefined" ? window : globalThis);
