@@ -62,3 +62,46 @@ test('movie captions are short and follow seek position without repeating entire
   const narration='Five apples stay fixed in the first container. The second container may hold a different number of apples. This is a variable.';
   const cues=captionCues(narration);assert.ok(cues.length>=3);assert.ok(cues.every(c=>c.text.length<=64));assert.equal(cues.map(c=>c.text).join(' '),narration);assert.equal(captionAt(cues,0,15),cues[0].text);assert.equal(captionAt(cues,15,15),cues.at(-1).text);assert.equal(captionAt([],1,2),'');
 });
+
+test('teaching actions preserve completed visuals and keep future board targets hidden',()=>{
+  const {teachingFrames,frameProgress,Timeline}=globalThis.SciMentraLessonPlayer;
+  const stage={board:'Constant = 5\nVariable = x',diagram:[{},{}],narration:'Mark five. This is fixed. Draw another container. Now label the variable.',actions:[
+    {diagram:[0],lines:[0],narration:'Mark five. This is fixed.'},
+    {diagram:[1],lines:[1],narration:'Draw another container.'},
+    {diagram:[],lines:[],narration:'Now label the variable.'}]};
+  const frames=teachingFrames(stage);
+  assert.deepEqual(frames[0].targets,['d:0','l:0']);assert.deepEqual(frames[0].completed,[]);
+  const second=frames.find(f=>f.targets.includes('d:1'));assert.deepEqual(second.completed,['d:0','l:0']);
+  const last=frames.at(-1);assert.deepEqual(last.targets,[]);assert.deepEqual(last.completed,['d:0','l:0','d:1','l:1']);
+  assert.equal(frameProgress(second,2,4),.5);assert.equal(frameProgress(second,10,4),1);
+  const line=new Timeline(frames);frames.forEach((f,i)=>line.measure(i,3));assert.deepEqual(line.locate(4),{index:1,seconds:1});
+});
+test('prepared geometry cues draw their specified targets out of diagram array order',()=>{
+  const {teachingFrames}=globalThis.SciMentraLessonPlayer;
+  const stage={board:'A ray',diagram:[{},{},{}],narration:'Mark point A. Draw the ray. Add the arrow.',cues:[[[1],'Mark point A.'],[[0],'Draw the ray.'],[[2],'Add the arrow.',[0]]]};
+  const f=teachingFrames(stage);assert.deepEqual(f.map(x=>x.targets),[['d:1'],['d:0'],['d:2','l:0']]);assert.deepEqual(f[2].completed,['d:1','d:0']);
+});
+test('invalid teaching action indexes and missing coverage are rejected',()=>{
+  const C=globalThis.SciMentraMentorContract;
+  const actions=[{narration:'Draw the circle.',diagram:[0],lines:[]},{narration:'Write the radius.',diagram:[],lines:[0]}];
+  assert.deepEqual(C.teachingActions(actions,'Radius',[{}]),actions);
+  assert.throws(()=>C.teachingActions([{narration:'Bad',diagram:[1],lines:[0]}],'Radius',[{}]));
+  assert.throws(()=>C.teachingActions([{narration:'Missing',diagram:[0],lines:[]}],'Radius',[{}]));
+  assert.throws(()=>C.teachingActions([...actions,actions[0]],'Radius',[{}]));
+});
+test('legacy saved lesson narration is retained over multiple board pages',()=>{
+  const {teachingFrames}=globalThis.SciMentraLessonPlayer;
+  const stage={board:'a\nb',diagram:[],narration:'One thing stays fixed. Another quantity may change. We call it a variable.'};
+  const f=teachingFrames(stage,2);
+  assert.equal(f.map(x=>x.narration).filter(Boolean).join(' '),stage.narration);assert.equal(f[0].page,0);assert.equal(f.at(-1).page,1);
+});
+test('buffered teaching audio is not scheduled before a complete cue has arrived',async()=>{
+  const voice=new LiveAudio({});let scheduled=0,decoded=0;
+  voice.audio={currentTime:0,decodeAudioData:async()=>{decoded++;return {duration:.5};}};
+  voice.schedule=(buffer,offset)=>{scheduled++;assert.equal(buffer.duration,.5);assert.equal(offset,.1);};
+  const turn=voice.turn={buffered:true,offset:.1,chunks:[],resolve:()=>{},onProgress:()=>{}};
+  voice.queue(Buffer.from(new Int16Array([1,2]).buffer).toString('base64'),'audio/pcm;rate=8000');
+  assert.equal(scheduled,0);assert.equal(turn.chunks.length,1);
+  await voice.message({serverContent:{turnComplete:true}});
+  assert.equal(decoded,1);assert.equal(scheduled,1);assert.equal(turn.duration,.5);clearTimeout(turn.finishTimer);voice.turn=null;
+});
