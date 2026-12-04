@@ -294,12 +294,12 @@ test('parent ownership status is independent of teacher identity and credentials
   const denied=await handle(new Request('https://mentor.test/parent/connection-status',{headers:{Origin:'https://not-allowed.test'}}),env,{},noProvider);assert.equal(denied.status,403);
 });
 
-test('parent identity and vault cannot use teacher configuration; encrypted values are owner and provider bound',async()=>{
+test('parent reuses Firebase and D1; ciphertext remains owner and provider bound',async()=>{
   const P=await import('../backend/teacher-mentor/parent-connection.mjs');
   const secret=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
-  const env={PARENT_FIREBASE_PROJECT_ID:'parent-project',PARENT_FIREBASE_API_KEY:'public-test-config',PARENT_FIREBASE_AUTH_DOMAIN:'parent-project.firebaseapp.com',PARENT_FIREBASE_APP_ID:'test-app',TEACHER_FIREBASE_PROJECT_ID:'teacher-project',FIREBASE_PROJECT_ID:'school-project',PARENT_DB:{},PARENT_KEY_ENCRYPTION:secret};
+  const env={TEACHER_FIREBASE_PROJECT_ID:'teacher-project',TEACHER_FIREBASE_API_KEY:'public-test-config',FIREBASE_PROJECT_ID:'school-project',TEACHER_DB:{},PARENT_ROLE_CHECKS:'1',PARENT_KEY_ENCRYPTION:secret};
   assert.equal(P.parentStatus(env).authReady,true);assert.equal(P.parentStatus(env).ready,false);
-  assert.equal(P.parentConfig({...env,PARENT_FIREBASE_PROJECT_ID:'teacher-project',PARENT_FIREBASE_AUTH_DOMAIN:'teacher-project.firebaseapp.com'}),null);
+  assert.equal(P.parentConfig(env).projectId,'teacher-project');assert.equal(P.vaultReady({...env,PARENT_ROLE_CHECKS:'0'}),false);
   assert.equal(P.vaultReady({...env,TEACHER_KEY_ENCRYPTION:secret}),false);
   const sealed=await P.sealParentKey(env,'parent-1','approved-test-provider','private-test-value');
   assert.doesNotMatch(JSON.stringify(sealed),/private-test-value/);
@@ -309,8 +309,27 @@ test('parent identity and vault cannot use teacher configuration; encrypted valu
   const jwt=(project,authTime=Date.now()/1000)=>[btoa(JSON.stringify({alg:'RS256',kid:'test'})),btoa(JSON.stringify({sub:'parent-1',aud:project,iss:'https://securetoken.google.com/'+project,exp:Date.now()/1000+3600,iat:Date.now()/1000,auth_time:authTime,firebase:{sign_in_provider:'google.com'}})),'signature'].join('.');
   const requestFor=t=>new Request('https://mentor.test/parent/connection',{headers:{'X-Parent-Token':t}});
   const google=async()=>Response.json({users:[{localId:'parent-1',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]});
-  assert.equal(await P.parentIdentity(requestFor(jwt('parent-project')),env,google),'parent-1');
-  await assert.rejects(P.parentIdentity(requestFor(jwt('teacher-project')),env,google),/parent account/);
-  await assert.rejects(P.parentIdentity(requestFor(jwt('parent-project',1)),env,google,true),/Sign in again/);
-  await assert.rejects(P.parentIdentity(requestFor(jwt('parent-project')),env,async()=>new Response('',{status:401})),/expired/);
+  assert.equal(await P.parentIdentity(requestFor(jwt('teacher-project')),env,google),'parent-1');
+  await assert.rejects(P.parentIdentity(requestFor(jwt('school-project')),env,google),/parent account/);
+  await assert.rejects(P.parentIdentity(requestFor(jwt('teacher-project',1)),env,google,true),/Sign in again/);
+  await assert.rejects(P.parentIdentity(requestFor(jwt('teacher-project')),env,async()=>new Response('',{status:401})),/expired/);
+});
+
+test('shared Firebase role grants separate parent-only, dual-role and legacy teacher accounts',async()=>{
+  const f=await fixture(), roles=new Map([['parent-only',{parent_allowed:1,teacher_allowed:0}],['dual',{parent_allowed:1,teacher_allowed:1}],['disabled',{parent_allowed:0,teacher_allowed:0}]]);
+  const old=f.env.TEACHER_DB;
+  f.env.TEACHER_DB={prepare:sql=>sql.includes('mentor_account_roles')?{bind:uid=>({first:async()=>roles.get(uid)||null})}:sql.includes('parent_api_credentials')?{bind:uid=>({first:async()=>null})}:old.prepare(sql)};
+  f.env.PARENT_ROLE_CHECKS='1';f.env.IP_LIMIT={limit:async()=>({success:true})};f.env.PARENT_KEY_ENCRYPTION=Buffer.alloc(32,11).toString('base64');
+  const headers={Origin:'https://scimentra.github.io'};
+  const req=(uid,method='GET')=>new Request('https://mentor.test/parent/connection',{method,headers:{...headers,'X-Parent-Token':token(true,uid)}});
+  const teacherReq=uid=>new Request('https://mentor.test/connection',{headers:{...headers,'X-Teacher-Token':token(true,uid)}});
+  for(const uid of ['parent-only','dual']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).vaultReady,true);}
+  for(const uid of ['disabled','unregistered']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).approvalRequired,true);}
+  for(const uid of ['parent-only','disabled'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,403);
+  for(const uid of ['dual','test-teacher'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,200);
+  const crossHeader=new Request('https://mentor.test/parent/connection',{headers:{...headers,'X-Teacher-Token':token(true,'dual')}});
+  assert.equal((await handle(crossHeader,f.env,{},f.fetcher)).status,401);
+  f.env.PARENT_ROLE_CHECKS='0';
+  assert.equal((await (await handle(req('dual'),f.env,{},f.fetcher)).json()).approvalRequired,true);
+  assert.equal((await handle(teacherReq('test-teacher'),f.env,{},f.fetcher)).status,200);
 });
