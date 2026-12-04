@@ -13,7 +13,7 @@
     overlay.innerHTML=`<section class="tm-panel"><header class="tm-header"><div><strong>${toolName}</strong><p data-tm="greeting"></p></div><button data-tm="close" aria-label="Close ${toolName}">Close</button></header><div class="tm-context" data-tm="context"></div>
       <details class="tm-connection" data-tm="connectionDetails"><summary>My Gemini connection</summary><div data-tm="connection"></div></details>
       <div data-tm="workspace"><div class="tm-topic"><span class="tm-topic-label">Choose a subtopic</span><div class="tm-topic-picker" data-tm="topicPicker"><button type="button" class="tm-topic-trigger" data-tm="topic" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a subtopic"><span class="tm-topic-value" data-tm="topicValue">Select a subtopic to begin</span><svg class="tm-chevron" viewBox="0 0 20 20" width="20" height="20"><path d="m5 7 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="tm-topic-menu" data-tm="topicMenu" hidden><div class="tm-topic-search-wrap"><input class="tm-topic-search" data-tm="topicSearch" type="search" placeholder="Search subtopics" aria-label="Search subtopics"></div><div class="tm-topic-options" data-tm="topicOptions" role="listbox" aria-label="Chapter subtopics"></div><p class="tm-topic-count" data-tm="topicCount"></p></div></div></div>
-      <div class="tm-settings"><label>Explanation <select data-tm="language" aria-label="Explanation"><option>English</option><option>Telugu</option></select></label><button data-tm="prepare">Prepare lesson</button><button data-tm="regenerate">Prepare again</button></div>
+      <div class="tm-settings"><label>Explanation <select data-tm="language" aria-label="Explanation"><option>English</option><option>Telugu</option></select></label><button data-tm="prepare">Prepare lesson</button><button data-tm="regenerate">Prepare again</button><button data-tm="cancelPrepare" hidden>Cancel preparation</button></div>
       <div class="tm-board" data-tm="shell"><svg data-tm="svg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui,sans-serif" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · ${toolName}</text><text class="tm-heading" x="42" y="74" data-tm="heading"></text><g data-tm="ink"></g><g data-tm="pen" visibility="hidden" pointer-events="none"><g transform="rotate(-36)"><rect y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/></g></g><text class="tm-footer" x="42" y="508" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to prepare its visual lesson.</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay" aria-label="Play class" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor"/></svg></button><button data-tm="fspause" aria-label="Pause class" title="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button><button data-tm="exit" aria-label="Exit full screen" title="Exit full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
       <div class="tm-timeline" data-tm="timeline"><div class="tm-timeline-labels"><span data-tm="position">Class playback</span><span data-tm="clock">0:00</span></div><input type="range" data-tm="seek" aria-label="Class playback position" min="0" max="1" step="0.1" value="0" disabled><small data-tm="seekHelp">Drag to move backward or forward through the class.</small></div>
       <p class="tm-caption" data-tm="caption" aria-live="polite"></p><div class="tm-controls"><button data-tm="play">Play class</button><button data-tm="pause">Pause</button><button data-tm="stop">Stop</button><button data-tm="repeat">Explain again</button><button data-tm="example">Another example</button><button data-tm="previous">Previous step</button><button data-tm="next">Next step</button><button data-tm="nexttopic">Next subtopic</button><button data-tm="preview">Show on board</button><button data-tm="full">Full screen</button><button data-tm="resume" hidden>Return to lesson</button></div>
@@ -29,13 +29,15 @@
     q('close').textContent='← Back';q('close').setAttribute('aria-label',student?'Back to Student AI Learning Tools':profile.adminPreview?'Back to lesson check':'Back to Teacher Tools');
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
+    let preparation=null;
+    function endPreparation(){if(!preparation)return;clearInterval(preparation.timer);preparation.controller.abort();preparation=null;}
     const shell=q('shell');let controlsTimer=0;
     function revealControls(){if(closed)return;shell.classList.add('tm-controls-visible');clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>{if(!closed&&!scrubbing&&playing&&!shell.querySelector('.tm-fscontrols :focus-visible, .tm-timeline :focus-visible'))shell.classList.remove('tm-controls-visible');},3000);}
     for(const event of ['pointermove','pointerdown','touchstart','focusin','keydown'])shell.addEventListener(event,revealControls,{passive:true});
     let store=new S.Store(student?'student-preview-local':G.uid());
     const board=global.SciMentraChalkBoard.create(q('svg'));
     const status=message=>{if(!closed)q('status').textContent=message;};
-    const call=(path,data,method='POST')=>{if(student)throw Error('Live student AI is not enabled. A student-eligible service must be configured.');return G.call(path,data,profile,method);};
+    const call=(path,data,method='POST',signal)=>{if(student)throw Error('Live student AI is not enabled. A student-eligible service must be configured.');return G.call(path,data,profile,method,signal);};
     const pilot={active:false,available:false,connected:false,id:null,api:null};
     const introduced=new Set();
     const teacherBuffers=new Map();let teacherBufferBytes=0,audioPrep=false;
@@ -56,7 +58,7 @@
     let connectionStamp=null,identitySeen=false;
     q('connection').addEventListener('gemini-identity',event=>{
       if(closed||student)return;const initial=!identitySeen;identitySeen=true;if(store.owner===event.detail.uid)return;
-      ticket++;busy=false;pause(initial?'Choose a subtopic to begin.':'Teacher account changed. Connect your Gemini project to continue.');
+      ticket++;endPreparation();busy=false;pause(initial?'Choose a subtopic to begin.':'Teacher account changed. Connect your Gemini project to continue.');
       store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();clearTeacherBuffers();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
       if(recorder.running)recorder.stop().then(()=>{recorder.blob=null;q('video').hidden=true;});else recorder.blob=null;q('video').hidden=true;
       if(initial && selected)prepare();
@@ -213,7 +215,7 @@
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
       q('previous').disabled=!ready||busy||(frames[index]?.step===0&&index===0&&seconds===0);q('next').disabled=!ready||busy||frames[index]?.step>=stepTotal()-1;
       q('nexttopic').disabled=busy || !selected || headings.indexOf(selected)>=headings.length-1;
-      q('language').disabled=busy;D.sync(overlay);
+      q('cancelPrepare').hidden=!preparation;q('language').disabled=busy;D.sync(overlay);
       q('image').hidden=q('paidLabel').hidden=student||!/bio|botany|zoology/i.test(context.subject) || !frames[index]?.stage.illustrationPrompt;
       q('hint').hidden=ready || voiceQuestion;q('hint').textContent=emptyNote;
       q('seek').disabled=!ready || busy || voiceQuestion;
@@ -234,23 +236,24 @@
     function load(value,wanted){clearTeacherBuffers();scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
     async function prepare(force=false,question='',pilotMode='lesson'){
       if(!selected)return false;
-      const previous=lesson?snapshot():null;pause('');const own=++ticket;
+      endPreparation();const previous=lesson?snapshot():null;pause('');const own=++ticket;
       if(question && !mainLesson && previous)mainLesson=previous;else if(!question)mainLesson=null;
       q('resume').hidden=!mainLesson;frames=[];lesson=null;index=0;seconds=0;timeline=new P.Timeline();busy=true;clearBoard();
       emptyNote=question?'Preparing your worked explanation…':'Preparing the class for '+selected+'…';update();status(emptyNote);
       const wanted=currentScope();
+      if(!student){const controller=new AbortController(),started=Date.now();const tick=()=>{if(closed||own!==ticket||!busy)return;const elapsed=Math.floor((Date.now()-started)/1000);emptyNote='Preparing '+selected+'…\nElapsed: '+P.clock(elapsed)+' · Awaiting Gemini response';q('hint').textContent=emptyNote;status('Preparing and reviewing the lesson. Elapsed: '+P.clock(elapsed)+'. You can cancel preparation.');};preparation={controller,timer:setInterval(tick,1000)};tick();update();}
       try{
         let value;if(student&&pilot.active){const result=await pilot.api('/parent/pilot/lesson',{...wanted,mode:pilotMode});if(closed||own!==ticket||!pilot.active)return false;value=C.validate(result.lesson,wanted);pilot.id=result.id;live.setRemote((words,signal)=>pilot.api('/parent/pilot/voice',{id:pilot.id,text:words},signal));}
         else if(student&&!force && !question && wanted.language==='English')value=global.SciMentraPreparedScience?.patternLesson(wanted)||global.SciMentraPreparedMentor?.prepared(wanted);
         if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved?.teachingRevision===3 && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
         if(closed || own!==ticket)return false;
         if(student&&!value)throw Error('A prepared lesson is not available for this subtopic yet. Live student lesson generation is not configured.');
-        if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})});value=C.validate(result.lesson,wanted);}
+        if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})},'POST',preparation?.controller.signal);value=C.validate(result.lesson,wanted);}
         if(closed || own!==ticket)return false;
-        load(value,wanted);
+        endPreparation();load(value,wanted);
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
         if(own!==ticket || closed)return false;status(student?'Class ready. Press Play class for the full spoken explanation and worked examples.':'Lesson ready. Press Play class to prepare continuous narration. The class begins after audio preparation.');return true;
-      }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
+      }catch(error){if(closed || own!==ticket)return false;endPreparation();busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
     }
     async function playTeacher(own,{single,skipIntro,singleStep}){
       const alive=()=>!closed&&own===epoch;
@@ -351,6 +354,7 @@
     q('topicSearch').oninput=filter;
     q('topicMenu').onkeydown=event=>{const options=Array.from(q('topicOptions').children).filter(b=>!b.hidden),at=options.indexOf(document.activeElement);if(event.key==='Escape'){event.stopPropagation();hideTopics();q('topic').focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)&&options.length){event.preventDefault();options[(at+(event.key==='ArrowDown'?1:-1)+options.length)%options.length].focus();}else if(event.key==='Enter'&&document.activeElement===q('topicSearch')&&options[0]){event.preventDefault();select(options[0].value);}};
     q('language').onchange=()=>{if(selected)prepare();};
+    q('cancelPrepare').onclick=()=>{ticket++;endPreparation();busy=false;emptyNote='Preparation cancelled. Select Prepare lesson to try again.';update();status(emptyNote);};
     q('prepare').onclick=()=>prepare();q('regenerate').onclick=()=>prepare(true);
     q('play').onclick=q('fsplay').onclick=()=>safePlay();q('pause').onclick=q('fspause').onclick=()=>pause();
     q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(false);setCaption('');update();};
@@ -383,7 +387,7 @@
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' classes prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved classes opened. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     const outside=e=>{if(!q('topicPicker').contains(e.target))hideTopics();};document.addEventListener('pointerdown',outside);
     function key(event){if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(q('shell').classList.contains('tm-theater'))exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const controls=Array.from(overlay.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(q('shell').classList.contains('tm-theater')){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
