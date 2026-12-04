@@ -250,7 +250,7 @@
         load(value,wanted);
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
         if(own!==ticket || closed)return false;status(student?'Class ready. Press Play class for the full spoken explanation and worked examples.':'Lesson ready. Press Play class to prepare continuous narration. The class begins after audio preparation.');return true;
-      }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':'The class for '+selected+' is not ready. Press Prepare again to retry.';update();status(error.message);return false;}
+      }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
     }
     async function playTeacher(own,{single,skipIntro,singleStep}){
       const alive=()=>!closed&&own===epoch;
