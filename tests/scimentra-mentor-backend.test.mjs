@@ -392,3 +392,26 @@ test('teacher lesson generation and review explicitly require grade-specific Fou
  assert.equal(refreshed.status,200);assert.equal((await refreshed.json()).source,'generated');
  assert.equal(f.calls.filter(c=>c.url.includes('/interactions')).length,4);
 });
+
+test('compact Gemini generation reconstructs stage narration from synchronized actions',async()=>{
+  const f=await fixture();f.env.GEMINI_MODEL='gemini-3.5-flash-lite';f.env.GEMINI_API_ROUTE='generateContent';let count=0;
+  const compact={...lesson,stages:lesson.stages.map(({narration,...stage})=>({...stage,actions:[{narration,diagram:[],lines:stage.board.split('\n').map((_,i)=>i)}]}))};
+  const response=await handle(request(),f.env,{},(url,init)=>{
+    if(/identitytoolkit|firestore/.test(url))return f.fetcher(url,init);
+    count++;const payload=JSON.parse(init.body),stage=payload.generationConfig.responseJsonSchema.properties.stages.items;
+    assert.ok(!stage.properties.narration);assert.ok(stage.required.includes('actions'));
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(compact)}]}}]});
+  });
+  assert.equal(response.status,200);const result=await response.json();assert.equal(count,2);
+  assert.equal(result.lesson.stages[0].narration,lesson.stages[0].narration);
+});
+test('timed out structured generation switches route instead of immediately repeating the same request',async()=>{
+  const {generateText}=await import('../backend/teacher-mentor/gemini-api.mjs');
+  const seen=[];
+  const result=await generateText({GEMINI_MODEL:'gemini-3.5-flash-lite',GEMINI_FALLBACK_MODEL:'gemini-3.8-flash'},async(url,init)=>{
+    seen.push(url);
+    if(seen.length===1)throw new DOMException('test timeout','TimeoutError');
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]});
+  },'test-key',{input:'test',schema:{type:'object'}},{model:'gemini-3.5-flash-lite',api:'generateContent'},120000);
+  assert.equal(seen.length,2);assert.match(seen[1],/gemini-3.8-flash:generateContent/);assert.equal(result.text,'{}');
+});
