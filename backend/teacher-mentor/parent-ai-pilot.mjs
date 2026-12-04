@@ -18,6 +18,7 @@ export function pilotAllowed(env,uid){
 }
 export function pilotScope(input){
   let requested;try{requested=C().scope(input);}catch(_){reject(400,'Select a valid pilot lesson.');}
+  if(C().norm(requested.chapter)==='inroduction to algebra')requested.chapter='Introduction to Algebra';
   const found=scopes.find(s=>C().key(s)===C().key(requested));
   if(!found)reject(400,'This adult pilot currently supports the listed Class 6 sample topics only.');
   return found;
@@ -71,8 +72,8 @@ function validate(raw,scope){
 export async function runPilot({path,env,uid,input,fetcher}){
   if(!pilotAllowed(env,uid))reject(503,'Adult provider pilot is not enabled for this account.');
   await requireParentRole(env,uid);
+  if(input?.adultOnly!==true||input?.costConsent!==true)reject(400,'Confirm adult-only testing and use of your own account quota.');
   if(path==='/parent/pilot/connect'){
-    if(input?.adultOnly!==true||input?.costConsent!==true)reject(400,'Confirm adult-only testing and use of your own account quota.');
     const c=credentials(input);
     await reserve(env,uid,'questions',5);
     const result=await text(c,'Return exactly {"ok":true}.',fetcher,128);
