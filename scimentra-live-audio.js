@@ -9,7 +9,7 @@
     let at=44;for(const c of chunks){out.set(c,at);at+=c.length;}return new Blob([buffer],{type:'audio/wav'});
   }
   class LiveAudio {
-    constructor(options){this.o=options;this.sources=new Set();this.epoch=0;this.turnTicket=0;this.ws=null;this.audio=null;this.turn=null;this.microphone=null;this.end=0;this.opening=null;}
+    constructor(options){this.o=options;this.sources=new Set();this.epoch=0;this.turnTicket=0;this.ws=null;this.audio=null;this.turn=null;this.microphone=null;this.end=0;this.opening=null;this.cueCache=new Map();}
     async unlock(){
       if(!this.audio || this.audio.state==='closed'){const Audio=global.AudioContext || global.webkitAudioContext;if(!Audio)throw Error('This browser cannot play live audio. Use a current browser.');this.audio=new Audio();this.recordingDestination=this.audio.createMediaStreamDestination();}
       if(this.audio.state==='suspended')await this.audio.resume();
@@ -66,7 +66,9 @@
         const turn=this.turn;
         if(turn){
           if(!turn.started && !turn.bytes){this.fail(Error('Gemini returned no playable voice response.'));return;}
-          turn.complete=true;this.progress(turn);
+          turn.complete=true;
+          if(turn.buffered){clearTimeout(turn.timeout);await this.playBuffered(turn);return;}
+          this.progress(turn);
           clearTimeout(turn.timeout);
           turn.finishTimer=setTimeout(()=>this.finishTurn(turn),Math.max(0,(this.end-this.audio.currentTime)*1000)+80);
         }else this.o.onConversationEnd?.();
@@ -80,6 +82,7 @@
       if(rate<8000 || rate>48000)throw Error('Gemini returned an unsupported sample rate.');
       const turn=this.turn;
       if(turn){turn.bytes=(turn.bytes || 0)+bytes.length;turn.duration=(turn.duration||0)+bytes.length/(2*rate);if(turn.bytes<=12000000)turn.chunks.push(bytes);else turn.overflow=true;turn.rate=rate;}
+      if(turn?.buffered){if(turn.overflow)throw Error('A spoken teaching cue exceeded the audio limit.');return;}
       const skip=turn?Math.min(bytes.length/2,Math.round((turn.skipRemaining||0)*rate)):0;
       if(turn)turn.skipRemaining=Math.max(0,(turn.skipRemaining||0)-skip/rate);
       if(skip===bytes.length/2)return;
@@ -87,27 +90,39 @@
       for(let i=0;i<samples.length;i++)samples[i]=view.getInt16((i+skip)*2,true)/32768;
       this.schedule(buffer);
     }
+    async playBuffered(turn){
+      const blob=wav(turn.chunks,turn.rate);
+      if(turn.key){
+        const id=String(turn.owner||'')+'|'+turn.key;this.cueCache.set(id,blob);
+        while(this.cueCache.size>24)this.cueCache.delete(this.cueCache.keys().next().value);
+        if(this.o.store&&(!this.o.getOwner||this.o.store.owner===turn.owner))this.o.store.putAudio(turn.key,blob).catch(()=>{});
+      }
+      const buffer=await this.audio.decodeAudioData(await blob.arrayBuffer());
+      if(this.turn!==turn)return;
+      turn.duration=buffer.duration;turn.offset=Math.min(turn.offset||0,buffer.duration);turn.chunks=[];this.schedule(buffer,turn.offset);this.progress(turn);
+      turn.finishTimer=setTimeout(()=>this.finishTurn(turn),Math.max(0,(this.end-this.audio.currentTime)*1000)+80);
+    }
     schedule(buffer,offset=0){
       offset=Math.min(buffer.duration,Math.max(0,Number(offset)||0));if(offset>=buffer.duration)return;
       const source=this.audio.createBufferSource();source.buffer=buffer;source.connect(this.audio.destination);source.connect(this.recordingDestination);
       const at=Math.max(this.audio.currentTime+.06,this.end || 0);this.end=at+buffer.duration-offset;this.sources.add(source);source.onended=()=>this.sources.delete(source);source.start(at,offset);
-      if(this.turn && !this.turn.started){const turn=this.turn;turn.started=true;turn.startAt=at;turn.onStart?.();turn.progressTimer=setInterval(()=>this.progress(turn),100);this.progress(turn);this.o.onAudio?.();}
+      if(this.turn && !this.turn.started){const turn=this.turn;turn.started=true;turn.startAt=at;turn.onStart?.();turn.progressTimer=setInterval(()=>this.progress(turn),33);this.progress(turn);this.o.onAudio?.();}
       else if(!this.turn)this.o.onAudio?.();
     }
-    progress(turn){if(this.turn!==turn)return;const seconds=turn.startAt===undefined?Math.min(turn.offset||0,turn.duration||0):(turn.offset||0)+Math.max(0,this.audio.currentTime-turn.startAt);turn.onProgress?.({seconds:turn.complete?Math.min(seconds,turn.duration):seconds,duration:turn.complete?turn.duration:Math.max(turn.duration||0,turn.estimated||0,seconds),known:!!turn.complete});}
+    progress(turn){if(this.turn!==turn)return;const seconds=turn.startAt===undefined?Math.min(turn.offset||0,turn.duration||0):(turn.offset||0)+Math.max(0,this.audio.currentTime-turn.startAt);turn.onProgress?.({seconds:turn.complete?Math.min(seconds,turn.duration):seconds,duration:turn.complete?turn.duration:Math.max(turn.duration||0,turn.estimated||0,seconds),known:!!turn.complete,audible:turn.startAt!==undefined&&this.audio.currentTime>=turn.startAt});}
     async finishTurn(turn){
-      if(this.turn!==turn)return;clearInterval(turn.progressTimer);clearTimeout(turn.timeout);turn.complete=true;turn.onProgress?.({seconds:turn.duration,duration:turn.duration,known:true});this.turn=null;
+      if(this.turn!==turn)return;clearInterval(turn.progressTimer);clearTimeout(turn.timeout);turn.complete=true;turn.onProgress?.({seconds:turn.duration,duration:turn.duration,known:true,audible:false});this.turn=null;
       if(turn.key && this.o.store && turn.chunks.length && !turn.overflow && (!this.o.getOwner || (turn.owner===this.o.getOwner() && this.o.store.owner===turn.owner)))this.o.store.putAudio(turn.key,wav(turn.chunks,turn.rate)).catch(()=>{});
       turn.resolve({duration:turn.duration});
     }
-    async narrate(scope,words,{key,onStart,onProgress,offsetSeconds=0,expectedDuration}={}){
+    async narrate(scope,words,{key,onStart,onProgress,offsetSeconds=0,expectedDuration,buffered=false}={}){
       await this.unlock();
       const sessionKey=global.SciMentraMentorContract.key(scope)+'|'+(this.o.getOwner?.() || '');
       if(this.ws && (this.ws.readyState!==1 || this.scopeKey!==sessionKey))this.stop();
       this.cancelTurn();
       const ticket=this.turnTicket,check=()=>{if(ticket!==this.turnTicket){const error=Error('Voice session cancelled.');error.cancelled=true;throw error;}};
       const owner=this.o.getOwner?.();
-      let saved;try{saved=key && this.o.store && (!this.o.getOwner || this.o.store.owner===owner)?await this.o.store.getAudio(key):null;}catch(_){}
+      let saved=key?this.cueCache.get(String(owner||'')+'|'+key):null;try{if(!saved&&key&&this.o.store&&(!this.o.getOwner||this.o.store.owner===owner))saved=await this.o.store.getAudio(key);}catch(_){}
       check();const offset=Math.max(0,Math.min(3600,Number(offsetSeconds)||0));
       if(this.o.getOwner && owner!==this.o.getOwner())throw Error('Your teacher account changed. Play starts a fresh voice session.');
       if(saved){
@@ -119,7 +134,7 @@
       check();
       this.o.onState?.('Teaching with the live teacher voice.');
       return new Promise((resolve,reject)=>{
-        this.turn={resolve,reject,onStart,onProgress,key,owner,chunks:[],offset,skipRemaining:offset,duration:0,estimated:expectedDuration || Math.max(2,words.split(/\s+/).length/2.6),started:false,rate:24000,timeout:setTimeout(()=>this.fail(Error('The live voice response timed out.')),90000)};
+        this.turn={resolve,reject,onStart,onProgress,key,owner,buffered,chunks:[],offset,skipRemaining:offset,duration:0,estimated:expectedDuration || Math.max(2,words.split(/\s+/).length/2.6),started:false,rate:24000,timeout:setTimeout(()=>this.fail(Error('The live voice response timed out.')),90000)};
         try{this.send({clientContent:{turns:[{role:'user',parts:[{text:'NARRATE: '+words}]}],turnComplete:true}});}catch(error){this.fail(error);}
       });
     }
