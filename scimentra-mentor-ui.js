@@ -64,30 +64,62 @@
       connectionStamp=event.detail.updatedAt || null;q('connectionDetails').open=!event.detail.connected;
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
     });
-    const unmount=student?()=>{}:G.mount(q('connection'));
+    let parentUnmount=()=>{};
+    const unmount=student?()=>parentUnmount():G.mount(q('connection'));
     if(student){
-      q('connectionDetails').hidden=false;q('connectionDetails').open=true;
-      q('connectionDetails').querySelector('summary').textContent='Parent API Connection';
+      const details=q('connectionDetails');details.hidden=false;details.open=false;
+      const summary=details.querySelector('summary');summary.textContent='Parent API Connection · Not connected';
       const parentPanel=document.createElement('section');parentPanel.className='tm-gemini';parentPanel.setAttribute('aria-label','Parent-owned API connection');
       const owner=document.createElement('strong');owner.textContent='Parent-owned API only';
-      const description=document.createElement('p');description.textContent='A parent or legal guardian will connect their own supported API project once. The parent controls its usage and billing. No student API key or shared SciMentra API key is required.';
-      const parentState=document.createElement('p');parentState.setAttribute('role','status');parentState.textContent='Not connected — parent connection is awaiting an approved student AI provider.';
-      const privacy=document.createElement('p');privacy.textContent='Do not enter an API key here yet. The parent connection must be enabled by SciMentra before it can securely accept or store credentials.';
-      parentPanel.append(owner,description,parentState,privacy);q('connection').replaceChildren(parentPanel);
-      // The public status endpoint sends no student profile, credentials, or teacher token.
-      // A successful status check is not itself authorisation to collect a parent key.
+      const description=document.createElement('p');description.textContent='A parent or guardian manages the connection and usage costs. No student or shared API key is needed.';
+      const parentState=document.createElement('p');parentState.setAttribute('role','status');parentState.textContent='Student AI provider setup is pending.';
+      const privacy=document.createElement('p');privacy.textContent='Do not enter an API key here yet. Key registration remains disabled.';
+      const controls=document.createElement('div');controls.className='tm-gemini-controls';
+      const button=(title)=>{const b=document.createElement('button');b.type='button';b.textContent=title;b.hidden=true;controls.append(b);return b;};
+      const signIn=button('Parent sign-in'),signOut=button('Sign out'),revoke=button('Disconnect API');
+      parentPanel.append(owner,description,parentState,privacy,controls);q('connection').replaceChildren(parentPanel);
+      let parentAuth=null,unsubscribeParent=()=>{},parentVersion=0;
+      parentUnmount=()=>{parentVersion++;unsubscribeParent();if(parentAuth)parentAuth.signOut().catch(()=>{});};
       const configuredParentEndpoint=global.SciMentraMentorConfig?.endpoint;
       if(configuredParentEndpoint)try{
         const endpoint=new URL(configuredParentEndpoint);
         if(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/'){
+          async function parentRequest(method='GET'){
+            if(!parentAuth?.currentUser)throw Error('Sign in with the parent account.');
+            const response=await fetch(endpoint.origin+'/parent/connection',{method,credentials:'omit',cache:'no-store',headers:{'X-Parent-Token':await parentAuth.currentUser.getIdToken(true)},signal:AbortSignal.timeout(15000)});
+            const data=await response.json();if(!response.ok)throw Error(data.message||'Parent connection unavailable.');return data;
+          }
+          async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=false;}}
+          async function refreshParent(user){
+            const own=++parentVersion;if(closed)return;
+            signIn.hidden=!!user;signOut.hidden=!user;revoke.hidden=true;
+            summary.textContent='Parent API Connection · Not connected';
+            if(!user){parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
+            try{const data=await parentRequest();if(closed||own!==parentVersion)return;
+              summary.textContent=data.connected&&data.ready?'Parent API Connection · Connected':'Parent API Connection · Parent signed in';
+              parentState.textContent=data.connected?'A saved parent connection exists. Student AI remains disabled.':'Parent signed in. API registration is not yet enabled.';
+              revoke.hidden=!data.connected;if(data.connected&&data.ready)details.open=false;
+            }catch(e){if(!closed&&own===parentVersion)parentState.textContent=e.message;}
+          }
           fetch(endpoint.origin+'/parent/connection-status',{method:'GET',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)})
-            .then(r=>r.ok?r.json():null).then(result=>{
+            .then(r=>r.ok?r.json():null).then(async result=>{
               if(closed||!result||result.ownership!=='parent')return;
-              if(result.ready===false)parentState.textContent='Not connected — '+(result.message||'Student AI provider setup is pending.');
-            }).catch(()=>{});
+              parentState.textContent=result.message||'Student AI provider setup is pending.';
+              const config=result.firebase,teacherProject=global.SciMentraMentorConfig?.teacherFirebase?.projectId;
+              if(!result.authReady||!config?.projectId||config.projectId===teacherProject||!global.firebase)return;
+              const app=global.firebase.apps.find(a=>a.name==='scimentraParent')||global.firebase.initializeApp(config,'scimentraParent');
+              if(app.options.projectId!==config.projectId)throw Error('Parent authentication configuration changed. Refresh the page.');
+              parentAuth=app.auth();await parentAuth.setPersistence(global.firebase.auth.Auth.Persistence.NONE);
+              if(closed)return;
+              const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
+              signIn.onclick=()=>manage(()=>parentAuth.signInWithPopup(provider()));
+              signOut.onclick=()=>manage(()=>parentAuth.signOut());
+              revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
+              unsubscribeParent=parentAuth.onAuthStateChanged(refreshParent,e=>{if(!closed)parentState.textContent=e.message;});
+            }).catch(()=>{if(!closed)parentState.textContent='Parent connection is not available yet.';});
         }
       }catch(_){};
-      const notice=document.createElement('p');notice.className='tm-status';notice.textContent='Prepared-lesson preview: visual lessons run on this device. Live AI, natural cloud voice and doubt clarification are not yet enabled for students.';
+      const notice=document.createElement('p');notice.className='tm-status';notice.textContent='Preview mode · Prepared lessons are available. Live AI is not enabled yet.';
       q('workspace').prepend(notice);
       const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Use local device voice (optional preview)'));q('language').closest('.tm-settings').append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;if(selected)showFrame(false);};
       q('language').value='English';q('language').closest('label').hidden=true;q('regenerate').hidden=true;
