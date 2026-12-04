@@ -45,7 +45,10 @@ export async function generateText(env, fetcher, key, options, preferred, budget
   const end=Date.now()+budget; let last;
   const choices=routes(env,preferred);
   for (let i=0;i<choices.length && Date.now()<end;i++) {
-    try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(20000,Math.max(1,end-Date.now()))); }
+    // A structured visual lesson is much larger than the short connection probe.
+    // Keep both generation passes within the browser's 150-second request limit.
+    const routeTimeout=options.schema?55000:20000;
+    try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(routeTimeout,Math.max(1,end-Date.now()))); }
     catch(error) {
       last=error;
       // Credential, permission and quota errors need a teacher/project decision, never a model loop.
