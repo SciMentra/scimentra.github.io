@@ -13,7 +13,7 @@
       <details class="tm-connection" data-tm="connectionDetails"><summary>My Gemini connection</summary><div data-tm="connection"></div></details>
       <div data-tm="workspace"><div class="tm-topic"><span class="tm-topic-label">Choose a subtopic</span><div class="tm-topic-picker" data-tm="topicPicker"><button type="button" class="tm-topic-trigger" data-tm="topic" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a subtopic"><span class="tm-topic-value" data-tm="topicValue">Select a subtopic to begin</span><svg class="tm-chevron" viewBox="0 0 20 20" width="20" height="20"><path d="m5 7 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="tm-topic-menu" data-tm="topicMenu" hidden><div class="tm-topic-search-wrap"><input class="tm-topic-search" data-tm="topicSearch" type="search" placeholder="Search subtopics" aria-label="Search subtopics"></div><div class="tm-topic-options" data-tm="topicOptions" role="listbox" aria-label="Chapter subtopics"></div><p class="tm-topic-count" data-tm="topicCount"></p></div></div></div>
       <div class="tm-settings"><label>Explanation <select data-tm="language" aria-label="Explanation"><option>English</option><option>Telugu</option></select></label><button data-tm="prepare">Prepare lesson</button><button data-tm="regenerate">Prepare again</button></div>
-      <div class="tm-board" data-tm="shell"><svg data-tm="svg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui,sans-serif" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="74" data-tm="heading"></text><g data-tm="ink"></g><g data-tm="pen" visibility="hidden" pointer-events="none"><g transform="rotate(-36)"><rect y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/></g></g><text class="tm-footer" x="42" y="508" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to prepare its visual lesson.</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay" aria-label="Play class in full screen">Play</button><button data-tm="fspause">Pause</button><button data-tm="exit">Exit full screen</button></div></div>
+      <div class="tm-board" data-tm="shell"><svg data-tm="svg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui,sans-serif" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="74" data-tm="heading"></text><g data-tm="ink"></g><g data-tm="pen" visibility="hidden" pointer-events="none"><g transform="rotate(-36)"><rect y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/></g></g><text class="tm-footer" x="42" y="508" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to prepare its visual lesson.</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay" aria-label="Play class" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor"/></svg></button><button data-tm="fspause" aria-label="Pause class" title="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button><button data-tm="exit" aria-label="Exit full screen" title="Exit full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
       <div class="tm-timeline" data-tm="timeline"><div class="tm-timeline-labels"><span data-tm="position">Class playback</span><span data-tm="clock">0:00</span></div><input type="range" data-tm="seek" aria-label="Class playback position" min="0" max="1" step="0.1" value="0" disabled><small data-tm="seekHelp">Drag to move backward or forward through the class.</small></div>
       <p class="tm-caption" data-tm="caption" aria-live="polite"></p><div class="tm-controls"><button data-tm="play">Play class</button><button data-tm="pause">Pause</button><button data-tm="stop">Stop</button><button data-tm="repeat">Explain again</button><button data-tm="example">Another example</button><button data-tm="previous">Previous step</button><button data-tm="next">Next step</button><button data-tm="nexttopic">Next subtopic</button><button data-tm="preview">Show on board</button><button data-tm="full">Full screen</button><button data-tm="resume" hidden>Return to lesson</button></div>
       <section class="tm-question"><label for="tm-question-input">Ask about this subtopic</label><textarea id="tm-question-input" data-tm="question" rows="2" maxlength="1500" placeholder="Ask for an explanation or a worked example"></textarea><div class="tm-controls"><button data-tm="ask">Ask a question</button><button data-tm="microphone">Ask by voice</button></div><p data-tm="heard"></p></section>
@@ -28,6 +28,9 @@
     q('close').textContent='← Back';q('close').setAttribute('aria-label',profile.adminPreview?'Back to lesson check':'Back to Teacher Tools');
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
+    const shell=q('shell');let controlsTimer=0;
+    function revealControls(){if(closed)return;shell.classList.add('tm-controls-visible');clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>{if(!closed&&!scrubbing&&playing&&!shell.querySelector('.tm-fscontrols :focus-visible, .tm-timeline :focus-visible'))shell.classList.remove('tm-controls-visible');},3000);}
+    for(const event of ['pointermove','pointerdown','touchstart','focusin','keydown'])shell.addEventListener(event,revealControls,{passive:true});
     let store=new S.Store(G.uid());
     const board=global.SciMentraChalkBoard.create(q('svg'));
     const status=message=>{if(!closed)q('status').textContent=message;};
@@ -35,7 +38,7 @@
     const introduced=new Set();
     const live=new global.SciMentraLiveAudio.LiveAudio({
       requestToken:value=>call('/live-token',{...value,subtopics:headings}),store,getOwner:()=>G.uid(),
-      onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=q('caption').textContent;}},
+      onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=P.captionCues(q('caption').textContent).slice(-1)[0]?.text || '';}},
       onInputTranscript:text=>{q('heard').textContent+=' '+text;},onState:status,
       onInterruption:()=>{epoch++;playing=false;board.stop();status('Listening to your question.');update();},
       onBoard:async stage=>{if(closed)return;voiceQuestion=true;q('heading').textContent=stage.heading;q('caption').textContent='';q('hint').hidden=true;board.prepare(stage);board.finish();q('resume').hidden=false;update();},
@@ -78,7 +81,7 @@
     function update(){
       if(closed)return;const ready=frames.length>0;
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record');
-      q('play').textContent=playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;
+      q('play').textContent=playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
       q('previous').disabled=!ready || busy || (index===0 && seconds===0);q('next').disabled=!ready || busy || index>=frames.length-1;
@@ -90,10 +93,11 @@
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
     }
     function clearBoard(){board.clear();q('heading').textContent=selected.length>62?selected.slice(0,59)+'…':selected;q('count').textContent='';q('caption').textContent='';q('fullcaption').textContent='';}
+    function updateCaption(frame,elapsed,duration){if(!frame.captions)frame.captions=P.captionCues(frame.narration);const cue=P.captionAt(frame.captions,elapsed,duration);q('caption').textContent=cue;q('fullcaption').textContent=cue;}
     function showFrame(full=false){
       const frame=frames[index];if(!frame)return;
       q('heading').textContent=frame.stage.heading.length>62?frame.stage.heading.slice(0,59)+'…':frame.stage.heading;q('count').textContent='Step '+(index+1)+' of '+frames.length+' · '+selected;
-      q('caption').textContent=frame.narration;q('fullcaption').textContent=frame.narration;board.prepare(frame.stage,frame.page,frame.stage.image);
+      updateCaption(frame,seconds,timeline.durations[index]||1);board.prepare(frame.stage,frame.page,frame.stage.image);
       if(full)board.finish();else board.paint(Math.min(1,seconds/(timeline.durations[index]||1)));syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
@@ -122,23 +126,25 @@
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
-      const own=++epoch;playing=true;voiceQuestion=false;update();
+      const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
         await live.unlock();if(own!==epoch || closed)return;
         if(!skipIntro && !introduced.has(C.key(scope))){
           introduced.add(C.key(scope));
           for(const line of [q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.']){
-            if(own!==epoch || closed)return;q('caption').textContent=line;q('fullcaption').textContent=line;await live.narrate(scope,line,{key:await S.audioKey(scope,line)});
+            if(own!==epoch || closed)return;const cues=P.captionCues(line);q('caption').textContent='';q('fullcaption').textContent='';await live.narrate(scope,line,{key:await S.audioKey(scope,line),onProgress:p=>{if(own!==epoch||closed)return;const cue=P.captionAt(cues,p.seconds,p.duration);q('caption').textContent=cue;q('fullcaption').textContent=cue;}});
           }
         }
         while(index<frames.length){
           if(own!==epoch || closed)return;showFrame();update();
           const active=index,frame=frames[active],key=await S.audioKey(scope,frame.narration);
           if(own!==epoch || closed)return;
+          let lastPaint=seconds/Math.max(1,timeline.durations[active]||1);
           const result=await live.narrate(scope,frame.narration,{key,offsetSeconds:seconds,expectedDuration:timeline.durations[active],onProgress:progress=>{
             if(own!==epoch || closed || active!==index)return;
             seconds=progress.seconds;if(progress.known)timeline.measure(active,progress.duration);
-            board.paint(Math.min(1,seconds/Math.max(1,progress.known?progress.duration:Math.max(timeline.durations[active],seconds+.5))));syncPosition();
+            const duration=Math.max(.1,progress.known?progress.duration:Math.max(timeline.durations[active],progress.duration,seconds+.5));
+            lastPaint=Math.max(lastPaint,Math.min(1,seconds/duration));board.paint(lastPaint);updateCaption(frame,seconds,duration);syncPosition();
           }});
           if(own!==epoch || closed)return;timeline.measure(active,result.duration);seconds=result.duration;board.finish();syncPosition();
           if(single || index===frames.length-1)break;
@@ -166,7 +172,7 @@
     function beginSeek(){if(scrubbing || !frames.length || busy)return;resumeAfterSeek=playing;pause('');scrubbing=true;introduced.add(C.key(scope));}
     q('seek').onpointerdown=beginSeek;
     q('seek').oninput=()=>{const target=Number(q('seek').value);beginSeek();const at=timeline.locate(target);index=at.index;seconds=at.seconds;showFrame(false);update();};
-    q('seek').onchange=()=>{if(!scrubbing)return;scrubbing=false;update();if(resumeAfterSeek)safePlay({skipIntro:true});else status('Position selected. Press Play class to continue.');};
+    q('seek').onchange=()=>{if(!scrubbing)return;scrubbing=false;update();revealControls();if(resumeAfterSeek)safePlay({skipIntro:true});else status('Position selected. Press Play class to continue.');};
     q('seek').onpointercancel=()=>{scrubbing=false;syncPosition();};
     q('nexttopic').onclick=()=>{const next=headings[headings.indexOf(selected)+1];if(next)select(next);};
     q('example').onclick=async()=>{if(await prepare(false,'Explain another different worked example in full. State the question, show every solution step on the board, explain why each step is valid and check the answer.'))safePlay({skipIntro:true});};
@@ -176,7 +182,7 @@
     q('image').onclick=async()=>{if(!q('paidConsent').checked){status('Approve use of your paid image quota before generating this illustration.');return;}busy=true;update();status('Preparing the Biology illustration…');try{const frame=frames[index],stage=lesson.stages.indexOf(frame.stage);const result=await call('/illustration',{...scope,stage,paidConsent:true});frame.stage.image='data:'+result.mimeType+';base64,'+result.data;await store.saveLesson(scope,lesson);showFrame(true);status('Illustration ready.');}catch(error){status(error.message);}finally{busy=false;update();}};
     function restoreTimeline(){if(!document.fullscreenElement && !q('shell').classList.contains('tm-theater'))q('shell').after(q('timeline'));}
     function exitFull(){q('shell').classList.remove('tm-theater');if(document.fullscreenElement===q('shell'))document.exitFullscreen().catch(()=>{});restoreTimeline();}
-    q('full').onclick=async()=>{D.closeAll();hideTopics();q('shell').appendChild(q('timeline'));try{await q('shell').requestFullscreen();}catch(_){q('shell').classList.add('tm-theater');}};
+    q('full').onclick=async()=>{D.closeAll();hideTopics();q('shell').appendChild(q('timeline'));revealControls();try{await q('shell').requestFullscreen();}catch(_){q('shell').classList.add('tm-theater');}};
     q('exit').onclick=exitFull;document.addEventListener('fullscreenchange',restoreTimeline);
     function matchesContext(item){return ['className','board','subject','chapter'].every(k=>C.norm(item.scope?.[k])===C.norm(context[k])) && headings.some(h=>C.norm(h)===C.norm(item.scope?.subtopic));}
     function savedRow(item,local){const row=document.createElement('div');row.className='tm-saved-row';const label=document.createElement('span');label.textContent=[item.scope?.className,item.scope?.chapter,item.lesson?.title || item.title].filter(Boolean).join(' · ');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{if(!matchesContext(item)){status('Open that chapter through its QR code to use this class.');return;}q('language').value=item.scope.language;D.sync(overlay);if(local){ticket++;pause('');markTopic(item.scope.subtopic);mainLesson=null;q('resume').hidden=true;load(C.validate(item.lesson,item.scope),item.scope);status('Saved class ready.');}else select(item.scope.subtopic);};row.append(label,open);if(local){const remove=document.createElement('button');remove.textContent='Remove saved copy';remove.onclick=async()=>{await store.remove(item.id);row.remove();};row.appendChild(remove);}q('savedList').appendChild(row);}
@@ -189,7 +195,7 @@
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' classes prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved classes opened. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     const outside=e=>{if(!q('topicPicker').contains(e.target))hideTopics();};document.addEventListener('pointerdown',outside);
     function key(event){if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(q('shell').classList.contains('tm-theater'))exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const controls=Array.from(overlay.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;ticket++;epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(q('shell').classList.contains('tm-theater')){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
