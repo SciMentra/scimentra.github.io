@@ -52,6 +52,26 @@
     return frames;
   }
   function frameProgress(frame,seconds,duration){return frame.from+(frame.to-frame.from)*clamp(seconds/Math.max(.001,duration),0,1);}
+  // Local-only student preview. No cloud speech, student identity, API token, or microphone.
+  // Device speech is optional and explicitly labelled; when seeking, replay the current phrase.
+  class StudentPreviewVoice {
+    constructor(host=global){this.host=host;this.enabled=false;this.active=null;this.o={};}
+    localVoice(){return (this.host.speechSynthesis?.getVoices?.()||[]).filter(v=>v.localService===true&&/^en(?:-|_)/i.test(v.lang)).sort((a,b)=>Number(/en[-_]IN/i.test(b.lang))-Number(/en[-_]IN/i.test(a.lang)))[0];}
+    async unlock(){if(this.enabled&&(!this.localVoice()||!this.host.SpeechSynthesisUtterance))throw Error('No local English voice is available. Turn off Device voice to use the visual preview.');}
+    stop(){const active=this.active;if(!active)return;this.active=null;clearInterval(active.timer);if(active.utterance)this.host.speechSynthesis.cancel();const error=Error('Preview cancelled.');error.cancelled=true;active.reject(error);}
+    async close(){this.stop();}
+    async narrate(scope,words,{offsetSeconds=0,onProgress}={}){
+      await this.unlock();this.stop();
+      const duration=Math.max(1.5,String(words).trim().split(/\s+/).length/2.3),offset=this.enabled?0:clamp(offsetSeconds,0,duration),host=this.host;
+      return new Promise((resolve,reject)=>{
+        const active=this.active={reject,timer:null,utterance:null},start=performance.now();let spokenStart=start;
+        const tick=()=>{if(this.active!==active)return;const seconds=Math.min(duration,offset+(performance.now()-spokenStart)/1000);onProgress?.({seconds,duration,known:!active.utterance,audible:true});if(!active.utterance&&seconds>=duration)finish(duration);};
+        const finish=actual=>{if(this.active!==active)return;this.active=null;clearInterval(active.timer);onProgress?.({seconds:actual,duration:actual,known:true,audible:false});resolve({duration:actual});};
+        if(this.enabled){const u=active.utterance=new host.SpeechSynthesisUtterance(words);u.voice=this.localVoice();u.lang=u.voice.lang;u.rate=.95;u.onstart=()=>{if(this.active!==active)return;spokenStart=performance.now();active.timer=setInterval(tick,33);tick();};u.onend=()=>finish(Math.max(.1,(performance.now()-spokenStart)/1000));u.onerror=()=>{if(this.active!==active)return;this.active=null;clearInterval(active.timer);reject(Error('Device voice could not play. Turn it off for the visual preview.'));};host.speechSynthesis.speak(u);}
+        else{active.timer=setInterval(tick,33);tick();}
+      });
+    }
+  }
   let navigationSequence=0;
   class ModalHistory {
     constructor(host,onBack,reuse){
@@ -64,5 +84,5 @@
     release({fromBack=false,reuse=false}={}){if(!this.enabled)return null;this.host.removeEventListener('popstate',this.listener);if(reuse)return this;if(!fromBack && this.host.history.state?.[this.marker]===this.id)this.host.history.back();return null;}
   }
   const clock=seconds=>{const n=Math.max(0,Math.floor(Number(seconds)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');};
-  global.SciMentraLessonPlayer=Object.freeze({Timeline,ModalHistory,clock,captionCues,captionAt,teachingFrames,frameProgress});
+  global.SciMentraLessonPlayer=Object.freeze({Timeline,ModalHistory,clock,captionCues,captionAt,teachingFrames,frameProgress,StudentPreviewVoice});
 })(typeof window!=='undefined'?window:globalThis);
