@@ -44,7 +44,7 @@
       requestToken:value=>call('/live-token',{...value,subtopics:headings}),store,getOwner:()=>G.uid(),
       onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=P.captionCues(q('caption').textContent).slice(-1)[0]?.text || '';}},
       onInputTranscript:text=>{q('heard').textContent+=' '+text;},onState:status,
-      onInterruption:()=>{epoch++;playing=false;board.stop();status('Listening to your question.');update();},
+      onInterruption:()=>{epoch++;playing=false;audioPrep=false;board.stop();status('Listening to your question.');update();},
       onBoard:async stage=>{if(closed)return;voiceQuestion=true;q('heading').textContent=stage.heading;setCaption('');q('hint').hidden=true;preparedStage=null;board.prepare(stage);board.finish();q('resume').hidden=false;update();},
       onSelectTopic:number=>{const name=headings[number-1];if(name)select(name);else status('Choose one of the listed subtopics.');},
       onError:error=>{if(!closed && !error.cancelled)status(error.message);},
@@ -63,7 +63,7 @@
     });
     q('connection').addEventListener('gemini-connection',async event=>{
       if(closed||student)return;store=new S.Store(event.detail.uid);live.o.store=store;
-      if(connectionStamp && (!event.detail.connected || connectionStamp!==event.detail.updatedAt))pause('Your Gemini connection changed. Play starts a fresh voice session.');
+      if(connectionStamp && (!event.detail.connected || connectionStamp!==event.detail.updatedAt)){pause('Your Gemini connection changed. Play starts a fresh voice session.');clearTeacherBuffers();}
       connectionStamp=event.detail.updatedAt || null;q('connectionDetails').open=!event.detail.connected;
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
     });
@@ -203,7 +203,7 @@
       q('position').textContent=frames.length?'Step '+(frames[index].step+1)+' of '+stepTotal():'Class playback';
       q('clock').textContent=P.clock(at)+(total?' / '+(timeline.exact?'':'~')+P.clock(total):'');
       q('seek').setAttribute('aria-valuetext',frames.length?'Step '+(frames[index].step+1)+' of '+stepTotal()+', '+P.clock(at):'No class prepared');
-      q('seekHelp').textContent='Drag to move backward or forward'+(timeline.exact?'.':'. The total updates as the voice plays.');
+      q('seekHelp').textContent='Drag to move backward or forward'+(timeline.exact?'.':student?'. The total updates as the voice plays.':'. The total updates as teacher voice is prepared.');
     }
     function update(){
       if(closed)return;const ready=frames.length>0;
@@ -241,15 +241,15 @@
       const wanted=currentScope();
       try{
         let value;if(student&&pilot.active){const result=await pilot.api('/parent/pilot/lesson',{...wanted,mode:pilotMode});if(closed||own!==ticket||!pilot.active)return false;value=C.validate(result.lesson,wanted);pilot.id=result.id;live.setRemote((words,signal)=>pilot.api('/parent/pilot/voice',{id:pilot.id,text:words},signal));}
-        else if(!force && !question && wanted.language==='English')value=(student?global.SciMentraPreparedScience?.patternLesson(wanted):null)||global.SciMentraPreparedMentor?.prepared(wanted);
-        if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
+        else if(student&&!force && !question && wanted.language==='English')value=global.SciMentraPreparedScience?.patternLesson(wanted)||global.SciMentraPreparedMentor?.prepared(wanted);
+        if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved?.teachingRevision===3 && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
         if(closed || own!==ticket)return false;
         if(student&&!value)throw Error('A prepared lesson is not available for this subtopic yet. Live student lesson generation is not configured.');
         if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})});value=C.validate(result.lesson,wanted);}
         if(closed || own!==ticket)return false;
         load(value,wanted);
-        if(!student&&!question)store.saveLesson(scope,lesson).catch(()=>{});
-        if(own!==ticket || closed)return false;status('Class ready. Press Play class for the full spoken explanation and worked examples.');return true;
+        if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
+        if(own!==ticket || closed)return false;status(student?'Class ready. Press Play class for the full spoken explanation and worked examples.':'Lesson ready. Press Play class to prepare continuous narration. The class begins after audio preparation.');return true;
       }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':'The class for '+selected+' is not ready. Press Prepare again to retry.';update();status(error.message);return false;}
     }
     async function playTeacher(own,{single,skipIntro,singleStep}){
@@ -275,11 +275,12 @@
           buffer=await live.prepareCue(scope,entry.text,key);
           if(!alive())return false;
           const bytes=buffer.length*buffer.numberOfChannels*4;
+          if(teacherBufferBytes+bytes>128*1024*1024){const needed=new Set(prepared.map(p=>p.key));for(const [oldKey,oldBuffer] of teacherBuffers){if(!needed.has(oldKey)){teacherBuffers.delete(oldKey);teacherBufferBytes-=oldBuffer.length*oldBuffer.numberOfChannels*4;}if(teacherBufferBytes+bytes<=128*1024*1024)break;}}
           if(teacherBufferBytes+bytes>128*1024*1024)throw Error('This lesson exceeds the device audio memory limit. Play one teaching step at a time.');
           teacherBuffers.set(key,buffer);teacherBufferBytes+=bytes;
         }
         if(entry.frameIndex>=0)timeline.measure(entry.frameIndex,buffer.duration);
-        prepared.push({...entry,buffer});syncPosition();
+        prepared.push({...entry,buffer,key});syncPosition();
       }
       if(!alive())return false;
       audioPrep=false;update();status('Teaching · continuous audio ready.');
@@ -372,7 +373,7 @@
     q('full').onclick=async()=>{D.closeAll();hideTopics();q('shell').appendChild(q('timeline'));revealControls();try{await q('shell').requestFullscreen();}catch(_){q('shell').classList.add('tm-theater');}};
     q('exit').onclick=exitFull;document.addEventListener('fullscreenchange',restoreTimeline);
     function matchesContext(item){return ['className','board','subject','chapter'].every(k=>C.norm(item.scope?.[k])===C.norm(context[k])) && headings.some(h=>C.norm(h)===C.norm(item.scope?.subtopic));}
-    function savedRow(item,local){const row=document.createElement('div');row.className='tm-saved-row';const label=document.createElement('span');label.textContent=[item.scope?.className,item.scope?.chapter,item.lesson?.title || item.title].filter(Boolean).join(' · ');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{if(!matchesContext(item)){status('Open that chapter through its QR code to use this class.');return;}q('language').value=item.scope.language;D.sync(overlay);if(local){ticket++;pause('');markTopic(item.scope.subtopic);mainLesson=null;q('resume').hidden=true;load(C.validate(item.lesson,item.scope),item.scope);status('Saved class ready.');}else select(item.scope.subtopic);};row.append(label,open);if(local){const remove=document.createElement('button');remove.textContent='Remove saved copy';remove.onclick=async()=>{await store.remove(item.id);row.remove();};row.appendChild(remove);}q('savedList').appendChild(row);}
+    function savedRow(item,local){const row=document.createElement('div');row.className='tm-saved-row';const label=document.createElement('span');label.textContent=[item.scope?.className,item.scope?.chapter,item.lesson?.title || item.title].filter(Boolean).join(' · ');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{if(!matchesContext(item)){status('Open that chapter through its QR code to use this class.');return;}q('language').value=item.scope.language;D.sync(overlay);if(local&&item.teachingRevision===3){ticket++;pause('');markTopic(item.scope.subtopic);mainLesson=null;q('resume').hidden=true;load(C.validate(item.lesson,item.scope),item.scope);status('Saved class ready.');}else select(item.scope.subtopic);};row.append(label,open);if(local){const remove=document.createElement('button');remove.textContent='Remove saved copy';remove.onclick=async()=>{await store.remove(item.id);row.remove();};row.appendChild(remove);}q('savedList').appendChild(row);}
     q('saved').onclick=async()=>{q('savedList').replaceChildren();try{const items=(await store.list()).filter(matchesContext);for(const item of items)savedRow(item,true);if(!items.length)q('savedList').textContent='No saved class for this chapter yet.';}catch(_){status('Saved classes could not be read on this device.');}};
     q('shared').onclick=async()=>{q('savedList').replaceChildren();try{const result=await call(profile.adminPreview?'/admin':'/lessons',null,'GET');for(const item of result.lessons)savedRow(item,false);if(!result.lessons.length)q('savedList').textContent='No shared class has been saved yet.';}catch(error){status(error.message);}};
     q('download').onclick=()=>{const text=[context.className+' · '+context.subject,context.chapter,lesson.title,...lesson.stages.flatMap(s=>['',s.heading,s.board,'',s.narration])].join('\n');S.download(new Blob([text],{type:'text/plain;charset=utf-8'}),lesson.title.replace(/[^a-z0-9]+/gi,'_')+'_teaching_notes.txt');};
