@@ -219,3 +219,42 @@ test('teacher preparation exposes cancellation and elapsed time and bounds the w
   assert.match(connection,/Promise\.race\(\[run\(\),aborted\]\)/);
   assert.match(connection,/310000/);
 });
+
+test('rolling teacher voice begins before the last cue is generated and schedules adjacent cues',async()=>{
+  const voice=new LiveAudio({}),starts=[],states=[],progress=[],pending=[];
+  voice.unlock=async()=>{};voice.recordingDestination={};
+  voice.audio={currentTime:1,state:'running',destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(at,offset){starts.push([at,offset]);},stop(){}})};
+  const entries=['a','b','c'].map((text,i)=>({text,offset:i===0?.5:0}));
+  const wait=()=>new Promise(r=>setTimeout(r,35));
+  const run=voice.playRolling({},entries,(capture,entry)=>new Promise(resolve=>pending.push({capture,entry,resolve})),{onProgress:(entry,p)=>progress.push([entry.text,p.seconds]),onState:s=>states.push(s.state)});
+  await wait();assert.equal(pending.length,1);
+  pending[0].resolve({duration:4});await wait();assert.equal(starts.length,0);
+  pending[1].resolve({duration:4});await wait();assert.equal(starts.length,2);assert.equal(pending.length,3);
+  assert.notEqual(pending[0].capture,voice);assert.equal(starts[0][1],.5);
+  assert.ok(Math.abs(starts[1][0]-starts[0][0]-3.5)<1e-8);
+  voice.audio.currentTime=2;await wait();assert.ok(states.includes('Teaching'));
+  pending[2].resolve({duration:4});await wait();
+  assert.equal(starts.length,3);assert.ok(Math.abs(starts[2][0]-starts[1][0]-4)<1e-8);
+  voice.audio.currentTime=20;await run;assert.deepEqual(progress.at(-1),['c',4]);assert.equal(voice.rollingCapture,null);
+});
+test('rolling voice cancellation stops both scheduled playback and pending capture',async()=>{
+  const voice=new LiveAudio({});let stopped=0,captureRef,resolveCue;
+  voice.unlock=async()=>{};voice.recordingDestination={};
+  voice.audio={currentTime:1,state:'running',destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(){},stop(){stopped++;}})};
+  const run=voice.playRolling({},[{offset:0},{offset:0}],(capture)=>{captureRef=capture;return new Promise(resolve=>{resolveCue=resolve;});});
+  await new Promise(r=>setImmediate(r));resolveCue({duration:9});
+  await new Promise(r=>setImmediate(r));const before=captureRef.epoch;voice.stop();
+  await assert.rejects(run,e=>e.cancelled===true);assert.ok(captureRef.epoch>before);assert.equal(stopped,1);assert.equal(voice.sources.size,0);
+  resolveCue({duration:4});
+});
+test('rolling voice reports rebuffering and resumes without skipping a teaching cue',async()=>{
+  const voice=new LiveAudio({}),states=[],pending=[],heard=[];
+  voice.unlock=async()=>{};voice.recordingDestination={};
+  voice.audio={currentTime:1,state:'running',destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(){},stop(){}})};
+  const wait=()=>new Promise(r=>setTimeout(r,35));
+  const run=voice.playRolling({},[{text:'one',offset:0},{text:'two',offset:0},{text:'three',offset:0}],(_,entry)=>new Promise(r=>pending.push(r)),{onState:s=>states.push(s.state),onProgress:(e,p)=>{if(p.seconds===p.duration)heard.push(e.text);}});
+  await wait();pending[0]({duration:9});await wait();
+  voice.audio.currentTime=12;await wait();assert.ok(states.includes('Buffering next explanation'));assert.deepEqual(heard,['one']);
+  pending[1]({duration:3});await wait();pending[2]({duration:3});await wait();
+  voice.audio.currentTime=22;await run;assert.deepEqual(heard,['one','two','three']);
+});
