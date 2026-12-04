@@ -1,6 +1,8 @@
 name = "scimentra-teacher-mentor"
 main = "worker.mjs"
 compatibility_date = "2026-12-01"
+# Preserve dashboard runtime role settings on subsequent Git deployments.
+keep_vars = true
 
 [vars]
 ALLOWED_ORIGINS = "https://scimentra.github.io"
@@ -48,3 +50,6 @@ database_id = "67484351-7029-41eb-9a38-47fe1a7f284e"
 # Add PARENT_ROLE_CHECKS = "1" under [vars] only after migration and role grants are ready.
 # Set a distinct PARENT_KEY_ENCRYPTION Worker secret (base64 of 32 random bytes).
 # Never reuse the teacher encryption secret or credential table.
+
+# Adult-only provider evaluation is OFF by default. Do not enable for students.
+# Only after approval, use PARENT_AI_ADULT_PILOT=1 and a single verified adult PARENT_AI_PILOT_UID.

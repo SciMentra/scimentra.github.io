@@ -146,18 +146,18 @@ test('student tutor entry is internal and isolated from teacher API and identity
   assert.match(ui,/student\?\(\)=>parentUnmount\(\):G.mount/);
   assert.match(ui,/if\(student\)throw Error\('Live student AI is not enabled/);
   assert.match(ui,/if\(student&&!value\)throw/);
-  assert.match(ui,/student\?new P.StudentPreviewVoice/);
+  assert.match(ui,/student\?new P.AdultPilotVoice/);
   assert.match(ui,/q\('question'\).closest\('section'\).hidden=true/);
   assert.match(page,/case "practice-me":\s*return buildPracticeMePrompt/);
 });
 
-test('student preview presents only parent-owned connection and no credential entry',async()=>{
+test('student preview gates credential entry behind the adult-only approved test',async()=>{
   const {readFile}=await import('node:fs/promises');
   const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
   assert.match(ui,/Parent API Connection/);assert.match(ui,/Parent-owned API only/);
   const parent=ui.slice(ui.indexOf("const parentPanel="),ui.indexOf("const notice="));
   assert.match(parent,/credentials:'omit'/);assert.doesNotMatch(parent,/G\.call|G\.mount|X-Teacher-Token|apiKey:|type='password'/);
-  assert.match(parent,/Do not enter an API key here yet/);
+  assert.match(parent,/Do not enter an API key here yet/);assert.match(parent,/pilotBox.hidden=!pilot.available/);assert.match(parent,/adult.checked&&cost.checked/);assert.match(parent,/testSave.onclick/);
 });
 
 test('parent panel is collapsed by default and uses an isolated transient sign-in',async()=>{

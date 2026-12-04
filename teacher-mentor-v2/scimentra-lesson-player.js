@@ -72,6 +72,47 @@
       });
     }
   }
+  // Remote voice is used only for an authenticated, adult-only evaluation.
+  // Decode the actual audio before starting the clock; pause and seek use audio seconds.
+  class AdultPilotVoice extends StudentPreviewVoice {
+    constructor(host=global){super(host);this.remote=null;this.context=null;this.buffers=new Map();this.pending=null;this.remotePlay=null;this.serial=0;}
+    setRemote(fn){this.stop();this.remote=fn||null;this.buffers.clear();}
+    async unlock(){
+      if(!this.remote)return super.unlock();
+      const Audio=this.host.AudioContext||this.host.webkitAudioContext;
+      if(!Audio)throw Error('Cloud voice is not supported by this browser.');
+      this.context=this.context||new Audio();
+      if(this.context.state!=='running')await this.context.resume();
+    }
+    stop(){
+      this.serial++;
+      if(this.pending){this.pending.abort();this.pending=null;}
+      if(this.remotePlay){const p=this.remotePlay;this.remotePlay=null;clearInterval(p.timer);try{p.source.stop();}catch(_){};p.source.disconnect();const e=Error('Voice cancelled.');e.cancelled=true;p.reject(e);}
+      super.stop();
+    }
+    async close(){this.setRemote(null);if(this.context)try{await this.context.close();}catch(_){};this.context=null;}
+    async narrate(scope,words,options={}){
+      if(!this.remote)return super.narrate(scope,words,options);
+      this.stop();const own=this.serial,fn=this.remote,controller=new AbortController();this.pending=controller;
+      const cancelled=()=>{const e=Error('Voice cancelled.');e.cancelled=true;return e;};
+      try{
+        await this.unlock();if(own!==this.serial)throw cancelled();
+        let buffer=this.buffers.get(words);
+        if(!buffer){const raw=await fn(words,controller.signal);if(own!==this.serial)throw cancelled();buffer=await this.context.decodeAudioData(raw);if(own!==this.serial)throw cancelled();if(this.buffers.size>=180)this.buffers.delete(this.buffers.keys().next().value);this.buffers.set(words,buffer);}
+        this.pending=null;if(own!==this.serial)throw cancelled();
+        const duration=buffer.duration,offset=clamp(options.offsetSeconds||0,0,duration);
+        if(offset>=duration)return {duration};
+        return await new Promise((resolve,reject)=>{
+          const source=this.context.createBufferSource();source.buffer=buffer;source.connect(this.context.destination);
+          const started=this.context.currentTime,active={source,reject,timer:null};this.remotePlay=active;
+          const tick=()=>{if(this.remotePlay===active)options.onProgress?.({seconds:clamp(offset+this.context.currentTime-started,0,duration),duration,known:true,audible:true});};
+          source.onended=()=>{if(this.remotePlay!==active)return;this.remotePlay=null;clearInterval(active.timer);source.disconnect();options.onProgress?.({seconds:duration,duration,known:true,audible:false});resolve({duration});};
+          source.start(0,offset);active.timer=setInterval(tick,33);tick();
+        });
+      }catch(e){if(own!==this.serial||controller.signal.aborted)throw cancelled();throw e;}
+      finally{if(this.pending===controller)this.pending=null;}
+    }
+  }
   let navigationSequence=0;
   class ModalHistory {
     constructor(host,onBack,reuse){
@@ -84,5 +125,5 @@
     release({fromBack=false,reuse=false}={}){if(!this.enabled)return null;this.host.removeEventListener('popstate',this.listener);if(reuse)return this;if(!fromBack && this.host.history.state?.[this.marker]===this.id)this.host.history.back();return null;}
   }
   const clock=seconds=>{const n=Math.max(0,Math.floor(Number(seconds)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');};
-  global.SciMentraLessonPlayer=Object.freeze({Timeline,ModalHistory,clock,captionCues,captionAt,teachingFrames,frameProgress,StudentPreviewVoice});
+  global.SciMentraLessonPlayer=Object.freeze({Timeline,ModalHistory,clock,captionCues,captionAt,teachingFrames,frameProgress,StudentPreviewVoice,AdultPilotVoice});
 })(typeof window!=='undefined'?window:globalThis);
