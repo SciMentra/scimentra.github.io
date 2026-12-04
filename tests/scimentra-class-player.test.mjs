@@ -169,3 +169,17 @@ test('parent panel is collapsed by default and uses an isolated transient sign-i
   assert.match(parent,/X-Parent-Token/);assert.match(parent,/reauthenticateWithPopup/);
   assert.doesNotMatch(parent,/X-Teacher-Token|type='password'|apiKey:/);
 });
+
+test('Pattern-Making Rules is available locally with complete synchronized actions',async()=>{
+  await import('../scimentra-mentor-contract.js');
+  await import('../scimentra-prepared-science.js');
+  const scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Inroduction to Algebra',subtopic:'Pattern-Making Rules',language:'English'};
+  const lesson=globalThis.SciMentraPreparedScience.patternLesson(scope);
+  assert.ok(lesson);assert.equal(lesson.stages.filter(s=>s.kind==='worked-example').length,2);
+  assert.ok(lesson.stages.every(s=>s.actions.length>0));
+  assert.equal(lesson.stages[2].diagram.length,7);
+  assert.match(lesson.stages[4].board,/16/);assert.match(lesson.stages[6].board,/38/);
+  assert.equal(globalThis.SciMentraPreparedScience.patternLesson({...scope,subtopic:'Unrelated'}),null);
+  assert.equal(globalThis.SciMentraPreparedScience.patternLesson({...scope,className:'7th Class'}),null);
+  assert.equal(globalThis.SciMentraPreparedScience.patternLesson({...scope,subject:'Physics'}),null);
+});
