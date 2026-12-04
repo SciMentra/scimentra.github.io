@@ -5,7 +5,7 @@ import { ConnectionError, connectionReady, teacherIdentity, teacherAccount, conn
 import { generateText, ProviderError } from './gemini-api.mjs';
 import { settings, validateSettings, usage, ownUsage, lessonKey, savedLessons, failures, subject, subjectGuidance } from './mentor-services.mjs';
 
-import { ParentError, parentStatus, parentIdentity, parentMetadata, revokeParentKey, requireParentRole } from './parent-connection.mjs';
+import { ParentError, parentStatus, parentIdentity, parentMetadata, revokeParentKey, requireParentRole, accountRoles, registrationState, registerParent } from './parent-connection.mjs';
 
 import { pilotAllowed, runPilot } from './parent-ai-pilot.mjs';
 
@@ -180,18 +180,26 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     if(request.method!=='GET')return json({message:'Parent API registration is not enabled.'},405,origin);
     return json(parentStatus(env),200,origin);
   }
-  if(path==='/parent/connection' && ['GET','DELETE'].includes(request.method)){
+  if((path==='/parent/connection' && ['GET','DELETE'].includes(request.method))||(path==='/parent/register'&&request.method==='POST')){
     try{
       if(!env.REQUEST_LIMIT||!env.IP_LIMIT)fail(503,'Parent sign-in is not configured.');
       if(!(await env.IP_LIMIT.limit({key:'parent-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown')})).success)fail(429,'Too many requests.');
-      const uid=await parentIdentity(request,env,fetcher,request.method==='DELETE');
+      const uid=await parentIdentity(request,env,fetcher,request.method!=='GET');
       if(!(await env.REQUEST_LIMIT.limit({key:'parent:'+uid})).success)fail(429,'Too many requests.');
-      // A verified Google identity is not a parent grant. Only an admin-approved role can reach the vault.
+      // Self-registration is for prepared-lesson access only. It never grants a provider or teacher role.
+      if(path==='/parent/register'){
+        const state=await registerParent(env,uid,await body(request));
+        return json({...state,ownership:'parent',ready:false,connected:false},200,origin);
+      }
       if(request.method==='GET'){
-        try{await requireParentRole(env,uid);}catch(e){if(e instanceof ParentError&&e.status===403)return json({ownership:'parent',ready:false,connected:false,approvalRequired:true},200,origin);throw e;}
+        const roles=await accountRoles(env,uid);
+        if(roles?.parent_allowed!==1){
+          const state=await registrationState(env,uid,roles);
+          return json({...state,ownership:'parent',ready:false,connected:false,approvalRequired:!state.registered&&!state.registrationAvailable},200,origin);
+        }
       }else await requireParentRole(env,uid);
       const result=request.method==='DELETE'?await revokeParentKey(env,uid):await parentMetadata(env,uid);
-      return json({...result,ownership:'parent',ready:false,adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
+      return json({...result,registered:true,ownership:'parent',ready:false,adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Parent connection unavailable.'},known?e.status:503,origin);}
   }
   if(path.startsWith('/parent/pilot/')){
