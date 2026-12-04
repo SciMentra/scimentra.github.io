@@ -89,14 +89,15 @@
       const account=input('My Cloudflare account ID','text'),tokenField=input('My scoped Workers AI API token','password');account.maxLength=32;tokenField.maxLength=512;
       const testSave=document.createElement('button');testSave.type='button';testSave.textContent='Test connection & save';fields.append(testSave);
       const startPilot=document.createElement('button');startPilot.type='button';startPilot.textContent='Start adult test';startPilot.hidden=true;
+      const simpler=document.createElement('button');simpler.type='button';simpler.textContent='Explain more simply';simpler.hidden=true;simpler.onclick=async()=>{if(pilot.active&&await prepare(true,'','simpler'))safePlay({skipIntro:true});};q('example').after(simpler);
       const stopPilot=document.createElement('button');stopPilot.type='button';stopPilot.textContent='Exit adult test';stopPilot.hidden=true;
       pilotBox.append(fields,startPilot,stopPilot);
       function resetPilot(message){
-        const wasActive=pilot.active;pilot.active=false;pilot.id=null;live.setRemote(null);adult.checked=cost.checked=false;tokenField.value='';account.value='';startPilot.hidden=true;stopPilot.hidden=true;fields.hidden=true;
+        const wasActive=pilot.active;pilot.active=false;pilot.id=null;live.setRemote(null);adult.checked=cost.checked=false;tokenField.value='';account.value='';startPilot.hidden=true;stopPilot.hidden=true;fields.hidden=true;simpler.hidden=true;
         notice.textContent='Preview mode · Prepared lessons are available. Live AI is not enabled yet.';q('regenerate').hidden=true;label.hidden=false;q('example').textContent='Go to worked example';
         if(wasActive){ticket++;pause(message||'Adult test ended.');lesson=null;frames=[];scope=null;index=0;seconds=0;busy=false;timeline=new P.Timeline();clearBoard();update();}
       }
-      function renderPilot(){pilotBox.hidden=!pilot.available;const permitted=pilot.available&&adult.checked&&cost.checked;fields.hidden=!permitted||pilot.connected||pilot.active;startPilot.hidden=!permitted||!pilot.connected||pilot.active;stopPilot.hidden=!pilot.active;}
+      function renderPilot(){pilotBox.hidden=!pilot.available;const permitted=pilot.available&&adult.checked&&cost.checked;fields.hidden=!permitted||pilot.connected||pilot.active;startPilot.hidden=!permitted||!pilot.connected||pilot.active;stopPilot.hidden=!pilot.active;simpler.hidden=!pilot.active;}
       adult.onchange=cost.onchange=()=>{if(pilot.active&&(!adult.checked||!cost.checked))resetPilot('Adult test ended.');renderPilot();};
       startPilot.onclick=()=>{if(!pilot.available||!pilot.connected||!adult.checked||!cost.checked)return;pilot.active=true;notice.textContent='ADULT-ONLY TEST · Not for student use. Requests use your own Workers AI quota.';q('regenerate').hidden=false;label.hidden=true;q('example').textContent='Another example';details.open=false;renderPilot();if(selected)prepare(true);};
       stopPilot.onclick=()=>{resetPilot('Adult test ended.');renderPilot();};
@@ -113,7 +114,7 @@
             if(response.ok&&path.endsWith('/voice'))return response.arrayBuffer();
             const data=await response.json();if(!response.ok)throw Error(data.message||'Parent connection unavailable.');return data;
           }
-          pilot.api=(path,data,signal)=>parentRequest('POST',path,data,signal);
+          pilot.api=(path,data,signal)=>{if(!pilot.available||!adult.checked||!cost.checked)throw Error('Adult test consent is required.');return parentRequest('POST',path,{...data,adultOnly:true,costConsent:true},signal);};
           async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=false;}}
           async function refreshParent(user){
             const own=++parentVersion;if(closed)return;
