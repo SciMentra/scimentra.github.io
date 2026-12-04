@@ -5,6 +5,8 @@ import { ConnectionError, connectionReady, teacherIdentity, teacherAccount, conn
 import { generateText, ProviderError } from './gemini-api.mjs';
 import { settings, validateSettings, usage, ownUsage, lessonKey, savedLessons, failures, subject, subjectGuidance } from './mentor-services.mjs';
 
+import { ParentError, parentStatus, parentIdentity, parentMetadata, revokeParentKey } from './parent-connection.mjs';
+
 const C = globalThis.SciMentraMentorContract;
 const pending = new Map();
 class ServiceError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -167,14 +169,24 @@ async function requireAdmin(request,env,fetcher) {
 export async function handle(request, env, ctx = {}, fetcher = fetch) {
   const origin=request.headers.get('Origin') || '', allowed=String(env.ALLOWED_ORIGINS || '').split(',').map(x=>x.trim());
   if (!origin || !allowed.includes(origin)) return json({message:'Origin is not allowed.'},403);
-  if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview','Access-Control-Max-Age':'600',Vary:'Origin'}});
+  if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview, X-Parent-Token','Access-Control-Max-Age':'600',Vary:'Origin'}});
   const url=new URL(request.url), path=url.pathname;
   // Parent-owned student connections have an independent, fail-closed route.
   // Never read or fall back to teacher credentials, or accept a key before student
   // provider eligibility, consent, account authentication and credential storage are implemented.
   if (path==='/parent/connection-status') {
     if(request.method!=='GET')return json({message:'Parent API registration is not enabled.'},405,origin);
-    return json({ownership:'parent',ready:false,message:'Student AI provider setup is pending.'},200,origin);
+    return json(parentStatus(env),200,origin);
+  }
+  if(path==='/parent/connection' && ['GET','DELETE'].includes(request.method)){
+    try{
+      if(!env.REQUEST_LIMIT||!env.IP_LIMIT)fail(503,'Parent sign-in is not configured.');
+      if(!(await env.IP_LIMIT.limit({key:'parent-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown')})).success)fail(429,'Too many requests.');
+      const uid=await parentIdentity(request,env,fetcher,request.method==='DELETE');
+      if(!(await env.REQUEST_LIMIT.limit({key:'parent:'+uid})).success)fail(429,'Too many requests.');
+      const result=request.method==='DELETE'?await revokeParentKey(env,uid):await parentMetadata(env,uid);
+      return json({...result,ownership:'parent',ready:false},200,origin);
+    }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Parent connection unavailable.'},known?e.status:503,origin);}
   }
   if (path.startsWith('/parent/') || path.startsWith('/student/')) return json({message:'Parent-owned student AI is not enabled. No API key is accepted.'},503,origin);
   if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
