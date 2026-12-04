@@ -80,10 +80,29 @@ Use short labels. A circle or ellipse, including its radius, must remain entirel
 Each stage includes diagram:[] when no diagram is useful. Scientifically accurate diagrams are essential where relevant.
 Return only a lesson matching the JSON schema. Copy the requested subtopic exactly.`;
 
-async function gemini(env, fetcher, input, budget=60000) {
+// Generate each narration only once. The renderer's full stage narration is
+// reconstructed from its ordered actions, reducing repeated model output.
+const compactSchema=(()=>{
+  const schema=structuredClone(C.generationSchema);
+  const stage=schema.properties.stages.items;
+  delete stage.properties.narration;
+  stage.required=stage.required.filter(k=>k!=='narration').concat('actions');
+  return schema;
+})();
+function expandNarration(value){
+  if(Array.isArray(value?.stages))for(const stage of value.stages){
+    if(stage&&stage.narration===undefined&&Array.isArray(stage.actions))stage.narration=stage.actions.map(a=>a?.narration||'').join(' ');
+  }
+  return value;
+}
+function compactDraft(value){
+  if(!Array.isArray(value?.stages))return value;
+  return {...value,stages:value.stages.map(stage=>{if(!Array.isArray(stage?.actions)||!stage.actions.length)return stage;const {narration,...rest}=stage;return rest;})};
+}
+async function gemini(env, fetcher, input, budget=120000) {
   if (env.teacherRoute || env.GEMINI_API_ROUTE==='generateContent') {
-    const result=await generateText(env,fetcher,env.teacherGeminiKey,{input,system:instructions+'\n'+(env.teachingGuidance || ''),schema:C.generationSchema},env.teacherRoute,budget);
-    try { return JSON.parse(result.text); } catch (_) { fail(502,'Gemini returned an invalid lesson format. Try preparing the lesson again.'); }
+    const result=await generateText(env,fetcher,env.teacherGeminiKey,{input,system:instructions+'\n'+(env.teachingGuidance || '')+'\nFor this response format, write narration only inside actions; the app reconstructs the stage narration. Do not duplicate it.',schema:compactSchema},env.teacherRoute,budget);
+    try { return expandNarration(JSON.parse(result.text)); } catch (_) { fail(502,'Gemini returned an invalid lesson format. Try preparing the lesson again.'); }
   }
   const response = await geminiInteraction(env, fetcher, env.teacherGeminiKey, { system_instruction: instructions+'\n'+(env.teachingGuidance || ''), input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }, Math.min(40000,budget));
   if (!response.ok) fail(response.status === 429 ? 429 : 502, response.status === 429 ? "The lesson service is busy. Please try again later." : "The lesson could not be prepared. Please try again later.");
@@ -98,16 +117,16 @@ async function generate(scope, env, fetcher) {
   const levelPlan=env.question?"Answer only the requested doubt or additional example, not the whole class.":foundation?"Full classroom sequence: complete concept teaching, two or three introductory worked examples, a solved Main-level application, a solved Advanced-level application, common errors and recap. Match both challenge levels to this class and the selected subtopic.":"Full classroom sequence: complete concept teaching, two or three progressively challenging worked examples at the specified board/class standard, common errors and recap.";
   const guidance=subjectGuidance[subject(scope.subject)]+'\n'+(env.adminPrompt || '')+'\nUse '+scope.language+' narration and English board labels. Teach the complete selected subtopic like a continuous class, without a fixed time limit. Explain at least two distinct worked examples aloud, step by step, including the reason for each step and an answer check. '+levelPlan+' '+(env.question?'Answer this teacher request with 2 to 8 teaching stages and at least one fully explained worked example: '+env.question:'');
   env={...env,teachingGuidance:guidance};
-  const deadline=Date.now()+130000;
-  const run=input=>{const left=deadline-Date.now();if(left<1000)fail(503,'The lesson review took too long. Please prepare the lesson again.');return gemini(env,fetcher,input,Math.min(60000,left));};
+  const deadline=Date.now()+290000;
+  const run=input=>{const left=deadline-Date.now();if(left<1000)fail(503,'The lesson review took too long. Please prepare the lesson again.');return gemini(env,fetcher,input,Math.min(120000,left));};
   const draft = await run("Create the visual teaching lesson for this scope:\n" + JSON.stringify(scope));
   let issue = "";
   try { C.validate(draft, scope); } catch (error) { issue = error.message; }
-  let corrected = await run("Review and correct this draft for the exact scope below. Independently check the essential concepts and applications expected for the selected class and board. Identify and add missing class-appropriate concepts, rules, reasoning, conditions and worked applications within the selected subtopic. Remove content that is too advanced or unrelated. Do not reduce a full lesson to a summary or compress it to a fixed duration. Check every definition, formula, calculation, unit, diagram, label, answer, scope boundary and narration-to-board match. Return valid actions on every stage, with correct zero-based indices, full narration in order and complete visual coverage. Compare definitions against ALL examples and later explanations: remove special-case restrictions from general definitions, resolve contradictions and state necessary conditions. Verify that narration explains WHY every worked-example step is valid, not just the final answer. For a full lesson check the two or three introductory worked examples and, if Foundation, the additional Main-level and Advanced-level solved applications; add missing examples and their complete step-by-step board solutions. For a doubt, keep the response limited to that request. Keep complete worked solutions. Fix all mistakes and return the complete corrected lesson using the same schema. This is automated review, not a claim of guaranteed correctness.\nScope: " + JSON.stringify(scope) + "\nDetected format issue: " + issue + "\nDraft:\n" + JSON.stringify(draft));
+  let corrected = await run("Review and correct this draft for the exact scope below. Independently check the essential concepts and applications expected for the selected class and board. Identify and add missing class-appropriate concepts, rules, reasoning, conditions and worked applications within the selected subtopic. Remove content that is too advanced or unrelated. Do not reduce a full lesson to a summary or compress it to a fixed duration. Check every definition, formula, calculation, unit, diagram, label, answer, scope boundary and narration-to-board match. Return valid actions on every stage, with correct zero-based indices, full narration in order and complete visual coverage. Compare definitions against ALL examples and later explanations: remove special-case restrictions from general definitions, resolve contradictions and state necessary conditions. Verify that narration explains WHY every worked-example step is valid, not just the final answer. For a full lesson check the two or three introductory worked examples and, if Foundation, the additional Main-level and Advanced-level solved applications; add missing examples and their complete step-by-step board solutions. For a doubt, keep the response limited to that request. Keep complete worked solutions. Fix all mistakes and return the complete corrected lesson using the same schema. This is automated review, not a claim of guaranteed correctness.\nScope: " + JSON.stringify(scope) + "\nDetected format issue: " + issue + "\nDraft:\n" + JSON.stringify(compactDraft(draft)));
   let lesson;
   try { lesson = C.validate(corrected, scope); } catch (error) {
     if(C.norm(corrected?.subtopic)!==C.norm(scope.subtopic))fail(502,'The reviewed lesson did not match the selected subtopic. Please prepare it again.');
-    corrected=await run('Repair this reviewed lesson for display. Preserve the checked scientific content and all worked solutions. Fix the specific validation error, including every affected diagram label or coordinate. Return the complete lesson, never a patch.\nScope: '+JSON.stringify(scope)+'\nValidation error: '+error.message+'\nLesson:\n'+JSON.stringify(corrected));
+    corrected=await run('Repair this reviewed lesson for display. Preserve the checked scientific content and all worked solutions. Fix the specific validation error, including every affected diagram label or coordinate. Return the complete lesson, never a patch.\nScope: '+JSON.stringify(scope)+'\nValidation error: '+error.message+'\nLesson:\n'+JSON.stringify(compactDraft(corrected)));
     try {lesson=C.validate(corrected,scope);}catch(error){fail(502,'The lesson could not be displayed safely: '+error.message+' Please prepare it again.');}
   }
   // The clean-font renderer supports Unicode units; validate bounded notation, not handwriting glyphs.
