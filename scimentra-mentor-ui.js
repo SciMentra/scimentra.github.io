@@ -112,7 +112,7 @@
               parentAuth=app.auth();await parentAuth.setPersistence(global.firebase.auth.Auth.Persistence.NONE);
               if(closed)return;
               const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
-              signIn.onclick=()=>manage(()=>parentAuth.signInWithPopup(provider()));
+              signIn.onclick=()=>manage(async()=>{await parentAuth.signInWithPopup(provider());if(closed)await parentAuth.signOut();});
               signOut.onclick=()=>manage(()=>parentAuth.signOut());
               revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
               unsubscribeParent=parentAuth.onAuthStateChanged(refreshParent,e=>{if(!closed)parentState.textContent=e.message;});
