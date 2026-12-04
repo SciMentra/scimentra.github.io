@@ -14,3 +14,10 @@ CREATE TABLE IF NOT EXISTS mentor_account_roles (
   parent_allowed INTEGER NOT NULL DEFAULT 0 CHECK(parent_allowed IN (0,1)),
   teacher_allowed INTEGER NOT NULL DEFAULT 0 CHECK(teacher_allowed IN (0,1))
 );
+
+-- Self-declared parent registration, not verified guardianship or AI eligibility.
+CREATE TABLE IF NOT EXISTS parent_self_registrations (
+  uid TEXT PRIMARY KEY,
+  consent_version TEXT NOT NULL,
+  registered_at TEXT NOT NULL
+);
