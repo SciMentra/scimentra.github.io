@@ -15,7 +15,7 @@ export function vaultReady(env){
 }
 export function parentStatus(env){
   const firebase=parentConfig(env);
-  return {ownership:'parent',ready:false,authReady:!!firebase,vaultReady:vaultReady(env),roleReady:env.PARENT_ROLE_CHECKS==='1',...(firebase?{firebase}:{}),message:'Student AI provider setup is pending.'};
+  return {ownership:'parent',ready:false,authReady:!!firebase,vaultReady:vaultReady(env),roleReady:env.PARENT_ROLE_CHECKS==='1',...(firebase?{firebase}:{}),registrationReady:registrationReady(env),message:'Sign in to register your parent account.'};
 }
 export async function parentIdentity(request,env,fetcher,requireFresh=false){
   const config=parentConfig(env);if(!config)reject(503,'Parent sign-in is not configured.');
@@ -43,6 +43,41 @@ export async function requireParentRole(env,uid){
   const roles=await accountRoles(env,uid);
   if(roles?.parent_allowed!==1)reject(403,'Parent access is awaiting administrator approval.');
   return roles;
+}
+// Registration is a self-declared parent account, not proof of guardianship or AI eligibility.
+// Never elevate parent_allowed or teacher_allowed on a public registration request.
+const registrationTables=new WeakMap();
+export function registrationReady(env){
+  return vaultReady(env)&&typeof env.TEACHER_DB.exec==='function'&&typeof env.TEACHER_DB.batch==='function';
+}
+async function registrationTable(env){
+  if(!registrationReady(env))reject(503,'Parent registration is temporarily unavailable.');
+  const db=env.TEACHER_DB;
+  if(!registrationTables.has(db))registrationTables.set(db,db.exec('CREATE TABLE IF NOT EXISTS parent_self_registrations (uid TEXT PRIMARY KEY, consent_version TEXT NOT NULL, registered_at TEXT NOT NULL)').catch(e=>{registrationTables.delete(db);throw e;}));
+  await registrationTables.get(db);
+  return db;
+}
+export async function registrationState(env,uid,roles){
+  if(roles?.parent_allowed===1)return {registered:true,registrationAvailable:false};
+  if(!registrationReady(env))return {registered:false,registrationAvailable:false};
+  const db=await registrationTable(env);
+  const row=await db.prepare('SELECT consent_version,registered_at FROM parent_self_registrations WHERE uid=?').bind(uid).first();
+  return {registered:!!row,registrationAvailable:!row&&(!roles||roles.teacher_allowed===1),guardianVerified:false};
+}
+export async function registerParent(env,uid,input){
+  if(input?.guardianDeclaration!==true||input?.consentVersion!=='parent-preview-v1'||Object.keys(input).some(k=>!['guardianDeclaration','consentVersion'].includes(k)))reject(400,'Confirm the parent registration statement.');
+  const db=await registrationTable(env);
+  const roles=await accountRoles(env,uid);
+  if(roles?.parent_allowed===1)return {registered:true,registrationAvailable:false};
+  // Do not lift an existing explicit deny. Repeat submissions are idempotent.
+  // D1 batch commits registration and deny-by-default teacher guard atomically.
+  await db.batch([
+    db.prepare('INSERT INTO parent_self_registrations(uid,consent_version,registered_at) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM mentor_account_roles WHERE uid=? AND parent_allowed=0 AND teacher_allowed=0) ON CONFLICT(uid) DO NOTHING').bind(uid,'parent-preview-v1',new Date().toISOString(),uid),
+    db.prepare('INSERT INTO mentor_account_roles(uid,parent_allowed,teacher_allowed) SELECT ?,0,0 WHERE EXISTS (SELECT 1 FROM parent_self_registrations WHERE uid=?) ON CONFLICT(uid) DO NOTHING').bind(uid,uid)
+  ]);
+  const state=await registrationState(env,uid,await accountRoles(env,uid));
+  if(!state.registered)reject(403,'Registration is not available for this account.');
+  return state;
 }
 async function cipher(env){if(!vaultReady(env))reject(503,'Parent credential storage is not configured.');return crypto.subtle.importKey('raw',unb64(env.PARENT_KEY_ENCRYPTION),'AES-GCM',false,['encrypt','decrypt']);}
 function aad(uid,provider){return enc.encode(JSON.stringify(['scimentra-parent-v1',uid,provider]));}
