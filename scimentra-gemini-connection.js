@@ -77,10 +77,24 @@
   const style=document.createElement("style");
   style.textContent=".tm-gemini{background:#fff;border:1px solid #b4c9bd;border-radius:10px;padding:12px;margin:12px 0}.tm-gemini p{font-size:14px;margin:5px 0}.tm-gemini-controls{display:flex;gap:8px;flex-wrap:wrap}.tm-gemini label{display:block;font-size:14px;margin:8px 0}.tm-gemini input{display:block;width:min(100%,420px);padding:10px;font:16px system-ui;border:1px solid #b4c9bd;border-radius:7px;margin-top:4px}.tm-gemini a{display:inline-block;margin-top:8px;color:#17644f}";
   document.head.appendChild(style);
-  async function call(path,data,profile={},method='POST'){
-    const school=typeof profile.getIdToken==='function'?await profile.getIdToken():null;
-    let response;try{response=await fetch(endpoint(path),{method,headers:{'X-Teacher-Token':await token(),...(profile.adminPreview?{'X-Mentor-Preview':'1'}:{}),...(school?{Authorization:'Bearer '+school}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),cache:'no-store',signal:AbortSignal.timeout(['/lesson','/question','/admin/preview'].includes(path)&&method==='POST'?310000:65000)});}catch(cause){throw Error(cause?.name==='TimeoutError'||cause?.name==='AbortError'?'Lesson preparation exceeded its time limit. Try again later.':'Could not connect to Teacher Mentor. Check your internet connection.');}
-    let result;try{result=await response.json();}catch(_){throw Error('Teacher Mentor returned an unreadable response (HTTP '+response.status+').');}if(!response.ok){const error=Error(result.message || 'Teacher Mentor could not complete this request.');error.status=response.status;throw error;}return result;
+  async function call(path,data,profile={},method='POST',externalSignal){
+    const isLesson=['/lesson','/question','/admin/preview'].includes(path)&&method==='POST';
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(new DOMException('Request deadline exceeded','TimeoutError')),isLesson?310000:65000);
+    const cancel=()=>controller.abort(new DOMException('Request cancelled','AbortError'));
+    if(externalSignal?.aborted)cancel();else externalSignal?.addEventListener('abort',cancel,{once:true});
+    const signal=controller.signal;
+    let onAbort;
+    const aborted=new Promise((_,reject)=>{onAbort=()=>reject(signal.reason);if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true});});
+    const run=async()=>{
+      const school=typeof profile.getIdToken==='function'?await profile.getIdToken():null;
+      const teacherToken=await token();if(signal.aborted)throw signal.reason;
+      const response=await fetch(endpoint(path),{method,headers:{'X-Teacher-Token':teacherToken,...(profile.adminPreview?{'X-Mentor-Preview':'1'}:{}),...(school?{Authorization:'Bearer '+school}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),cache:'no-store',signal});
+      let result;try{result=await response.json();}catch(error){if(signal.aborted)throw signal.reason;throw Error('Teacher Mentor returned an unreadable response (HTTP '+response.status+').');}
+      if(!response.ok){const error=Error(result.message||'Teacher Mentor could not complete this request.');error.status=response.status;throw error;}return result;
+    };
+    try{return await Promise.race([run(),aborted]);}
+    catch(cause){if(signal.aborted){const error=Error(signal.reason?.name==='TimeoutError'?'Lesson preparation exceeded its time limit. Try again later.':'Preparation cancelled.');error.cancelled=signal.reason?.name!=='TimeoutError';throw error;}if(cause instanceof TypeError)throw Error('Could not connect to Teacher Mentor. Check your internet connection.');throw cause;}
+    finally{clearTimeout(timeout);externalSignal?.removeEventListener('abort',cancel);signal.removeEventListener('abort',onAbort);}
   }
   global.SciMentraGeminiConnection=Object.freeze({mount,token,call,uid:()=>getAuth().currentUser?.uid || 'local'});
 })(window);

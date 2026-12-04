@@ -209,3 +209,13 @@ test('continuous teacher sequence can be cancelled without playing the remaining
   await new Promise(resolve=>setImmediate(resolve));voice.stop();
   await assert.rejects(pending,error=>error.cancelled===true);assert.equal(stopped,2);assert.equal(voice.sources.size,0);
 });
+
+test('teacher preparation exposes cancellation and elapsed time and bounds the whole request',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
+  const connection=await readFile(new URL('../scimentra-gemini-connection.js',import.meta.url),'utf8');
+  assert.match(ui,/Cancel preparation/);assert.match(ui,/Awaiting Gemini response/);
+  assert.match(ui,/controller\.abort\(\)/);assert.match(ui,/preparation\?\.controller\.signal/);
+  assert.match(connection,/Promise\.race\(\[run\(\),aborted\]\)/);
+  assert.match(connection,/310000/);
+});
