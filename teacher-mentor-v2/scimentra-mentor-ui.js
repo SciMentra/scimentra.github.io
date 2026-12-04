@@ -52,21 +52,41 @@
     q('connectionDetails').open=true;
     let connectionStamp=null,identitySeen=false;
     q('connection').addEventListener('gemini-identity',event=>{
-      if(closed)return;const initial=!identitySeen;identitySeen=true;if(store.owner===event.detail.uid)return;
+      if(closed||student)return;const initial=!identitySeen;identitySeen=true;if(store.owner===event.detail.uid)return;
       ticket++;busy=false;pause(initial?'Choose a subtopic to begin.':'Teacher account changed. Connect your Gemini project to continue.');
       store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
       if(recorder.running)recorder.stop().then(()=>{recorder.blob=null;q('video').hidden=true;});else recorder.blob=null;q('video').hidden=true;
       if(initial && selected)prepare();
     });
     q('connection').addEventListener('gemini-connection',async event=>{
-      if(closed)return;store=new S.Store(event.detail.uid);live.o.store=store;
+      if(closed||student)return;store=new S.Store(event.detail.uid);live.o.store=store;
       if(connectionStamp && (!event.detail.connected || connectionStamp!==event.detail.updatedAt))pause('Your Gemini connection changed. Play starts a fresh voice session.');
       connectionStamp=event.detail.updatedAt || null;q('connectionDetails').open=!event.detail.connected;
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
     });
     const unmount=student?()=>{}:G.mount(q('connection'));
     if(student){
-      q('connectionDetails').hidden=true;q('connectionDetails').open=false;
+      q('connectionDetails').hidden=false;q('connectionDetails').open=true;
+      q('connectionDetails').querySelector('summary').textContent='Parent API Connection';
+      const parentPanel=document.createElement('section');parentPanel.className='tm-gemini';parentPanel.setAttribute('aria-label','Parent-owned API connection');
+      const owner=document.createElement('strong');owner.textContent='Parent-owned API only';
+      const description=document.createElement('p');description.textContent='A parent or legal guardian will connect their own supported API project once. The parent controls its usage and billing. No student API key or shared SciMentra API key is required.';
+      const parentState=document.createElement('p');parentState.setAttribute('role','status');parentState.textContent='Not connected — parent connection is awaiting an approved student AI provider.';
+      const privacy=document.createElement('p');privacy.textContent='Do not enter an API key here yet. The parent connection must be enabled by SciMentra before it can securely accept or store credentials.';
+      parentPanel.append(owner,description,parentState,privacy);q('connection').replaceChildren(parentPanel);
+      // The public status endpoint sends no student profile, credentials, or teacher token.
+      // A successful status check is not itself authorisation to collect a parent key.
+      const configuredParentEndpoint=global.SciMentraMentorConfig?.endpoint;
+      if(configuredParentEndpoint)try{
+        const endpoint=new URL(configuredParentEndpoint);
+        if(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/'){
+          fetch(endpoint.origin+'/parent/connection-status',{method:'GET',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)})
+            .then(r=>r.ok?r.json():null).then(result=>{
+              if(closed||!result||result.ownership!=='parent')return;
+              if(result.ready===false)parentState.textContent='Not connected — '+(result.message||'Student AI provider setup is pending.');
+            }).catch(()=>{});
+        }
+      }catch(_){};
       const notice=document.createElement('p');notice.className='tm-status';notice.textContent='Prepared-lesson preview: visual lessons run on this device. Live AI, natural cloud voice and doubt clarification are not yet enabled for students.';
       q('workspace').prepend(notice);
       const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Use local device voice (optional preview)'));q('language').closest('.tm-settings').append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;if(selected)showFrame(false);};
