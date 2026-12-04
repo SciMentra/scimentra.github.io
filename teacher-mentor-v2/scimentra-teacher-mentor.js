@@ -63,4 +63,5 @@
   `;document.head.appendChild(playerStyle);
   global.SciMentraPreparedMentor = Object.freeze({prepared});
   global.SciMentraTeacherMentor = Object.freeze({ open: (...args) => {if (!global.SciMentraMentorUI) throw Error("Refresh the page to load Teacher Mentor."); return global.SciMentraMentorUI.open(...args);} });
+  global.SciMentraPersonalTutor = Object.freeze({open: (context,chosen,topic,profile={})=>{if(!global.SciMentraMentorUI)throw Error('Refresh the page to load Personal Tutor.');return global.SciMentraMentorUI.open(context,chosen,topic,{displayName:profile.displayName,schoolName:profile.schoolName,role:'student'});} });
 })(window);
