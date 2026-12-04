@@ -36,7 +36,7 @@
           ws.onclose=()=>{clearTimeout(timer);if(epoch===this.epoch){reject(Error('The live voice connection ended.'));this.fail(Error('The live voice session ended. Tap Play to reconnect.'));}};
         });
       })();
-      try{await this.opening;}finally{this.opening=null;}
+      const opening=this.opening;try{await opening;}finally{if(this.opening===opening)this.opening=null;}
     }
     send(value){if(this.ws?.readyState!==1)throw Error('The live voice session is not connected.');this.ws.send(JSON.stringify(value));}
     async message(value){
@@ -57,9 +57,10 @@
           this.send({toolResponse:{functionResponses:[{id:call.id,name:call.name,response}]}});
         }
       }
+      if(value.goAway)this.reconnectAfterTurn=true;
       const content=value.serverContent;
       if(!content)return;
-      if(content.interrupted){this.clearAudio();this.cancelTurn();this.o.onInterruption?.();}
+      if(content.interrupted){if(this.turn?.captureOnly){this.fail(Error('Gemini interrupted voice preparation. Press Play class to resume preparation.'));return;}this.clearAudio();this.cancelTurn();this.o.onInterruption?.();}
       if(content.inputTranscription?.text)this.o.onInputTranscript?.(content.inputTranscription.text);
       if(content.outputTranscription?.text)this.o.onTranscript?.(content.outputTranscription.text);
       for(const part of content.modelTurn?.parts || [])if(part.inlineData?.data)this.queue(part.inlineData.data,part.inlineData.mimeType);
@@ -74,7 +75,6 @@
           turn.finishTimer=setTimeout(()=>this.finishTurn(turn),Math.max(0,(this.end-this.audio.currentTime)*1000)+80);
         }else this.o.onConversationEnd?.();
       }
-      if(value.goAway)this.reconnectAfterTurn=true;
     }
     queue(data,mime){
       if(!/^audio\/pcm(?:;|$)/i.test(mime || ''))throw Error('Gemini returned an unsupported audio format.');
@@ -118,7 +118,7 @@
       turn.resolve({duration:turn.duration});
     }
     async narrate(scope,words,{key,onStart,onProgress,offsetSeconds=0,expectedDuration,buffered=false,captureOnly=false}={}){
-      await this.unlock();
+      const startingTicket=this.turnTicket;await this.unlock();if(startingTicket!==this.turnTicket){const error=Error('Voice session cancelled.');error.cancelled=true;throw error;}
       const sessionKey=global.SciMentraMentorContract.key(scope)+'|'+(this.o.getOwner?.() || '');
       if(this.ws && (this.ws.readyState!==1 || this.scopeKey!==sessionKey))this.stop();
       this.cancelTurn();
@@ -144,7 +144,8 @@
     // Capture all required narration before starting the board clock.
     // Decode the PCM WAV at its native sample rate, avoiding resampling and excess memory.
     async prepareCue(scope,words,key){
-      const result=await this.narrate(scope,words,{key,buffered:true,captureOnly:true});
+      let timeout;const deadline=new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Gemini voice did not respond in time. Press Play class to continue preparing the remaining sections.')),50000);});
+      let result;try{result=await Promise.race([this.narrate(scope,words,{key,buffered:true,captureOnly:true}),deadline]);}catch(error){this.stop();throw error;}finally{clearTimeout(timeout);}
       const bytes=await result.blob.arrayBuffer(),view=new DataView(bytes);
       if(bytes.byteLength<46||view.getUint32(0,false)!==0x52494646||view.getUint32(8,false)!==0x57415645||view.getUint32(12,false)!==0x666d7420||view.getUint32(16,true)!==16||view.getUint16(20,true)!==1||view.getUint16(22,true)!==1||view.getUint16(34,true)!==16||view.getUint32(36,false)!==0x64617461)throw Error('Saved teacher voice is invalid. Prepare the class again.');
       const rate=view.getUint32(24,true),length=view.getUint32(40,true);
