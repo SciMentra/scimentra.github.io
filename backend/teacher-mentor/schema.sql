@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS teacher_gemini (
+  uid TEXT PRIMARY KEY NOT NULL,
+  iv TEXT NOT NULL,
+  ciphertext TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mentor_usage (
+  uid TEXT NOT NULL, day TEXT NOT NULL,
+  generatedLessons INTEGER NOT NULL DEFAULT 0,
+  questions INTEGER NOT NULL DEFAULT 0,
+  liveSessions INTEGER NOT NULL DEFAULT 0,
+  savedPlayback INTEGER NOT NULL DEFAULT 0,
+  failedRequests INTEGER NOT NULL DEFAULT 0,
+  illustrations INTEGER NOT NULL DEFAULT 0,
+  lastStatus INTEGER, updatedAt TEXT,
+  PRIMARY KEY(uid,day)
+);
+CREATE TABLE IF NOT EXISTS mentor_failures (
+  id TEXT PRIMARY KEY, time TEXT NOT NULL, event TEXT NOT NULL, status INTEGER NOT NULL
+);

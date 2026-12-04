@@ -1,0 +1,8 @@
+{
+  "name": "scimentra-teacher-mentor",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/mentor-preview.mjs",
+    "test": "node scripts/check-mentor.mjs && node --test tests/*.test.*"
+  }
+}

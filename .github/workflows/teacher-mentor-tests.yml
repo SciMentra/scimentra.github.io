@@ -1,0 +1,30 @@
+name: Teacher Mentor tests
+on:
+  push:
+    branches: [main, teacher-mentor-personal-gemini]
+  pull_request:
+    paths:
+      - 'backend/teacher-mentor/**'
+      - 'scimentra-*-mentor*.js'
+      - 'scimentra-gemini-connection.js'
+      - 'scimentra-mentor-*.js'
+      - 'scimentra-mentor-*.html'
+      - 'scimentra-chalk-board.js'
+      - 'scimentra-live-audio.js'
+      - 'scimentra-prepared-science.js'
+      - 'scripts/**'
+      - 'package.json'
+      - 'scimentra-teacher-ai-tools.html'
+      - 'tests/**'
+      - '.github/workflows/teacher-mentor-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test

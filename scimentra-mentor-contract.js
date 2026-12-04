@@ -10,9 +10,9 @@
   };
   function scope(value) {
     if (!value || typeof value !== "object") throw new Error("Chapter details are required.");
-    return { className: string(value.className, "class", 80), board: string(value.board || "IIT & NEET Foundation", "board", 120), subject: string(value.subject, "subject", 120), chapter: string(value.chapter, "chapter", 220), subtopic: string(value.subtopic, "subtopic", 240) };
+    return { className: string(value.className, "class", 80), board: string(value.board || "IIT & NEET Foundation", "board", 120), subject: string(value.subject, "subject", 120), chapter: string(value.chapter, "chapter", 220), subtopic: string(value.subtopic, "subtopic", 240), language: value.language==='Telugu'?'Telugu':'English', duration:[5,10,15].includes(Number(value.duration))?Number(value.duration):5 };
   }
-  const key = value => JSON.stringify([1, ...Object.values(scope(value)).map(norm), "en"]);
+  const key = value => JSON.stringify([2, ...Object.values(scope(value)).map(norm)]);
   function shape(value) {
     if (!value || !shapeKinds.includes(value.kind)) throw new Error("Invalid diagram element.");
     const out = { kind: value.kind, color: ["white", "yellow", "green"].includes(value.color) ? value.color : "white" };
@@ -39,7 +39,7 @@
       if (out.cx - rx < 0 || out.cx + rx > 360 || out.cy - ry < 0 || out.cy + ry > 240) throw new Error("Diagram extends outside its area.");
     } else {
       number("x"); number("y", 220); out.text = string(value.text, "diagram label", 50);
-      if (global.SciMentraHandwriting && (global.SciMentraHandwriting.unsupported(out.text).length || out.x + global.SciMentraHandwriting.measure(out.text, { height: 18 }) > 358)) throw new Error("A diagram label does not fit its area.");
+      if (global.SciMentraHandwriting && out.x + global.SciMentraHandwriting.measure(out.text, { height: 18 }) > 358) throw new Error("A diagram label does not fit its area.");
     }
     return out;
   }
@@ -51,8 +51,10 @@
       const heading = string(stage.heading, "stage heading", 160), board = string(stage.board, "board content", 1200), narration = string(stage.narration, "explanation", 2000);
       if (!kinds.includes(stage.kind) || !Array.isArray(stage.diagram) || stage.diagram.length > 60) throw new Error("Invalid teaching stage.");
       const diagram = stage.diagram.map(shape);
-      if (global.SciMentraMath) global.SciMentraMath.layoutSteps([{ content: board, say: narration }], { x: 42, y: 88, width: diagram.length ? 470 : 876, height: 345 }, { height: 27 });
-      return { heading, board, narration, kind: stage.kind, diagram };
+      if (global.SciMentraMath) global.SciMentraMath.parse(board);
+      const illustrationPrompt = stage.illustrationPrompt ? string(stage.illustrationPrompt, 'illustration prompt', 1200) : '';
+      const image=typeof stage.image==='string' && stage.image.length<=5600000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(stage.image)?stage.image:'';
+      return { heading, board, narration, kind: stage.kind, diagram, ...(illustrationPrompt?{illustrationPrompt}:{}),...(image?{image}:{}) };
     });
     if (!stages.some(s => s.kind === "worked-example")) throw new Error("The lesson needs a complete worked example.");
     return { version: 1, title, subtopic, stages };
@@ -64,8 +66,12 @@
   }, required: ["kind"] };
   const schema = { type: "object", properties: {
     title: { type: "string" }, subtopic: { type: "string" }, stages: { type: "array", minItems: 2, maxItems: 40, items: { type: "object", properties: {
-      heading: { type: "string" }, board: { type: "string" }, narration: { type: "string" }, kind: { type: "string", enum: kinds }, diagram: { type: "array", items: diagramSchema }
+      heading: { type: "string" }, board: { type: "string" }, narration: { type: "string" }, kind: { type: "string", enum: kinds }, diagram: { type: "array", items: diagramSchema }, illustrationPrompt: {type:'string'}
     }, required: ["heading", "board", "narration", "kind", "diagram"] } }
   }, required: ["title", "subtopic", "stages"] };
-  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, schema });
+  // Constrained decoding must not branch across every unused diagram coordinate.
+  // Keep the Live tool contract, but give text generation five small shape variants.
+  const variant = (names, fields) => ({ type:'object', properties:{kind:{type:'string',enum:names},color:diagramSchema.properties.color,...Object.fromEntries(fields.map(name=>[name,diagramSchema.properties[name]]))},required:['kind','color',...fields] });
+  const generationSchema={...schema,properties:{...schema.properties,stages:{type:'array',items:{...schema.properties.stages.items,properties:{...schema.properties.stages.items.properties,diagram:{type:'array',items:{anyOf:[variant(['path'],['d']),variant(['line','arrow'],['x1','y1','x2','y2']),variant(['circle','dot'],['cx','cy','r']),variant(['ellipse'],['cx','cy','rx','ry']),variant(['label'],['x','y','text'])]}}}}}}};
+  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, schema, generationSchema });
 })(typeof window !== "undefined" ? window : globalThis);

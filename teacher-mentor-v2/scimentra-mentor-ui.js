@@ -81,7 +81,7 @@
     async function prepare(force=false,question=''){
       if(!unlocked){q('gateStatus').textContent='Please say the activation phrase shown on the SciMentra page.';return;}
       if(!selected)return;
-      pause('');const own=++ticket;busy=true;update();q('hint').hidden=true;status(question?'Preparing a worked explanation…':'Preparing '+selected+'…');
+      pause('');const own=++ticket;busy=true;update();q('hint').hidden=true;status((question?'Preparing and checking a worked explanation…':'Preparing and checking '+selected+'…')+' This may take up to two minutes.');
       const wanted=currentScope();
       try{
         let value;
@@ -96,7 +96,7 @@
         return true;
       }catch(error){if(closed || own!==ticket)return false;busy=false;status(error.message);update();return false;}
     }
-    async function play(){
+    async function play(single=false){
       if(!unlocked || busy || playing || !frames.length)return;
       await live.unlock();const own=++epoch;playing=true;voiceQuestion=false;update();
       try{
@@ -112,13 +112,13 @@
           const frame=frames[index],key=await S.audioKey(scope,frame.narration);
           await live.narrate(scope,frame.narration,{key,onStart:()=>{if(own===epoch)board.animate(Math.max(2,frame.narration.split(/\s+/).length*.31));}});
           if(own!==epoch || closed)return;board.finish();
-          if(index===frames.length-1)break;
+          if(single || index===frames.length-1)break;
           await new Promise(resolve=>setTimeout(resolve,300));
         }
-        playing=false;update();status('Lesson complete. Replay an explanation, ask a question or choose the next subtopic.');
+        playing=false;update();status(single?'Explanation complete. Play continues from this step.':'Lesson complete. Replay an explanation, ask a question or choose the next subtopic.');
       }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;board.finish();update();status(error.message);}
     }
-    function safePlay(){play().catch(error=>{playing=false;update();status(error.message);});}
+    function safePlay(single=false){play(single===true).catch(error=>{playing=false;update();status(error.message);});}
     function select(title){selected=title;q('topicValue').textContent=title;q('topic').classList.add('has-selection');q('topic').setAttribute('aria-label','Choose a subtopic: '+title);q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');for(const b of q('topicOptions').children)b.setAttribute('aria-selected',String(b.value===title));frames=[];lesson=null;index=0;prepare();}
     function filter(){const query=C.norm(q('topicSearch').value);let count=0;for(const b of q('topicOptions').children){b.hidden=!C.norm(b.value).includes(query);if(!b.hidden)count++;}q('topicCount').textContent=count+' of '+headings.length+' subtopics';}
     headings.forEach((title,i)=>{const b=document.createElement('button');b.type='button';b.className='tm-topic-option';b.setAttribute('role','option');b.setAttribute('aria-selected','false');b.value=title;b.textContent=(i+1)+'. '+title;b.onclick=()=>select(title);q('topicOptions').appendChild(b);});filter();
@@ -138,7 +138,7 @@
     q('sayphrase').onclick=()=>{recognition?.stop();recognition=new Recognition();recognition.lang='en-IN';recognition.interimResults=false;recognition.onresult=event=>unlock(event.results[0][0].transcript);recognition.onerror=()=>{q('gateStatus').textContent='Enter the activation phrase to continue.';};recognition.start();q('gateStatus').textContent='Listening for the activation phrase…';};
     q('prepare').onclick=()=>prepare();q('regenerate').onclick=()=>prepare(true);
     q('play').onclick=q('fsplay').onclick=safePlay;q('pause').onclick=q('fspause').onclick=()=>pause();
-    q('stop').onclick=()=>{pause('Lesson stopped.');index=0;showFrame(true);update();};q('repeat').onclick=()=>{pause('');safePlay();};
+    q('stop').onclick=()=>{pause('Lesson stopped.');index=0;showFrame(true);update();};q('repeat').onclick=()=>{pause('');safePlay(true);};
     q('preview').onclick=()=>{pause('');showFrame();board.animate(3);q('caption').textContent='';q('fullcaption').textContent='';status('');};
     for(const [name,delta] of [['previous',-1],['next',1]])q(name).onclick=()=>{pause('');index=Math.max(0,Math.min(frames.length-1,index+delta));showFrame(true);update();};
     q('nexttopic').onclick=()=>{const next=headings[headings.indexOf(selected)+1];if(next)select(next);};

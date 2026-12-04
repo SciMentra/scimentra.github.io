@@ -1,0 +1,6 @@
+import {createServer} from 'node:http';
+import {readFile,stat} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+const root=resolve(new URL('..',import.meta.url).pathname),args=process.argv.slice(2),at=args.indexOf('--port'),hostAt=args.indexOf('--host'),port=Number(process.env.PORT || (at>=0?args[at+1]:5173)),host=hostAt>=0?args[hostAt+1]:'0.0.0.0';
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
+createServer(async(req,res)=>{try{const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname),file=resolve(root,'.'+(name==='/'?'/scimentra-mentor-workbench.html':name));if(!file.startsWith(root+sep)||name.split('/').some(p=>p.startsWith('.')||p==='node_modules'))throw Error();if(!(await stat(file)).isFile())throw Error();res.writeHead(200,{'Content-Type':types[extname(file)] || 'application/octet-stream','Cache-Control':'no-store'});res.end(await readFile(file));}catch(_){res.writeHead(404);res.end('Not found');}}).listen(port,host,()=>console.log('SciMentra preview: http://'+host+':'+port));
