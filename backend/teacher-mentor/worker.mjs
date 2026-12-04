@@ -169,6 +169,14 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   if (!origin || !allowed.includes(origin)) return json({message:'Origin is not allowed.'},403);
   if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview','Access-Control-Max-Age':'600',Vary:'Origin'}});
   const url=new URL(request.url), path=url.pathname;
+  // Parent-owned student connections have an independent, fail-closed route.
+  // Never read or fall back to teacher credentials, or accept a key before student
+  // provider eligibility, consent, account authentication and credential storage are implemented.
+  if (path==='/parent/connection-status') {
+    if(request.method!=='GET')return json({message:'Parent API registration is not enabled.'},405,origin);
+    return json({ownership:'parent',ready:false,message:'Student AI provider setup is pending.'},200,origin);
+  }
+  if (path.startsWith('/parent/') || path.startsWith('/student/')) return json({message:'Parent-owned student AI is not enabled. No API key is accepted.'},503,origin);
   if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
   if (!['/lesson','/question','/connection','/live-pilot-token','/live-token','/usage','/lessons','/illustration','/admin','/admin/preview'].includes(path)) return json({message:'Not found.'},404,origin);
   let teacher;
