@@ -97,7 +97,7 @@
             if(!user){parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
             try{const data=await parentRequest();if(closed||own!==parentVersion)return;
               summary.textContent=data.connected&&data.ready?'Parent API Connection · Connected':'Parent API Connection · Parent signed in';
-              parentState.textContent=data.connected?'A saved parent connection exists. Student AI remains disabled.':'Parent signed in. API registration is not yet enabled.';
+              parentState.textContent=data.approvalRequired?'Parent signed in. Administrator approval is required.':data.connected?'A saved parent connection exists. Student AI remains disabled.':'Parent signed in. API registration is not yet enabled.';
               revoke.hidden=!data.connected;if(data.connected&&data.ready)details.open=false;
             }catch(e){if(!closed&&own===parentVersion)parentState.textContent=e.message;}
           }
@@ -105,8 +105,8 @@
             .then(r=>r.ok?r.json():null).then(async result=>{
               if(closed||!result||result.ownership!=='parent')return;
               parentState.textContent=result.message||'Student AI provider setup is pending.';
-              const config=result.firebase,teacherProject=global.SciMentraMentorConfig?.teacherFirebase?.projectId;
-              if(!result.authReady||!config?.projectId||config.projectId===teacherProject||!global.firebase)return;
+              const config=global.SciMentraMentorConfig?.teacherFirebase,sharedProject=result.firebase?.projectId;
+              if(!result.authReady||!config?.projectId||config.projectId!==sharedProject||!global.firebase)return;
               const app=global.firebase.apps.find(a=>a.name==='scimentraParent')||global.firebase.initializeApp(config,'scimentraParent');
               if(app.options.projectId!==config.projectId)throw Error('Parent authentication configuration changed. Refresh the page.');
               parentAuth=app.auth();await parentAuth.setPersistence(global.firebase.auth.Auth.Persistence.NONE);
