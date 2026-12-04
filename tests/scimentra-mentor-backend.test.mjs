@@ -293,3 +293,24 @@ test('parent ownership status is independent of teacher identity and credentials
   const lesson=await handle(new Request('https://mentor.test/student/lesson',{method:'POST',headers,body:'{}'}),env,{},noProvider);assert.equal(lesson.status,503);
   const denied=await handle(new Request('https://mentor.test/parent/connection-status',{headers:{Origin:'https://not-allowed.test'}}),env,{},noProvider);assert.equal(denied.status,403);
 });
+
+test('parent identity and vault cannot use teacher configuration; encrypted values are owner and provider bound',async()=>{
+  const P=await import('../backend/teacher-mentor/parent-connection.mjs');
+  const secret=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+  const env={PARENT_FIREBASE_PROJECT_ID:'parent-project',PARENT_FIREBASE_API_KEY:'public-test-config',PARENT_FIREBASE_AUTH_DOMAIN:'parent-project.firebaseapp.com',PARENT_FIREBASE_APP_ID:'test-app',TEACHER_FIREBASE_PROJECT_ID:'teacher-project',FIREBASE_PROJECT_ID:'school-project',PARENT_DB:{},PARENT_KEY_ENCRYPTION:secret};
+  assert.equal(P.parentStatus(env).authReady,true);assert.equal(P.parentStatus(env).ready,false);
+  assert.equal(P.parentConfig({...env,PARENT_FIREBASE_PROJECT_ID:'teacher-project',PARENT_FIREBASE_AUTH_DOMAIN:'teacher-project.firebaseapp.com'}),null);
+  assert.equal(P.vaultReady({...env,TEACHER_KEY_ENCRYPTION:secret}),false);
+  const sealed=await P.sealParentKey(env,'parent-1','approved-test-provider','private-test-value');
+  assert.doesNotMatch(JSON.stringify(sealed),/private-test-value/);
+  assert.equal(await P.openParentKey(env,'parent-1','approved-test-provider',sealed),'private-test-value');
+  await assert.rejects(P.openParentKey(env,'parent-2','approved-test-provider',sealed));
+  await assert.rejects(P.openParentKey(env,'parent-1','different-provider',sealed));
+  const jwt=(project,authTime=Date.now()/1000)=>[btoa(JSON.stringify({alg:'RS256',kid:'test'})),btoa(JSON.stringify({sub:'parent-1',aud:project,iss:'https://securetoken.google.com/'+project,exp:Date.now()/1000+3600,iat:Date.now()/1000,auth_time:authTime,firebase:{sign_in_provider:'google.com'}})),'signature'].join('.');
+  const requestFor=t=>new Request('https://mentor.test/parent/connection',{headers:{'X-Parent-Token':t}});
+  const google=async()=>Response.json({users:[{localId:'parent-1',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]});
+  assert.equal(await P.parentIdentity(requestFor(jwt('parent-project')),env,google),'parent-1');
+  await assert.rejects(P.parentIdentity(requestFor(jwt('teacher-project')),env,google),/parent account/);
+  await assert.rejects(P.parentIdentity(requestFor(jwt('parent-project',1)),env,google,true),/Sign in again/);
+  await assert.rejects(P.parentIdentity(requestFor(jwt('parent-project')),env,async()=>new Response('',{status:401})),/expired/);
+});
