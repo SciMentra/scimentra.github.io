@@ -12,6 +12,8 @@ on:
       - 'scimentra-chalk-board.js'
       - 'scimentra-live-audio.js'
       - 'scimentra-prepared-science.js'
+      - 'scimentra-select.js'
+      - 'scimentra-lesson-player.js'
       - 'scripts/**'
       - 'package.json'
       - 'scimentra-teacher-ai-tools.html'

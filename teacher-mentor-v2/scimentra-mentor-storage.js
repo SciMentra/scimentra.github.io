@@ -5,7 +5,7 @@
     constructor(owner){this.owner=owner || 'local';this.ready=null;}
     async db(){
       if(!global.indexedDB)return null;
-      if(!this.ready)this.ready=new Promise((resolve,reject)=>{const r=indexedDB.open('scimentra-mentor-v2',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('items',{keyPath:'id'});s.createIndex('ownerKind','ownerKind');};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+      if(!this.ready)this.ready=new Promise((resolve,reject)=>{let expired=false;const timer=setTimeout(()=>{expired=true;reject(Error('Device lesson storage is unavailable.'));},3000),r=indexedDB.open('scimentra-mentor-v2',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('items',{keyPath:'id'});s.createIndex('ownerKind','ownerKind');};r.onsuccess=()=>{clearTimeout(timer);if(expired)r.result.close();else resolve(r.result);};r.onerror=()=>{clearTimeout(timer);reject(r.error);};});
       return this.ready;
     }
     async get(id){const db=await this.db();if(!db)return null;return new Promise((resolve,reject)=>{const r=db.transaction('items').objectStore('items').get(this.owner+':'+id);r.onsuccess=()=>resolve(r.result || null);r.onerror=()=>reject(r.error);});}

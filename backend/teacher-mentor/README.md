@@ -6,8 +6,8 @@ Teacher Mentor extends the existing QR Teacher tool. QR links, Teacher/Student s
 
 1. Open Teacher Mentor from the existing Teacher tools. The teacher greeting and searchable subtopic selection appear directly.
 2. Connect a personal Google account and Gemini key once. The connection test tries actual text generation and saves a working model/API route with the encrypted key. Metadata success alone never connects an account.
-3. Select a subtopic from the searchable list, choose explanation language and target duration, and prepare the lesson.
-4. Play the natural male Gemini voice alongside the clean-font chalkboard. Pause, resume, repeat, show the board, choose the next subtopic, ask a written question or use the microphone.
+3. Select a subtopic from the searchable list and choose the explanation language using the custom dropdown. Preparation starts automatically. The class covers the subtopic without a selected minute target; preparation failures name the selected topic and offer a retry.
+4. Play the natural male Gemini voice alongside the clean-font chalkboard. Pause, resume, drag the bottom playback bar backward or forward, repeat an explanation, show the board, choose the next subtopic, ask a written question or use the microphone. The playback bar is also available in full screen. Back closes Teacher Mentor and restores the underlying Teacher Tools page.
 5. Replay saved lesson content and generated voice, download teaching notes, or record the 1920 x 1080 board plus voice to a WebM video. Video recording and saved voice are browser/device features, not cloud MP4 rendering.
 
 The full UI is `scimentra-mentor-ui.js`. `scimentra-teacher-mentor.js` supplies prepared content and styles. All spoken teaching uses `scimentra-live-audio.js`; there is no synthetic browser-voice fallback. Teacher Mentor has no activation phrase or speech-recognition gate. Opening it does not start audio or microphone capture; the teacher selects a topic and explicitly starts playback or a voice question.
@@ -26,11 +26,13 @@ Each lesson is generated, checked against the local data-only contract, reviewed
 
 `/live-token` mints a single-use ephemeral Gemini Live token bound to the configured male voice, selected scope, audio modalities and declared board tools. A permanent Gemini key is never returned to the browser. The client handles PCM16 playback, transcription, stream interruption, microphone input, board tool responses and reconnection. The `show_board` tool blocks narration until its validated board is displayed. `select_subtopic` accepts only a numbered selected topic in the client list.
 
-Prepared lessons animate from the start of each audio step. Synchronisation is at teaching-step level; it does not claim phoneme or pen-stroke timing. Pause stops the current Live session. Resume repeats the current teaching step. Cached generated voice avoids a new speech request for that saved step on the same device/account.
+Lessons animate within each audio step. Synchronisation is approximate at teaching-step level; it does not claim phoneme or pen-stroke timing. Pause stops the current Live session and retains the audio position. Resume and seeking start at the chosen audio offset. Seeking into an uncached step generates its full narration and skips playback of the preceding samples; that request still uses the teacher's quota. Cached generated voice avoids a new speech request for that saved step on the same device/account. The total time is an estimate until the voice for every step has played. Device cache writes do not delay a prepared class or progression to its next board.
+
+Fresh classes use a continuous teaching prompt. Worked examples state the problem, explain each solution step and its reason aloud, and check the final answer. The review call also checks those spoken explanations.
 
 ## Storage, limits and admin
 
-- KV stores reviewed, reusable lesson data and optional generated Biology images for 30 days. Cache keys include class, board, subject, chapter, subtopic, language and duration.
+- KV stores reviewed, reusable lesson data and optional generated Biology images for 30 days. Cache keys include class, board, subject, chapter, subtopic, language and a complete-class marker. Old timed lesson keys remain distinct for compatibility.
 - D1 stores personal encrypted connections and usage/failure counters. Analytics tables initialise idempotently on first use, preserving the existing credential table. Analytics failures do not fail a successful lesson. Counters retain 35 days; failure events retain 7 days.
 - Browser IndexedDB stores lesson copies and natural audio by personal teacher UID, with 30-day audio retention and a 100 MB audio budget. No keys are stored there. A shared-device user must sign out of their personal Google account.
 - No R2 subscription or cloud video storage is required. Exported WebM files are downloaded by the teacher. Cached lesson text and cached audio are distinct: live questions and uncached speech still use the teacher's Gemini quota.

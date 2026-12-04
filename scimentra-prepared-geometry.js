@@ -543,13 +543,13 @@ const teachingCues = {
     2,
     3
    ],
-   "Mark A and B."
+   "Let us find the number of endpoints on a line segment and on a ray. For the segment, we mark the two ends A and B."
   ],
   [
    [
     4
    ],
-   "Join the points. Count two endpoints on segment A B.",
+   "We join A to B. The segment stops at A and stops at B, so it has two endpoints.",
    [
     0
    ]
@@ -561,14 +561,14 @@ const teachingCues = {
     7,
     8
    ],
-   "Mark P and Q below."
+   "Next we mark P, the starting point of the ray, and Q, another point on it."
   ],
   [
    [
     9,
     10
    ],
-   "Draw the ray from P through Q, with an arrow. Only P is an endpoint.",
+   "The ray starts at P and continues through Q in the arrow direction without ending. Therefore only P is an endpoint; Q is not. We check by asking where each figure actually stops: twice for the segment and once for the ray.",
    [
     1
    ]
@@ -579,14 +579,14 @@ const teachingCues = {
    [
     0
    ],
-   "Draw the first curve."
+   "Let us classify the two figures as open or closed. We examine whether a complete boundary has a gap."
   ],
   [
    [
     1,
     2
    ],
-   "Mark the two separate ends. Therefore figure one is open.",
+   "Figure one has two separate ends. Tracing from one end brings us to a different end, so the curve is open.",
    [
     0
    ]
@@ -595,7 +595,7 @@ const teachingCues = {
    [
     3
    ],
-   "Draw three straight sides, joining the last side to the starting point. Figure two is a simple closed curve. Straight sides can make a closed curve too.",
+   "In figure two, all three sides join and the last side meets the starting point. There is no gap and the sides do not cross, so it is a simple closed curve. Checking both closure and crossing confirms the classification. A curve can contain straight sides.",
    [
     1
    ]
@@ -606,7 +606,7 @@ const teachingCues = {
    [
     0
    ],
-   "Draw a quadrilateral."
+   "Let us find all the diagonals of this quadrilateral. A diagonal joins two vertices that are not neighbours."
   ],
   [
    [
@@ -615,19 +615,19 @@ const teachingCues = {
     3,
     4
    ],
-   "Name its vertices A, B, C and D."
+   "Its vertices are A, B, C and D in order around the boundary. Adjacent vertices form sides, so those joins will not count as diagonals."
   ],
   [
    [
     5
    ],
-   "Join A to C, giving the first diagonal."
+   "A and C are not neighbours. Joining them gives the first diagonal, A C."
   ],
   [
    [
     6
    ],
-   "Join B to D, giving the second. A quadrilateral has two diagonals.",
+   "B and D are also not neighbours, so B D is the second diagonal. These are the only non-adjacent pairs. Counting C A again would repeat A C, so the final answer is two diagonals.",
    [
     0,
     1
@@ -640,7 +640,7 @@ const teachingCues = {
     0,
     1
    ],
-   "Mark Q as the common endpoint."
+   "Let us name this angle, identify its vertex and name its arms. Both rays start at Q, so Q is the vertex."
   ],
   [
    [
@@ -648,7 +648,7 @@ const teachingCues = {
     3,
     4
    ],
-   "Draw ray Q R."
+   "One arm starts at Q and passes through R, so we name it ray Q R."
   ],
   [
    [
@@ -656,13 +656,13 @@ const teachingCues = {
     6,
     7
    ],
-   "Draw ray Q P."
+   "The other arm starts at Q and passes through P, so it is ray Q P."
   ],
   [
    [
     8
    ],
-   "Mark the opening. The angle is P Q R. Q is the vertex and must be the middle letter.",
+   "The opening between these rays is angle P Q R. The vertex Q must be the middle letter because the two arms meet there. We can also write angle R Q P; Q remains in the middle. This checks that our name matches the diagram.",
    [
     0,
     1
@@ -674,7 +674,7 @@ const teachingCues = {
    [
     0
    ],
-   "Draw a triangle."
+   "Let us count the sides, vertices and angles of a triangle and a quadrilateral. We start with the triangle."
   ],
   [
    [
@@ -682,7 +682,7 @@ const teachingCues = {
     2,
     3
    ],
-   "Mark each corner. Count one, two, three. There are three sides, vertices and angles.",
+   "Tracing the triangle boundary gives three straight sides. Each pair of neighbouring sides meets at a corner and forms an interior angle. We therefore count three sides, three vertices and three angles.",
    [
     0
    ]
@@ -691,7 +691,7 @@ const teachingCues = {
    [
     4
    ],
-   "Draw a quadrilateral next to it."
+   "We now trace the boundary of the quadrilateral next to it."
   ],
   [
    [
@@ -700,7 +700,7 @@ const teachingCues = {
     7,
     8
    ],
-   "Mark its four corners. Count four sides, four vertices and four angles.",
+   "The quadrilateral has four sides. Its four corners are its vertices, and each corner has one interior angle. The answer is four of each. Tracing once around each boundary checks that no side or corner was missed or counted twice.",
    [
     1
    ]
@@ -713,14 +713,14 @@ const teachingCues = {
     1,
     2
    ],
-   "Draw a circle with centre O."
+   "A circle has radius four centimetres. Let us find its diameter. We begin at the centre O."
   ],
   [
    [
     3,
     4
    ],
-   "Draw a radius of four centimetres.",
+   "A radius joins the centre to the circle, so the marked segment from O to the boundary measures four centimetres.",
    [
     0
    ]
@@ -730,7 +730,7 @@ const teachingCues = {
     5,
     6
    ],
-   "Extend the radius in the opposite direction to make a diameter. It contains two radii.",
+   "Continuing in a straight line through O to the opposite boundary makes a diameter. It contains two equal radii, which is why diameter equals two times radius.",
    [
     1
    ]
@@ -739,7 +739,7 @@ const teachingCues = {
    [
     7
    ],
-   "Multiply two by four. The diameter is eight centimetres.",
+   "We substitute four into the rule: two times four equals eight centimetres. To check, half of eight is four, which is the given radius. The diameter is eight centimetres.",
    [
     2
    ]

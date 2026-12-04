@@ -95,7 +95,7 @@
       if(progress>=1)pen.setAttribute('visibility','hidden');
     }
     function animate(seconds){const ticket=++cancelled,start=performance.now();return new Promise(resolve=>{function tick(now){if(ticket!==cancelled){resolve(false);return;}const f=Math.min(1,(now-start)/(Math.max(1,seconds)*1000));paint(f);if(f<1)requestAnimationFrame(tick);else resolve(true);}requestAnimationFrame(tick);});}
-    return {prepare,paint,animate,stop(){cancelled++;},finish(){cancelled++;paint(1);},measure,pages:stage=>pages(stage,measure).length};
+    return {prepare,paint,animate,stop(){cancelled++;},clear(){cancelled++;drawing=[];ink.replaceChildren();pen.setAttribute('visibility','hidden');},finish(){cancelled++;paint(1);},measure,pages:stage=>pages(stage,measure).length};
   }
   global.SciMentraChalkBoard=Object.freeze({create,mathBox,tokens});
 })(typeof window!=='undefined'?window:globalThis);

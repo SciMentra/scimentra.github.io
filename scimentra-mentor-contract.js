@@ -10,7 +10,7 @@
   };
   function scope(value) {
     if (!value || typeof value !== "object") throw new Error("Chapter details are required.");
-    return { className: string(value.className, "class", 80), board: string(value.board || "IIT & NEET Foundation", "board", 120), subject: string(value.subject, "subject", 120), chapter: string(value.chapter, "chapter", 220), subtopic: string(value.subtopic, "subtopic", 240), language: value.language==='Telugu'?'Telugu':'English', duration:[5,10,15].includes(Number(value.duration))?Number(value.duration):5 };
+    return { className: string(value.className, "class", 80), board: string(value.board || "IIT & NEET Foundation", "board", 120), subject: string(value.subject, "subject", 120), chapter: string(value.chapter, "chapter", 220), subtopic: string(value.subtopic, "subtopic", 240), language: value.language==='Telugu'?'Telugu':'English', duration:[5,10,15].includes(Number(value.duration))?Number(value.duration):'complete' };
   }
   const key = value => JSON.stringify([2, ...Object.values(scope(value)).map(norm)]);
   function shape(value) {
