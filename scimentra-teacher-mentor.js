@@ -44,6 +44,22 @@
   .tm-board:fullscreen .tm-fullcaption,.tm-board.tm-theater .tm-fullcaption{bottom:145px;max-height:5em}.tm-hint{top:36%;max-height:48%;overflow:auto;margin:0}
   .tm-settings .sm-picker{min-width:170px}.tm-settings label{align-items:center}.tm-topic-menu{z-index:15}
   @media(max-width:600px){.tm-timeline{padding:9px 11px}.tm-timeline-labels{font-size:12px}.tm-header [data-tm=close]{font-size:13px;padding:9px}.tm-board .tm-timeline{left:2%;right:2%;bottom:59px}.tm-board:fullscreen .tm-fullcaption,.tm-board.tm-theater .tm-fullcaption{bottom:139px;font-size:12px}.tm-fscontrols{left:2%;right:2%!important;justify-content:flex-end}.tm-fscontrols button{padding:8px 10px}}
+  /* Cinematic full-screen controls: bottom edge, not over the board. */
+  .tm-board:fullscreen .tm-fscontrols,.tm-board.tm-theater .tm-fscontrols{top:12px;right:14px!important;left:auto;bottom:auto;gap:8px;z-index:5}
+  .tm-board .tm-fscontrols button{width:44px;height:44px;padding:10px;display:grid;place-items:center;border:1px solid #ffffff30;border-radius:50%;background:#071b16d9;color:white}
+  .tm-board .tm-fscontrols button svg{width:22px;height:22px}
+  .tm-board:fullscreen .tm-timeline,.tm-board.tm-theater .tm-timeline{bottom:0;left:0;right:0;border-radius:0;margin:0;padding:3px 16px 0;background:linear-gradient(transparent,#071b16ed);color:white;z-index:5}
+  .tm-board .tm-timeline-labels{font-size:12px;padding:0 2px}
+  .tm-board .tm-timeline input[type=range]{height:25px;margin:0;touch-action:none}
+  .tm-board .tm-timeline input::-webkit-slider-runnable-track{height:4px;background:linear-gradient(to right,#a9edc7 var(--played),#ffffff55 var(--played))}
+  .tm-board .tm-timeline input::-webkit-slider-thumb{height:12px;width:12px;margin-top:-4px;background:#a9edc7}
+  .tm-board .tm-timeline input::-moz-range-track{height:4px;background:#ffffff55}.tm-board .tm-timeline input::-moz-range-progress{height:4px;background:#a9edc7}.tm-board .tm-timeline input::-moz-range-thumb{width:12px;height:12px;background:#a9edc7}
+  .tm-board:fullscreen .tm-fullcaption,.tm-board.tm-theater .tm-fullcaption{bottom:48px;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(82%,760px);margin:0;padding:3px 9px;background:#000c;color:white;border-radius:3px;font:500 clamp(13px,1.65vw,23px)/1.32 system-ui;text-align:center;text-wrap:balance;max-height:2.95em;overflow:hidden;pointer-events:none;z-index:4}
+  .tm-board:not(.tm-controls-visible) .tm-fscontrols,.tm-board:not(.tm-controls-visible) .tm-timeline{opacity:0;pointer-events:none}
+  .tm-board .tm-fscontrols,.tm-board .tm-timeline{transition:opacity .18s ease}
+  .tm-board .tm-fscontrols:focus-within,.tm-board .tm-timeline:focus-within{pointer-events:auto}
+  @media(max-width:600px){.tm-board .tm-fscontrols{top:6px;right:6px!important}.tm-board .tm-fullcaption{max-width:94%}.tm-board .tm-timeline{padding-inline:8px}}
+  @media(prefers-reduced-motion:reduce){.tm-board .tm-fscontrols,.tm-board .tm-timeline{transition:none}}
   `;document.head.appendChild(playerStyle);
   global.SciMentraPreparedMentor = Object.freeze({prepared});
   global.SciMentraTeacherMentor = Object.freeze({ open: (...args) => {if (!global.SciMentraMentorUI) throw Error("Refresh the page to load Teacher Mentor."); return global.SciMentraMentorUI.open(...args);} });

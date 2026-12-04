@@ -13,7 +13,7 @@
       <details class="tm-connection" data-tm="connectionDetails"><summary>My Gemini connection</summary><div data-tm="connection"></div></details>
       <div data-tm="workspace"><div class="tm-topic"><span class="tm-topic-label">Choose a subtopic</span><div class="tm-topic-picker" data-tm="topicPicker"><button type="button" class="tm-topic-trigger" data-tm="topic" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a subtopic"><span class="tm-topic-value" data-tm="topicValue">Select a subtopic to begin</span><svg class="tm-chevron" viewBox="0 0 20 20" width="20" height="20"><path d="m5 7 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="tm-topic-menu" data-tm="topicMenu" hidden><div class="tm-topic-search-wrap"><input class="tm-topic-search" data-tm="topicSearch" type="search" placeholder="Search subtopics" aria-label="Search subtopics"></div><div class="tm-topic-options" data-tm="topicOptions" role="listbox" aria-label="Chapter subtopics"></div><p class="tm-topic-count" data-tm="topicCount"></p></div></div></div>
       <div class="tm-settings"><label>Explanation <select data-tm="language" aria-label="Explanation"><option>English</option><option>Telugu</option></select></label><button data-tm="prepare">Prepare lesson</button><button data-tm="regenerate">Prepare again</button></div>
-      <div class="tm-board" data-tm="shell"><svg data-tm="svg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui,sans-serif" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="74" data-tm="heading"></text><g data-tm="ink"></g><g data-tm="pen" visibility="hidden" pointer-events="none"><g transform="rotate(-36)"><rect y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/></g></g><text class="tm-footer" x="42" y="508" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to prepare its visual lesson.</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay" aria-label="Play class in full screen">Play</button><button data-tm="fspause">Pause</button><button data-tm="exit">Exit full screen</button></div></div>
+      <div class="tm-board" data-tm="shell"><svg data-tm="svg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui,sans-serif" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="74" data-tm="heading"></text><g data-tm="ink"></g><g data-tm="pen" visibility="hidden" pointer-events="none"><g transform="rotate(-36)"><rect y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/></g></g><text class="tm-footer" x="42" y="508" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to prepare its visual lesson.</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay" aria-label="Play class" title="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z" fill="currentColor"/></svg></button><button data-tm="fspause" aria-label="Pause class" title="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button><button data-tm="exit" aria-label="Exit full screen" title="Exit full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
       <div class="tm-timeline" data-tm="timeline"><div class="tm-timeline-labels"><span data-tm="position">Class playback</span><span data-tm="clock">0:00</span></div><input type="range" data-tm="seek" aria-label="Class playback position" min="0" max="1" step="0.1" value="0" disabled><small data-tm="seekHelp">Drag to move backward or forward through the class.</small></div>
       <p class="tm-caption" data-tm="caption" aria-live="polite"></p><div class="tm-controls"><button data-tm="play">Play class</button><button data-tm="pause">Pause</button><button data-tm="stop">Stop</button><button data-tm="repeat">Explain again</button><button data-tm="example">Another example</button><button data-tm="previous">Previous step</button><button data-tm="next">Next step</button><button data-tm="nexttopic">Next subtopic</button><button data-tm="preview">Show on board</button><button data-tm="full">Full screen</button><button data-tm="resume" hidden>Return to lesson</button></div>
       <section class="tm-question"><label for="tm-question-input">Ask about this subtopic</label><textarea id="tm-question-input" data-tm="question" rows="2" maxlength="1500" placeholder="Ask for an explanation or a worked example"></textarea><div class="tm-controls"><button data-tm="ask">Ask a question</button><button data-tm="microphone">Ask by voice</button></div><p data-tm="heard"></p></section>
@@ -28,6 +28,9 @@
     q('close').textContent='← Back';q('close').setAttribute('aria-label',profile.adminPreview?'Back to lesson check':'Back to Teacher Tools');
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
+    const shell=q('shell');let controlsTimer=0;
+    function revealControls(){if(closed)return;shell.classList.add('tm-controls-visible');clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>{if(!closed&&!scrubbing&&playing&&!shell.querySelector('.tm-fscontrols :focus-visible, .tm-timeline :focus-visible'))shell.classList.remove('tm-controls-visible');},3000);}
+    for(const event of ['pointermove','pointerdown','touchstart','focusin','keydown'])shell.addEventListener(event,revealControls,{passive:true});
     let store=new S.Store(G.uid());
     const board=global.SciMentraChalkBoard.create(q('svg'));
     const status=message=>{if(!closed)q('status').textContent=message;};
@@ -35,10 +38,10 @@
     const introduced=new Set();
     const live=new global.SciMentraLiveAudio.LiveAudio({
       requestToken:value=>call('/live-token',{...value,subtopics:headings}),store,getOwner:()=>G.uid(),
-      onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=q('caption').textContent;}},
+      onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=P.captionCues(q('caption').textContent).slice(-1)[0]?.text || '';}},
       onInputTranscript:text=>{q('heard').textContent+=' '+text;},onState:status,
       onInterruption:()=>{epoch++;playing=false;board.stop();status('Listening to your question.');update();},
-      onBoard:async stage=>{if(closed)return;voiceQuestion=true;q('heading').textContent=stage.heading;q('caption').textContent='';q('hint').hidden=true;board.prepare(stage);board.finish();q('resume').hidden=false;update();},
+      onBoard:async stage=>{if(closed)return;voiceQuestion=true;q('heading').textContent=stage.heading;setCaption('');q('hint').hidden=true;preparedStage=null;board.prepare(stage);board.finish();q('resume').hidden=false;update();},
       onSelectTopic:number=>{const name=headings[number-1];if(name)select(name);else status('Choose one of the listed subtopics.');},
       onError:error=>{if(!closed && !error.cancelled)status(error.message);},
       onConversationEnd:()=>{q('microphone').textContent='Ask by voice';status('Use Return to lesson to continue your class.');}
@@ -62,26 +65,37 @@
     });
     const unmount=G.mount(q('connection'));
     function currentScope(){return C.scope({...context,subtopic:selected,language:q('language').value,duration:'complete'});}
-    function compile(value){return value.stages.flatMap(stage=>{
-      const count=board.pages(stage),sentences=stage.narration.match(/[^.!?]+[.!?]*/g) || [stage.narration];
-      return Array.from({length:count},(_,page)=>({stage,page,narration:count===1?stage.narration:sentences.slice(Math.floor(page*sentences.length/count),Math.floor((page+1)*sentences.length/count)).join(' ').trim() || global.SciMentraMath.narrate(stage.board)}));
-    });}
+    let preparedStage=null,preparedPage=-1,preparedImage=null;
+    function compile(value){
+      let step=0;
+      return value.stages.flatMap(stage=>{
+        const count=board.pages(stage),first=step;step+=count;
+        return P.teachingFrames(stage,count).map(frame=>({...frame,step:first+frame.page}));
+      });
+    }
+    function stepTotal(){return (frames.at(-1)?.step??-1)+1;}
+    function stepStart(at){return Math.max(0,frames.findIndex(f=>f.step===at));}
+    function renderFrame(frame,elapsed,duration){
+      const progress=P.frameProgress(frame,elapsed,duration);
+      if(frame.legacy)board.paint(progress);else board.paintTargets(frame.completed,frame.targets,progress);
+    }
+    function setCaption(text){if(q('caption').textContent!==text)q('caption').textContent=text;if(q('fullcaption').textContent!==text)q('fullcaption').textContent=text;}
     function syncPosition(){
       const at=timeline.position(index,seconds),total=timeline.total;
       q('seek').max=String(total || 1);if(!scrubbing)q('seek').value=String(at);
       q('seek').style.setProperty('--played',String(total?Math.min(100,at/total*100):0)+'%');
-      q('position').textContent=frames.length?'Step '+(index+1)+' of '+frames.length:'Class playback';
+      q('position').textContent=frames.length?'Step '+(frames[index].step+1)+' of '+stepTotal():'Class playback';
       q('clock').textContent=P.clock(at)+(total?' / '+(timeline.exact?'':'~')+P.clock(total):'');
-      q('seek').setAttribute('aria-valuetext',frames.length?'Step '+(index+1)+' of '+frames.length+', '+P.clock(at):'No class prepared');
+      q('seek').setAttribute('aria-valuetext',frames.length?'Step '+(frames[index].step+1)+' of '+stepTotal()+', '+P.clock(at):'No class prepared');
       q('seekHelp').textContent='Drag to move backward or forward'+(timeline.exact?'.':'. The total updates as the voice plays.');
     }
     function update(){
       if(closed)return;const ready=frames.length>0;
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record');
-      q('play').textContent=playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;
+      q('play').textContent=playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
-      q('previous').disabled=!ready || busy || (index===0 && seconds===0);q('next').disabled=!ready || busy || index>=frames.length-1;
+      q('previous').disabled=!ready||busy||(frames[index]?.step===0&&index===0&&seconds===0);q('next').disabled=!ready||busy||frames[index]?.step>=stepTotal()-1;
       q('nexttopic').disabled=busy || !selected || headings.indexOf(selected)>=headings.length-1;
       q('language').disabled=busy;D.sync(overlay);
       q('image').hidden=q('paidLabel').hidden=!/bio|botany|zoology/i.test(context.subject) || !frames[index]?.stage.illustrationPrompt;
@@ -89,18 +103,19 @@
       q('seek').disabled=!ready || busy || voiceQuestion;
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
     }
-    function clearBoard(){board.clear();q('heading').textContent=selected.length>62?selected.slice(0,59)+'…':selected;q('count').textContent='';q('caption').textContent='';q('fullcaption').textContent='';}
+    function clearBoard(){preparedStage=null;board.clear();q('heading').textContent=selected.length>62?selected.slice(0,59)+'…':selected;q('count').textContent='';q('caption').textContent='';q('fullcaption').textContent='';}
     function showFrame(full=false){
       const frame=frames[index];if(!frame)return;
-      q('heading').textContent=frame.stage.heading.length>62?frame.stage.heading.slice(0,59)+'…':frame.stage.heading;q('count').textContent='Step '+(index+1)+' of '+frames.length+' · '+selected;
-      q('caption').textContent=frame.narration;q('fullcaption').textContent=frame.narration;board.prepare(frame.stage,frame.page,frame.stage.image);
-      if(full)board.finish();else board.paint(Math.min(1,seconds/(timeline.durations[index]||1)));syncPosition();
+      q('heading').textContent=frame.stage.heading.length>62?frame.stage.heading.slice(0,59)+'…':frame.stage.heading;q('count').textContent='Step '+(frame.step+1)+' of '+stepTotal()+' · '+selected;
+      if(preparedStage!==frame.stage||preparedPage!==frame.page||preparedImage!==frame.stage.image){board.prepare(frame.stage,frame.page,frame.stage.image);preparedStage=frame.stage;preparedPage=frame.page;preparedImage=frame.stage.image;}
+      setCaption(playing&&seconds===0?'':frame.narration);
+      if(full)board.finish();else renderFrame(frame,seconds,timeline.durations[index]||1);syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
       epoch++;playing=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
-    function load(value,wanted){scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(true);update();}
+    function load(value,wanted){scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
     async function prepare(force=false,question=''){
       if(!selected)return false;
       const previous=lesson?snapshot():null;pause('');const own=++ticket;
@@ -122,26 +137,35 @@
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
-      const own=++epoch;playing=true;voiceQuestion=false;update();
+      const singleStep=frames[index].step;
+      const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
         await live.unlock();if(own!==epoch || closed)return;
         if(!skipIntro && !introduced.has(C.key(scope))){
           introduced.add(C.key(scope));
           for(const line of [q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.']){
-            if(own!==epoch || closed)return;q('caption').textContent=line;q('fullcaption').textContent=line;await live.narrate(scope,line,{key:await S.audioKey(scope,line)});
+            if(own!==epoch || closed)return;
+            for(const cue of P.captionCues(line)){
+              if(own!==epoch||closed)return;setCaption('');
+              const key=await S.audioKey(scope,'cue-v1|'+cue.text);if(own!==epoch||closed)return;
+              await live.narrate(scope,cue.text,{key,buffered:true,onProgress:p=>{if(own===epoch&&!closed)setCaption(p.audible?cue.text:'');}});
+            }
           }
         }
         while(index<frames.length){
           if(own!==epoch || closed)return;showFrame();update();
-          const active=index,frame=frames[active],key=await S.audioKey(scope,frame.narration);
-          if(own!==epoch || closed)return;
-          const result=await live.narrate(scope,frame.narration,{key,offsetSeconds:seconds,expectedDuration:timeline.durations[active],onProgress:progress=>{
-            if(own!==epoch || closed || active!==index)return;
-            seconds=progress.seconds;if(progress.known)timeline.measure(active,progress.duration);
-            board.paint(Math.min(1,seconds/Math.max(1,progress.known?progress.duration:Math.max(timeline.durations[active],seconds+.5))));syncPosition();
-          }});
-          if(own!==epoch || closed)return;timeline.measure(active,result.duration);seconds=result.duration;board.finish();syncPosition();
-          if(single || index===frames.length-1)break;
+          const active=index,frame=frames[active];
+          if(frame.narration){
+            const key=await S.audioKey(scope,'cue-v1|'+frame.narration);if(own!==epoch||closed)return;
+            const result=await live.narrate(scope,frame.narration,{key,buffered:true,offsetSeconds:seconds,expectedDuration:timeline.durations[active],onProgress:progress=>{
+              if(own!==epoch||closed||active!==index)return;
+              seconds=progress.seconds;if(progress.known)timeline.measure(active,progress.duration);
+              renderFrame(frame,seconds,progress.duration);setCaption(progress.audible?frame.narration:'');syncPosition();
+            }});
+            if(own!==epoch||closed)return;timeline.measure(active,result.duration);seconds=result.duration;
+          }else{timeline.measure(active,.001);seconds=.001;}
+          renderFrame(frame,1,1);setCaption('');syncPosition();
+          if(index===frames.length-1||(single&&frames[index+1].step!==singleStep))break;
           index++;seconds=0;
         }
         playing=false;update();status(single?'Explanation complete. Play continues from this position.':'Class complete. Replay any part, ask a question or choose the next subtopic.');
@@ -159,37 +183,37 @@
     q('language').onchange=()=>{if(selected)prepare();};
     q('prepare').onclick=()=>prepare();q('regenerate').onclick=()=>prepare(true);
     q('play').onclick=q('fsplay').onclick=()=>safePlay();q('pause').onclick=q('fspause').onclick=()=>pause();
-    q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(true);update();};
-    q('repeat').onclick=()=>{pause('');seconds=0;safePlay({single:true,skipIntro:true});};
+    q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(false);setCaption('');update();};
+    q('repeat').onclick=()=>{pause('');index=stepStart(frames[index].step);seconds=0;safePlay({single:true,skipIntro:true});};
     q('preview').onclick=()=>{pause('');showFrame();board.animate(3);q('caption').textContent='';q('fullcaption').textContent='';status('');};
-    for(const [name,delta] of [['previous',-1],['next',1]])q(name).onclick=()=>{const resume=playing;pause('');index=Math.max(0,Math.min(frames.length-1,index+delta));seconds=0;showFrame(true);update();if(resume)safePlay({skipIntro:true});};
+    for(const [name,delta] of [['previous',-1],['next',1]])q(name).onclick=()=>{const resume=playing;pause('');index=stepStart(Math.max(0,Math.min(stepTotal()-1,frames[index].step+delta)));seconds=0;showFrame(false);update();if(resume)safePlay({skipIntro:true});};
     function beginSeek(){if(scrubbing || !frames.length || busy)return;resumeAfterSeek=playing;pause('');scrubbing=true;introduced.add(C.key(scope));}
     q('seek').onpointerdown=beginSeek;
     q('seek').oninput=()=>{const target=Number(q('seek').value);beginSeek();const at=timeline.locate(target);index=at.index;seconds=at.seconds;showFrame(false);update();};
-    q('seek').onchange=()=>{if(!scrubbing)return;scrubbing=false;update();if(resumeAfterSeek)safePlay({skipIntro:true});else status('Position selected. Press Play class to continue.');};
-    q('seek').onpointercancel=()=>{scrubbing=false;syncPosition();};
+    q('seek').onchange=()=>{if(!scrubbing)return;scrubbing=false;update();revealControls();if(resumeAfterSeek)safePlay({skipIntro:true});else status('Position selected. Press Play class to continue.');};
+    q('seek').onpointercancel=()=>{if(!scrubbing)return;scrubbing=false;syncPosition();revealControls();if(resumeAfterSeek)safePlay({skipIntro:true});};
     q('nexttopic').onclick=()=>{const next=headings[headings.indexOf(selected)+1];if(next)select(next);};
     q('example').onclick=async()=>{if(await prepare(false,'Explain another different worked example in full. State the question, show every solution step on the board, explain why each step is valid and check the answer.'))safePlay({skipIntro:true});};
     q('ask').onclick=async()=>{const question=q('question').value.trim();if(!question){status('Enter a question about this subtopic.');return;}q('question').value='';if(await prepare(false,question))safePlay({skipIntro:true});};
-    q('resume').onclick=()=>{pause('');if(mainLesson){({lesson,frames,index,seconds,scope,timeline}=mainLesson);mainLesson=null;}voiceQuestion=false;q('resume').hidden=true;showFrame(true);update();status('Ready to continue the class.');};
+    q('resume').onclick=()=>{pause('');if(mainLesson){({lesson,frames,index,seconds,scope,timeline}=mainLesson);mainLesson=null;}voiceQuestion=false;q('resume').hidden=true;preparedStage=null;showFrame(false);update();status('Ready to continue the class.');};
     q('microphone').onclick=async()=>{if(live.microphone){live.stopListening();q('microphone').textContent='Ask by voice';return;}pause('');voiceQuestion=true;q('heard').textContent='';q('caption').textContent='';q('resume').hidden=false;update();try{await live.listen(scope || currentScope());q('microphone').textContent='Finish question';}catch(error){status(error.message);q('microphone').textContent='Ask by voice';}};
     q('image').onclick=async()=>{if(!q('paidConsent').checked){status('Approve use of your paid image quota before generating this illustration.');return;}busy=true;update();status('Preparing the Biology illustration…');try{const frame=frames[index],stage=lesson.stages.indexOf(frame.stage);const result=await call('/illustration',{...scope,stage,paidConsent:true});frame.stage.image='data:'+result.mimeType+';base64,'+result.data;await store.saveLesson(scope,lesson);showFrame(true);status('Illustration ready.');}catch(error){status(error.message);}finally{busy=false;update();}};
     function restoreTimeline(){if(!document.fullscreenElement && !q('shell').classList.contains('tm-theater'))q('shell').after(q('timeline'));}
     function exitFull(){q('shell').classList.remove('tm-theater');if(document.fullscreenElement===q('shell'))document.exitFullscreen().catch(()=>{});restoreTimeline();}
-    q('full').onclick=async()=>{D.closeAll();hideTopics();q('shell').appendChild(q('timeline'));try{await q('shell').requestFullscreen();}catch(_){q('shell').classList.add('tm-theater');}};
+    q('full').onclick=async()=>{D.closeAll();hideTopics();q('shell').appendChild(q('timeline'));revealControls();try{await q('shell').requestFullscreen();}catch(_){q('shell').classList.add('tm-theater');}};
     q('exit').onclick=exitFull;document.addEventListener('fullscreenchange',restoreTimeline);
     function matchesContext(item){return ['className','board','subject','chapter'].every(k=>C.norm(item.scope?.[k])===C.norm(context[k])) && headings.some(h=>C.norm(h)===C.norm(item.scope?.subtopic));}
     function savedRow(item,local){const row=document.createElement('div');row.className='tm-saved-row';const label=document.createElement('span');label.textContent=[item.scope?.className,item.scope?.chapter,item.lesson?.title || item.title].filter(Boolean).join(' · ');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{if(!matchesContext(item)){status('Open that chapter through its QR code to use this class.');return;}q('language').value=item.scope.language;D.sync(overlay);if(local){ticket++;pause('');markTopic(item.scope.subtopic);mainLesson=null;q('resume').hidden=true;load(C.validate(item.lesson,item.scope),item.scope);status('Saved class ready.');}else select(item.scope.subtopic);};row.append(label,open);if(local){const remove=document.createElement('button');remove.textContent='Remove saved copy';remove.onclick=async()=>{await store.remove(item.id);row.remove();};row.appendChild(remove);}q('savedList').appendChild(row);}
     q('saved').onclick=async()=>{q('savedList').replaceChildren();try{const items=(await store.list()).filter(matchesContext);for(const item of items)savedRow(item,true);if(!items.length)q('savedList').textContent='No saved class for this chapter yet.';}catch(_){status('Saved classes could not be read on this device.');}};
     q('shared').onclick=async()=>{q('savedList').replaceChildren();try{const result=await call(profile.adminPreview?'/admin':'/lessons',null,'GET');for(const item of result.lessons)savedRow(item,false);if(!result.lessons.length)q('savedList').textContent='No shared class has been saved yet.';}catch(error){status(error.message);}};
     q('download').onclick=()=>{const text=[context.className+' · '+context.subject,context.chapter,lesson.title,...lesson.stages.flatMap(s=>['',s.heading,s.board,'',s.narration])].join('\n');S.download(new Blob([text],{type:'text/plain;charset=utf-8'}),lesson.title.replace(/[^a-z0-9]+/gi,'_')+'_teaching_notes.txt');};
-    q('clearAudio').onclick=async()=>{try{for(const item of await store.list('audio'))await store.remove(item.id);status('Saved voice cleared on this device.');}catch(_){status('Saved voice could not be cleared.');}};
+    q('clearAudio').onclick=async()=>{try{live.cueCache.clear();for(const item of await store.list('audio'))await store.remove(item.id);status('Saved voice cleared on this device.');}catch(_){status('Saved voice could not be cleared.');}};
     q('record').textContent='Record class video';q('record').onclick=async()=>{try{if(recorder.running){await recorder.stop();q('record').textContent='Record class video';q('video').hidden=false;}else{await recorder.start();q('record').textContent='Finish recording';q('video').hidden=true;}}catch(error){status(error.message);}};
     q('video').onclick=()=>recorder.save((lesson?.title || 'SciMentra_class').replace(/[^a-z0-9]+/gi,'_'));
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' classes prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved classes opened. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     const outside=e=>{if(!q('topicPicker').contains(e.target))hideTopics();};document.addEventListener('pointerdown',outside);
     function key(event){if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(q('shell').classList.contains('tm-theater'))exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const controls=Array.from(overlay.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;ticket++;epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(q('shell').classList.contains('tm-theater')){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
