@@ -63,15 +63,17 @@ Use circle/ellipse primitives for geometrical and physical shapes. Detailed biol
 do not simulate detailed organs with geometric shapes or claim a realistic biological image is being displayed.
 Paths use absolute M,L,Q,C,Z commands, not SVG markup; every x/y coordinate must stay within the diagram area.
 Each label has x,y and text; each line/arrow has x1,y1,x2,y2; circles/dots have cx,cy,r; ellipses cx,cy,rx,ry.
+Labels must fit: y must be at most 220, and x + 12 times the label's character count must be at most 358.
+Use short labels. A circle or ellipse, including its radius, must remain entirely inside 360 by 240.
 Each stage includes diagram:[] when no diagram is useful. Scientifically accurate diagrams are essential where relevant.
 Return only a lesson matching the JSON schema. Copy the requested subtopic exactly.`;
 
-async function gemini(env, fetcher, input) {
+async function gemini(env, fetcher, input, budget=60000) {
   if (env.teacherRoute || env.GEMINI_API_ROUTE==='generateContent') {
-    const result=await generateText(env,fetcher,env.teacherGeminiKey,{input,system:instructions+'\n'+(env.teachingGuidance || ''),schema:C.generationSchema},env.teacherRoute,60000);
+    const result=await generateText(env,fetcher,env.teacherGeminiKey,{input,system:instructions+'\n'+(env.teachingGuidance || ''),schema:C.generationSchema},env.teacherRoute,budget);
     try { return JSON.parse(result.text); } catch (_) { fail(502,'Gemini returned an invalid lesson format. Try preparing the lesson again.'); }
   }
-  const response = await geminiInteraction(env, fetcher, env.teacherGeminiKey, { system_instruction: instructions, input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }, 40000);
+  const response = await geminiInteraction(env, fetcher, env.teacherGeminiKey, { system_instruction: instructions, input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }, Math.min(40000,budget));
   if (!response.ok) fail(response.status === 429 ? 429 : 502, response.status === 429 ? "The lesson service is busy. Please try again later." : "The lesson could not be prepared. Please try again later.");
   const result = await response.json();
   if (result.status !== "completed") fail(502, "The lesson was not completed. Please try again.");
@@ -82,11 +84,18 @@ async function gemini(env, fetcher, input) {
 async function generate(scope, env, fetcher) {
   const guidance=subjectGuidance[subject(scope.subject)]+'\n'+(env.adminPrompt || '')+'\nUse '+scope.language+' narration and English board labels. Target '+scope.duration+' minutes of teaching (roughly '+(scope.duration*110)+' spoken words). Include at least two worked examples. '+(env.question?'Answer this teacher request with 2 to 8 teaching stages and at least one worked example: '+env.question:'');
   env={...env,teachingGuidance:guidance};
-  const draft = await gemini(env, fetcher, "Create the visual teaching lesson for this scope:\n" + JSON.stringify(scope));
+  const deadline=Date.now()+130000;
+  const run=input=>{const left=deadline-Date.now();if(left<1000)fail(503,'The lesson review took too long. Please prepare the lesson again.');return gemini(env,fetcher,input,Math.min(60000,left));};
+  const draft = await run("Create the visual teaching lesson for this scope:\n" + JSON.stringify(scope));
   let issue = "";
   try { C.validate(draft, scope); } catch (error) { issue = error.message; }
-  const corrected = await gemini(env, fetcher, "Review and correct this draft for the exact scope below. Check every definition, formula, calculation, unit, diagram, label, answer, scope boundary and narration-to-board match. Keep complete worked solutions. Fix all mistakes and return the complete corrected lesson using the same schema. This is automated review, not a claim of guaranteed correctness.\nScope: " + JSON.stringify(scope) + "\nDetected format issue: " + issue + "\nDraft:\n" + JSON.stringify(draft));
-  let lesson; try { lesson = C.validate(corrected, scope); } catch (_) { fail(502, "This lesson needs further preparation before it can be displayed."); }
+  let corrected = await run("Review and correct this draft for the exact scope below. Check every definition, formula, calculation, unit, diagram, label, answer, scope boundary and narration-to-board match. Keep complete worked solutions. Fix all mistakes and return the complete corrected lesson using the same schema. This is automated review, not a claim of guaranteed correctness.\nScope: " + JSON.stringify(scope) + "\nDetected format issue: " + issue + "\nDraft:\n" + JSON.stringify(draft));
+  let lesson;
+  try { lesson = C.validate(corrected, scope); } catch (error) {
+    if(C.norm(corrected?.subtopic)!==C.norm(scope.subtopic))fail(502,'The reviewed lesson did not match the selected subtopic. Please prepare it again.');
+    corrected=await run('Repair this reviewed lesson for display. Preserve the checked scientific content and all worked solutions. Fix the specific validation error, including every affected diagram label or coordinate. Return the complete lesson, never a patch.\nScope: '+JSON.stringify(scope)+'\nValidation error: '+error.message+'\nLesson:\n'+JSON.stringify(corrected));
+    try {lesson=C.validate(corrected,scope);}catch(error){fail(502,'The lesson could not be displayed safely: '+error.message+' Please prepare it again.');}
+  }
   // The clean-font renderer supports Unicode units; validate bounded notation, not handwriting glyphs.
   for (const stage of lesson.stages) globalThis.SciMentraMath.parse(stage.board);
   return lesson;

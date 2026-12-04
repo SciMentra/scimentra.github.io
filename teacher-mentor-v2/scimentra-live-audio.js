@@ -94,10 +94,12 @@
       let saved;try{saved=key && this.o.store && (!this.o.getOwner || this.o.store.owner===owner)?await this.o.store.getAudio(key):null;}catch(_){}
       if(this.o.getOwner && owner!==this.o.getOwner())throw Error('Your teacher account changed. Play starts a fresh voice session.');
       if(saved){
+        this.o.onState?.('Playing saved teacher voice.');
         const buffer=await this.audio.decodeAudioData(await saved.arrayBuffer());
         return new Promise((resolve,reject)=>{this.turn={resolve,reject,started:false,onStart,chunks:[]};this.schedule(buffer);this.turn.finishTimer=setTimeout(()=>{if(this.turn){this.turn=null;resolve();}},Math.max(0,(this.end-this.audio.currentTime)*1000)+80);});
       }
       await this.open(scope);
+      this.o.onState?.('Teaching with the live teacher voice.');
       return new Promise((resolve,reject)=>{
         this.turn={resolve,reject,onStart,key,owner,chunks:[],started:false,rate:24000,timeout:setTimeout(()=>this.fail(Error('The live voice response timed out.')),90000)};
         try{this.send({clientContent:{turns:[{role:'user',parts:[{text:'NARRATE: '+words}]}],turnComplete:true}});}catch(error){this.fail(error);}

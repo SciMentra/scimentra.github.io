@@ -65,6 +65,17 @@ test('failed academic/format review cannot populate the lesson cache', async () 
   const response = await handle(request(), f.env, {}, fetcher);
   assert.equal(response.status, 502); assert.equal(savedCount(f.storage), 0);
 });
+test('a reviewed diagram format failure is repaired once before caching', async () => {
+  const f=await fixture();let generations=0;
+  const bad={...lesson,stages:lesson.stages.map((stage,i)=>i?stage:{...stage,diagram:[{kind:'label',x:355,y:20,text:'Outside board'}]})};
+  const response=await handle(request(),f.env,{},async(url,init)=>{
+    if(/firestore|identitytoolkit/.test(url))return f.fetcher(url,init);
+    generations++;assert.equal(savedCount(f.storage),0);
+    if(generations===3)assert.match(JSON.parse(init.body).input,/A diagram label does not fit/);
+    return Response.json({status:'completed',steps:[{type:'model_output',content:[{type:'text',text:JSON.stringify(generations<3?bad:lesson)}]}]});
+  });
+  assert.equal(response.status,200);assert.equal(generations,3);assert.equal(savedCount(f.storage),1);assert.deepEqual((await response.json()).lesson.stages[0].diagram,[]);
+});
 test('unapproved origins and oversized requests are rejected before model calls', async () => {
   const f = await fixture();
   assert.equal((await handle(request(scope, true, 'https://unapproved.test'), f.env, {}, f.fetcher)).status, 403);
