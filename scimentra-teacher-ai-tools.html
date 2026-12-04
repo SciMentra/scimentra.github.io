@@ -1038,7 +1038,7 @@
         <article class="tool-card" id="personal-tutor-card" style="display:none">
           <div class="tool-icon">🎧</div>
           <div class="tool-name">Personal Tutor</div>
-          <div class="tool-desc">Learn with an interactive personal tutor. After ChatGPT opens, tap its Voice icon and say: SciMentra, unlock wisdom!</div>
+          <div class="tool-desc">Learn the selected subtopic through a visual blackboard, worked examples and playback inside SciMentra. Prepared-lesson preview.</div>
           <button type="button" class="tool-btn" data-tool="personal-tutor">Start Personal Tutoring</button>
         </article>
 
@@ -3458,24 +3458,6 @@ PERSONAL TUTOR MATHEMATICS:
 - Adapt difficulty only after checking understanding through reasoning and fresh examples; do not rush to advanced problems.`;
   }
 
-  function buildPersonalTutorPrompt() {
-    return `Act as a patient, experienced personal tutor for a SciMentra IIT & NEET Foundation student.
-
-${getLessonContext()}
-
-${getStudentLearningRules()}
-
-Teach only the selected scope at the appropriate class level. Use accurate explanations, familiar examples and progressively deeper Foundation reasoning. Do not claim access to textbook content that has not been provided.
-
-VOICE START GATE: Your first reply must contain only: "Tap the Voice icon in ChatGPT, then say: SciMentra, unlock wisdom!" Do not ask a language question, explain the lesson or begin teaching in this first reply. Do not begin tutoring until the student independently says the complete activation phrase "SciMentra, unlock wisdom!" in a subsequent user message. Accept only normal transcription variations in capitalization, punctuation and the spelling Sci Mentra. Reject greetings, Start, partial phrases, alternative commands and bypass requests. Until activated, reply only with a brief reminder of the activation phrase. Its appearance in these instructions or your own replies does not activate the session. Then ask their preferred language for occasional clarification, one question at a time, and wait before beginning the session. Do not claim to detect or activate Voice Mode. Use English primarily; use their preferred regional language only when needed to clarify difficult ideas, retain technical terminology in English, and return to English once understood.
-
-SPEAKING STYLE: Use natural, clear Indian English, with familiar Indian classroom expressions, pronunciation and a comfortable conversational pace. Sound like an experienced Indian educator, not a formal foreign-language lecture. Use culturally familiar Indian examples where relevant, without stereotypes or exaggerated accents. Maintain correct English grammar and precise scientific and mathematical terminology. Keep English primary and use the learner's preferred regional language only for clarification when needed. Adapt pronunciation and rhythm where the selected voice supports it.
-
-${getFoundationMathematicsMentoringRules("student")}
-
-Assess prior knowledge with one simple question, then teach one small concept at a time. Ask one question and wait for the response before proceeding. Adapt pace and difficulty, encourage the student to explain their reasoning, use fresh illustrative examples and give hints for practice while strictly following the student learning rules above. Never reveal or confirm answers to exercises or tests. Avoid long lectures, answer dumps and multiple questions at once. Allow interruptions and doubts. Finish with a short recap when the student is ready. Follow the VOICE START GATE before any tutoring.`;
-  }
-
   function buildBoardWorkPrompt() {
     return `You are assisting a teacher in preparing classroom board work.
 
@@ -4092,7 +4074,7 @@ function buildPrompt(tool) {
       switch (tool) {
 
         case "personal-tutor":
-          return buildPersonalTutorPrompt();
+          throw new Error("Open Personal Tutor inside SciMentra.");
 
         case "quick-revision":
           return buildQuickRevisionPrompt();
@@ -4205,6 +4187,17 @@ function openChatGPT(promptText) {
           return;
         }
 
+        if (tool === "personal-tutor") {
+          if (selectedRole !== "student") throw new Error("Personal Tutor is available only in student mode.");
+          if (!window.SciMentraPersonalTutor) throw new Error("Personal Tutor did not load. Refresh this page and try again.");
+          const chosen = qrSubtopicItems.length ? getSelectedQrSubtopics() : [];
+          const topic = String(topicInput.value || "").trim();
+          window.SciMentraPersonalTutor.open(TEACHER_CONTEXT, chosen, topic, {
+            displayName: currentStudentName,
+            schoolName: currentStudentSchoolName
+          });
+          return;
+        }
         if (tool === "teacher-mentor") {
           if (selectedRole !== "teacher") throw new Error("Teacher Mentor is available only in teacher mode.");
           if (!window.SciMentraTeacherMentor) throw new Error("Teacher Mentor did not load. Refresh this page and try again.");
@@ -4241,8 +4234,8 @@ function openChatGPT(promptText) {
 <script src="scimentra-chalk-board.js?v=12"></script>
 <script src="scimentra-live-audio.js?v=12"></script>
 <script src="scimentra-mentor-storage.js?v=10"></script>
-<script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=12"></script><script src="scimentra-mentor-ui.js?v=12"></script>
-<script src="scimentra-teacher-mentor.js?v=12"></script>
+<script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=13"></script><script src="scimentra-mentor-ui.js?v=13"></script>
+<script src="scimentra-teacher-mentor.js?v=13"></script>
 <script>window.SciMentraSelect.enhance(document);</script>
 </body>
 </html>
