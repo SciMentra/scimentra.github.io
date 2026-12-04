@@ -23,6 +23,11 @@ test('actual generation falls back within the configured models and returns the 
 test('authentication, permissions, credits and quota do not trigger repeated model requests',async()=>{
   for(const status of [401,402,403,429]){let calls=0;await assert.rejects(generateText({GEMINI_MODEL:'primary',GEMINI_FALLBACK_MODEL:'backup'},async()=>{calls++;return new Response('',{status});},'test-key',{input:'OK'}),error=>error.status===status);assert.equal(calls,1);}
 });
+test('a transient failure retries the verified teacher model once before unverified fallbacks',async()=>{
+  const seen=[],preferred={model:'verified-lite',api:'generateContent'};
+  const result=await generateText({GEMINI_MODEL:'unverified-primary'},async url=>{seen.push(/models\/([^:]+)/.exec(url)?.[1]);return seen.length===1?new Response('',{status:503}):Response.json({candidates:[{content:{parts:[{text:'A complete answer'}]}}]});},'test-key',{input:'A lesson'},preferred);
+  assert.deepEqual(seen,['verified-lite','verified-lite']);assert.deepEqual(result.route,preferred);
+});
 test('incomplete, empty or oversized HTTP 200 responses cannot establish successful generation',async()=>{
   assert.throws(()=>extractText({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'unfinished'}]}}]},'generateContent'));
   for(const text of ['', 'x'.repeat(180001)])await assert.rejects(callRoute({},async()=>Response.json({candidates:[{content:{parts:[{text}]}}]}),'test-key',{model:'one',api:'generateContent'},{input:'OK'}));

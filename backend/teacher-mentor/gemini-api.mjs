@@ -55,6 +55,9 @@ export async function generateText(env, fetcher, key, options, preferred, budget
       // Credential, permission and quota errors need a teacher/project decision, never a model loop.
       if ([401,402,403,429].includes(error.status)) throw error;
       if (![400,404,408,500,502,503,504].includes(error.status)) throw error;
+      // Retry a proven teacher route once after a quick transient failure, before
+      // moving to models that this project has not yet successfully generated with.
+      if(i===0 && preferred && choices[0].model===preferred.model && choices[0].api===preferred.api && [408,500,503,504].includes(error.status) && end-Date.now()>10000)choices.splice(1,0,{...choices[0]});
       if (i+1<choices.length && [408,500,503,504].includes(error.status)) await new Promise(resolve=>setTimeout(resolve,Math.min(1000,150*2**i)+Math.floor(Math.random()*100)));
     }
   }

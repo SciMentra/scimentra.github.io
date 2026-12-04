@@ -43,7 +43,7 @@ Biology image generation is implemented but disabled by default. Enabling it doe
 
 ## Deployment and verification
 
-The existing Cloudflare Git integration deploys `teacher-mentor-personal-gemini` with:
+The production Cloudflare Git integration deploys `main` with:
 
 ```
 npx wrangler deploy --config backend/teacher-mentor/wrangler.example.toml
@@ -56,5 +56,7 @@ Run `npm test` on Node 22 or newer. Checks include entry-point syntax/assets, cr
 Real API acceptance requires a connected teacher project. Verify one new Mathematics lesson, one Physics lesson, actual male voice, a microphone follow-up, pause/resume, cached replay and mobile playback using that project. Automated tests and a successful backend health check do not prove those Google services currently respond. Browser visual QA covers the locked state, selected-name greeting, topic selection, clean chalkboard, diagrams and full-screen presentation.
 
 On 4 December 2026 the owner connected a project with an actual Flash-Lite generation check. A fresh Division of Powers lesson passed draft/review generation and its worked solutions were inspected. Live Charon audio, progressive board playback, pause/replay/stop and silent board display worked in the deployed browser. A downloaded recording was decoded and checked for a 1920 x 1080 VP9 video stream and a non-silent Opus audio track. Physical microphone input and mobile-device playback still require device acceptance.
+
+The root Teacher Mentor page and QR Teacher/Student entry were published through PR #1. On the released page, saved voice replay and single-step Explain again passed. A written follow-up returned the requested exponent solution and restored the original lesson. Google intermittently returned HTTP 503 during fresh generation; a quick transient failure on the verified teacher route is retried once within the existing deadline before trying other configured models. No billing upgrade or quota change is performed.
 
 Prepared Class 6 pilots: Basic Geometrical Ideas (existing), Simple Equations (existing), Exponents and Powers / Multiplication of powers, Reflection of Light / Laws of reflection, and Structure of an Atom / Structure of an Atom. Other combinations use the scoped dynamic engine. These pilots do not replace verification of arbitrary generated topics.
