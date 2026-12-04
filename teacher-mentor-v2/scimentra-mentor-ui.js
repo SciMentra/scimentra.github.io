@@ -2,7 +2,6 @@
 (function(global){
   'use strict';
   let current=null;
-  const activation=value=>String(value).toLowerCase().replace(/[\s\p{P}]/gu,'')==='scimentraunlockwisdom';
   function open(context,chosen,topic,profile={}){
     current?.();
     const C=global.SciMentraMentorContract, S=global.SciMentraMentorStorage, G=global.SciMentraGeminiConnection;
@@ -11,9 +10,8 @@
     C.scope({...context,subtopic:headings[0]});
     const overlay=document.createElement('div');overlay.className='tm-overlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Teacher Mentor');
     overlay.innerHTML=`<section class="tm-panel"><header class="tm-header"><div><strong>Teacher Mentor</strong><p data-tm="greeting"></p></div><button data-tm="close" aria-label="Close Teacher Mentor">Close</button></header><div class="tm-context" data-tm="context"></div>
-      <section class="tm-activation" data-tm="gate"><p>Please say the activation phrase shown on the SciMentra page.</p><strong>SciMentra, unlock wisdom!</strong><div class="tm-controls"><input data-tm="phrase" aria-label="Activation phrase" placeholder="Say or enter the activation phrase" autocomplete="off"><button data-tm="unlock">Unlock Teacher Mentor</button><button data-tm="sayphrase">Say activation phrase</button></div><p data-tm="gateStatus" role="status"></p></section>
       <details class="tm-connection" data-tm="connectionDetails"><summary>My Gemini connection</summary><div data-tm="connection"></div></details>
-      <div data-tm="workspace" hidden><div class="tm-topic"><span class="tm-topic-label">Choose a subtopic</span><div class="tm-topic-picker" data-tm="topicPicker"><button type="button" class="tm-topic-trigger" data-tm="topic" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a subtopic"><span class="tm-topic-value" data-tm="topicValue">Select a subtopic to begin</span><svg class="tm-chevron" viewBox="0 0 20 20" width="20" height="20"><path d="m5 7 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="tm-topic-menu" data-tm="topicMenu" hidden><div class="tm-topic-search-wrap"><input class="tm-topic-search" data-tm="topicSearch" type="search" placeholder="Search subtopics" aria-label="Search subtopics"></div><div class="tm-topic-options" data-tm="topicOptions" role="listbox" aria-label="Chapter subtopics"></div><p class="tm-topic-count" data-tm="topicCount"></p></div></div></div>
+      <div data-tm="workspace"><div class="tm-topic"><span class="tm-topic-label">Choose a subtopic</span><div class="tm-topic-picker" data-tm="topicPicker"><button type="button" class="tm-topic-trigger" data-tm="topic" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a subtopic"><span class="tm-topic-value" data-tm="topicValue">Select a subtopic to begin</span><svg class="tm-chevron" viewBox="0 0 20 20" width="20" height="20"><path d="m5 7 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button><div class="tm-topic-menu" data-tm="topicMenu" hidden><div class="tm-topic-search-wrap"><input class="tm-topic-search" data-tm="topicSearch" type="search" placeholder="Search subtopics" aria-label="Search subtopics"></div><div class="tm-topic-options" data-tm="topicOptions" role="listbox" aria-label="Chapter subtopics"></div><p class="tm-topic-count" data-tm="topicCount"></p></div></div></div>
       <div class="tm-settings"><label>Explanation <select data-tm="language"><option>English</option><option>Telugu</option></select></label><label>Lesson length <select data-tm="duration"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></label><button data-tm="prepare">Prepare lesson</button><button data-tm="regenerate">Prepare again</button></div>
       <div class="tm-board" data-tm="shell"><svg data-tm="svg" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui,sans-serif" role="img" aria-label="Visual teaching board"><g transform="scale(2)"><text class="tm-brand" x="42" y="30">SciMentra · Teacher Mentor</text><text class="tm-heading" x="42" y="74" data-tm="heading"></text><g data-tm="ink"></g><g data-tm="pen" visibility="hidden" pointer-events="none"><g transform="rotate(-36)"><rect y="-3" width="18" height="6" rx="1.5" fill="#fff5da"/></g></g><text class="tm-footer" x="42" y="508" data-tm="count"></text></g></svg><p class="tm-hint" data-tm="hint">Choose a subtopic to prepare its visual lesson.</p><p class="tm-fullcaption" data-tm="fullcaption"></p><div class="tm-fscontrols"><button data-tm="fsplay">Play lesson</button><button data-tm="fspause">Pause</button><button data-tm="exit">Exit full screen</button></div></div>
       <p class="tm-caption" data-tm="caption" aria-live="polite"></p><div class="tm-controls"><button data-tm="play">Play lesson</button><button data-tm="pause">Pause</button><button data-tm="stop">Stop</button><button data-tm="repeat">Explain again</button><button data-tm="example">Another example</button><button data-tm="previous">Previous step</button><button data-tm="next">Next step</button><button data-tm="nexttopic">Next subtopic</button><button data-tm="preview">Show on board</button><button data-tm="full">Full screen</button><button data-tm="resume" hidden>Return to lesson</button></div>
@@ -23,7 +21,7 @@
       <div class="tm-controls"><button data-tm="usage">Show my usage</button><a data-tm="admin" href="scimentra-mentor-admin.html" target="_blank" rel="noopener" hidden>Academic In-charge settings</a></div><p data-tm="usageText"></p></div><p class="tm-status" data-tm="status" role="status"></p></section>`;
     document.body.appendChild(overlay);
     const q=name=>overlay.querySelector('[data-tm="'+name+'"]'), oldOverflow=document.body.style.overflow,oldFocus=document.activeElement;document.body.style.overflow='hidden';
-    let unlocked=false,closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
+    let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let store=new S.Store(G.uid());
     const board=global.SciMentraChalkBoard.create(q('svg'));
     const status=text=>{if(!closed)q('status').textContent=text;};
@@ -39,16 +37,18 @@
     const recorder=new S.Recorder(q('svg'),live,message=>{status(message);if(!recorder.running && recorder.blob){q('record').textContent='Record lesson video';q('video').hidden=false;}});
     for(const [label,value] of [['School',profile.schoolName],['Class',context.className],['Subject',context.subject],['Chapter',context.chapter]])if(value){const p=document.createElement('p');p.textContent=label+': '+value;q('context').appendChild(p);}
     q('connectionDetails').open=true;
-    let connectionStamp=null;
+    let connectionStamp=null,identitySeen=false;
     q('connection').addEventListener('gemini-identity',event=>{
-      if(closed || store.owner===event.detail.uid)return;
-      ticket++;busy=false;pause(unlocked?'Teacher account changed. Reconnect your Gemini project to continue.':'Please say the activation phrase shown on the SciMentra page.');
+      if(closed)return;
+      const initial=!identitySeen;identitySeen=true;
+      if(store.owner===event.detail.uid)return;
+      ticket++;busy=false;pause(initial?'Choose a subtopic to begin.':'Teacher account changed. Reconnect your Gemini project to continue.');
       store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
       if(recorder.running)recorder.stop().then(()=>{recorder.blob=null;q('video').hidden=true;});else recorder.blob=null;q('video').hidden=true;
     });
     q('connection').addEventListener('gemini-connection',async event=>{
       if(closed)return;store=new S.Store(event.detail.uid);live.o.store=store;
-      if(!event.detail.connected || (connectionStamp && connectionStamp!==event.detail.updatedAt))pause(unlocked?'Your Gemini connection changed. Play starts a fresh voice session.':'Please say the activation phrase shown on the SciMentra page.');
+      if(connectionStamp && (!event.detail.connected || connectionStamp!==event.detail.updatedAt))pause('Your Gemini connection changed. Play starts a fresh voice session.');
       connectionStamp=event.detail.updatedAt || null;
       q('connectionDetails').open=!event.detail.connected;
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
@@ -60,11 +60,11 @@
       return Array.from({length:count},(_,page)=>({stage,page,narration:count===1?stage.narration:sentences.slice(Math.floor(page*sentences.length/count),Math.floor((page+1)*sentences.length/count)).join(' ').trim() || global.SciMentraMath.narrate(stage.board)}));
     });}
     function update(){
-      const ready=unlocked && frames.length>0;
+      const ready=frames.length>0;
       for(const name of ['play','repeat','previous','next','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && !['record'].includes(name));
       q('play').textContent=playing?'Teaching…':'Play lesson';q('fsplay').disabled=q('play').disabled;
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
-      for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=!unlocked || busy || !selected;
+      for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
       q('previous').disabled=!ready || busy || playing || index===0;q('next').disabled=!ready || busy || playing || index>=frames.length-1;
       q('nexttopic').disabled=busy || headings.indexOf(selected)>=headings.length-1;
       q('image').hidden=q('paidLabel').hidden=!/bio|botany|zoology/i.test(context.subject) || !frames[index]?.stage.illustrationPrompt;
@@ -79,7 +79,6 @@
       epoch++;playing=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     async function prepare(force=false,question=''){
-      if(!unlocked){q('gateStatus').textContent='Please say the activation phrase shown on the SciMentra page.';return;}
       if(!selected)return;
       pause('');const own=++ticket;busy=true;update();q('hint').hidden=true;status((question?'Preparing and checking a worked explanation…':'Preparing and checking '+selected+'…')+' This may take up to two minutes.');
       const wanted=currentScope();
@@ -97,7 +96,7 @@
       }catch(error){if(closed || own!==ticket)return false;busy=false;status(error.message);update();return false;}
     }
     async function play(single=false){
-      if(!unlocked || busy || playing || !frames.length)return;
+      if(busy || playing || !frames.length)return;
       await live.unlock();const own=++epoch;playing=true;voiceQuestion=false;update();
       try{
         if(!introduced.has(C.key(scope))){
@@ -125,17 +124,6 @@
     q('topic').onclick=()=>{q('topicMenu').hidden=!q('topicMenu').hidden;q('topic').setAttribute('aria-expanded',String(!q('topicMenu').hidden));if(!q('topicMenu').hidden){q('topicSearch').value='';filter();q('topicSearch').focus();}};
     q('topicSearch').oninput=filter;
     q('topicMenu').onkeydown=event=>{const options=Array.from(q('topicOptions').children).filter(b=>!b.hidden),at=options.indexOf(document.activeElement);if(event.key==='Escape'){event.stopPropagation();q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');q('topic').focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)&&options.length){event.preventDefault();options[(at+(event.key==='ArrowDown'?1:-1)+options.length)%options.length].focus();}else if(event.key==='Enter'&&document.activeElement===q('topicSearch')&&options[0]){event.preventDefault();select(options[0].value);}};
-    let recognition=null;
-    function unlock(value){
-      if(!activation(value)){q('gateStatus').textContent='Please say the activation phrase shown on the SciMentra page.';return;}
-      if(unlocked)return;unlocked=true;recognition?.stop();q('phrase').value='';q('gate').hidden=true;q('workspace').hidden=false;
-      const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-      status('Choose a subtopic to begin.');update();if(headings.length===1)select(headings[0]);else q('topic').focus();
-    }
-    q('unlock').onclick=()=>unlock(q('phrase').value);q('phrase').onkeydown=event=>{if(event.key==='Enter')unlock(q('phrase').value);};
-    const Recognition=global.SpeechRecognition || global.webkitSpeechRecognition;
-    q('sayphrase').hidden=!Recognition;
-    q('sayphrase').onclick=()=>{recognition?.stop();recognition=new Recognition();recognition.lang='en-IN';recognition.interimResults=false;recognition.onresult=event=>unlock(event.results[0][0].transcript);recognition.onerror=()=>{q('gateStatus').textContent='Enter the activation phrase to continue.';};recognition.start();q('gateStatus').textContent='Listening for the activation phrase…';};
     q('prepare').onclick=()=>prepare();q('regenerate').onclick=()=>prepare(true);
     q('play').onclick=q('fsplay').onclick=safePlay;q('pause').onclick=q('fspause').onclick=()=>pause();
     q('stop').onclick=()=>{pause('Lesson stopped.');index=0;showFrame(true);update();};q('repeat').onclick=()=>{pause('');safePlay(true);};
@@ -166,8 +154,9 @@
     q('video').onclick=()=>recorder.save((lesson?.title || 'SciMentra_lesson').replace(/[^a-z0-9]+/gi,'_'));
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' lessons prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved lessons opened. Counts are approximate. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     function key(event){if(event.key==='Escape'){if(!q('topicMenu').hidden){q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');return;}if(q('shell').classList.contains('tm-theater'))q('shell').classList.remove('tm-theater');else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const controls=Array.from(overlay.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}
-    function close(){if(closed)return;closed=true;ticket++;epoch++;recognition?.stop();unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();document.removeEventListener('keydown',key);global.removeEventListener('pagehide',close);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;}
-    current=close;q('close').onclick=close;document.addEventListener('keydown',key);global.addEventListener('pagehide',close);status('Please say the activation phrase shown on the SciMentra page.');update();q('phrase').focus();return true;
+    function close(){if(closed)return;closed=true;ticket++;epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();document.removeEventListener('keydown',key);global.removeEventListener('pagehide',close);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;}
+    const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
+    current=close;q('close').onclick=close;document.addEventListener('keydown',key);global.addEventListener('pagehide',close);status('Choose a subtopic to begin.');update();q('topic').focus();return true;
   }
-  global.SciMentraMentorUI=Object.freeze({open,activation});
+  global.SciMentraMentorUI=Object.freeze({open});
 })(window);

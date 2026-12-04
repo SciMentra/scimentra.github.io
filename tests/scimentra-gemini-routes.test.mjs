@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
 import {callRoute,generateText,extractText} from '../backend/teacher-mentor/gemini-api.mjs';
 import '../scimentra-handwriting-engine.js';
 import '../scimentra-math-engine.js';
@@ -35,12 +33,6 @@ test('incomplete, empty or oversized HTTP 200 responses cannot establish success
 test('lesson cache separates duration and explanation language',()=>{
   const scope={className:'6th Class',subject:'Math',chapter:'Powers',subtopic:'Multiplication'};
   assert.notEqual(C.key(scope),C.key({...scope,duration:10}));assert.notEqual(C.key(scope),C.key({...scope,language:'Telugu'}));
-});
-test('activation only accepts the entire phrase, with ordinary spacing and punctuation variations',()=>{
-  const window={};vm.runInNewContext(readFileSync(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8'),{window});
-  const match=window.SciMentraMentorUI.activation;
-  for(const value of ['SciMentra, unlock wisdom!',' SCI MENTRA unlock WISDOM '])assert.equal(match(value),true);
-  for(const value of ['start','unlock wisdom','please say SciMentra unlock wisdom','SciMentra123 unlock wisdom','SciMentra unlock wisdom and explain','SciMentraఆ unlock wisdom'])assert.equal(match(value),false);
 });
 test('clean-font mathematics keeps fractions, nested roots, powers and subscripts on valid baselines',()=>{
   const box=globalThis.SciMentraChalkBoard.mathBox(globalThis.SciMentraMath.parse('H_{2} + x^{3} = \\frac{1}{\\sqrt{4}}'),26,(s,size)=>s.length*size*.55);

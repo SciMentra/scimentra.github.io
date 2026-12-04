@@ -4,14 +4,13 @@ Teacher Mentor extends the existing QR Teacher tool. QR links, Teacher/Student s
 
 ## Teacher experience
 
-1. Open Teacher Mentor from the existing Teacher tools.
-2. Say or enter the complete activation phrase shown on the page. No teaching starts while locked.
-3. Connect a personal Google account and Gemini key once. The connection test tries actual text generation and saves a working model/API route with the encrypted key. Metadata success alone never connects an account.
-4. Select a subtopic from the searchable list, choose explanation language and target duration, and prepare the lesson.
-5. Play the natural male Gemini voice alongside the clean-font chalkboard. Pause, resume, repeat, show the board, choose the next subtopic, ask a written question or use the microphone.
-6. Replay saved lesson content and generated voice, download teaching notes, or record the 1920 x 1080 board plus voice to a WebM video. Video recording and saved voice are browser/device features, not cloud MP4 rendering.
+1. Open Teacher Mentor from the existing Teacher tools. The teacher greeting and searchable subtopic selection appear directly.
+2. Connect a personal Google account and Gemini key once. The connection test tries actual text generation and saves a working model/API route with the encrypted key. Metadata success alone never connects an account.
+3. Select a subtopic from the searchable list, choose explanation language and target duration, and prepare the lesson.
+4. Play the natural male Gemini voice alongside the clean-font chalkboard. Pause, resume, repeat, show the board, choose the next subtopic, ask a written question or use the microphone.
+5. Replay saved lesson content and generated voice, download teaching notes, or record the 1920 x 1080 board plus voice to a WebM video. Video recording and saved voice are browser/device features, not cloud MP4 rendering.
 
-The full UI is `scimentra-mentor-ui.js`. `scimentra-teacher-mentor.js` supplies prepared content and styles. All spoken teaching uses `scimentra-live-audio.js`; there is no synthetic browser-voice fallback. Speech recognition, when a browser offers it, is used only to recognise the activation phrase.
+The full UI is `scimentra-mentor-ui.js`. `scimentra-teacher-mentor.js` supplies prepared content and styles. All spoken teaching uses `scimentra-live-audio.js`; there is no synthetic browser-voice fallback. Teacher Mentor has no activation phrase or speech-recognition gate. Opening it does not start audio or microphone capture; the teacher selects a topic and explicitly starts playback or a voice question.
 
 ## Backend and credentials
 
@@ -51,9 +50,9 @@ npx wrangler deploy --config backend/teacher-mentor/wrangler.example.toml
 
 Keep the existing D1/KV IDs, Firebase configuration and encryption secret. The public Worker URL is in `scimentra-mentor-config.js`. `wrangler.example.toml` also configures the optional broad IP limiter and the Academic In-charge email. GitHub Pages serves the frontend from `main`.
 
-Run `npm test` on Node 22 or newer. Checks include entry-point syntax/assets, credential encryption and isolation, real response parsing, route persistence, draft/review validation, school/admin access, Live token constraints, activation matching, mathematical layout, PCM WAV output, paid-image gating and 200 simulated cache replays behind one school IP. Simulation is not a live Google capacity test.
+Run `npm test` on Node 22 or newer. Checks include entry-point syntax/assets, credential encryption and isolation, real response parsing, route persistence, draft/review validation, school/admin access, Live token constraints, mathematical layout, PCM WAV output, paid-image gating and 200 simulated cache replays behind one school IP. Simulation is not a live Google capacity test.
 
-Real API acceptance requires a connected teacher project. Verify one new Mathematics lesson, one Physics lesson, actual male voice, a microphone follow-up, pause/resume, cached replay and mobile playback using that project. Automated tests and a successful backend health check do not prove those Google services currently respond. Browser visual QA covers the locked state, selected-name greeting, topic selection, clean chalkboard, diagrams and full-screen presentation.
+Real API acceptance requires a connected teacher project. Verify one new Mathematics lesson, one Physics lesson, actual male voice, a microphone follow-up, pause/resume, cached replay and mobile playback using that project. Automated tests and a successful backend health check do not prove those Google services currently respond. Browser visual QA covers direct entry, selected-name greeting, topic selection, clean chalkboard, diagrams and full-screen presentation.
 
 On 4 December 2026 the owner connected a project with an actual Flash-Lite generation check. A fresh Division of Powers lesson passed draft/review generation and its worked solutions were inspected. Live Charon audio, progressive board playback, pause/replay/stop and silent board display worked in the deployed browser. A downloaded recording was decoded and checked for a 1920 x 1080 VP9 video stream and a non-silent Opus audio track. Physical microphone input and mobile-device playback still require device acceptance.
 
