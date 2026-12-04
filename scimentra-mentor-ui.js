@@ -38,6 +38,8 @@
     const call=(path,data,method='POST')=>{if(student)throw Error('Live student AI is not enabled. A student-eligible service must be configured.');return G.call(path,data,profile,method);};
     const pilot={active:false,available:false,connected:false,id:null,api:null};
     const introduced=new Set();
+    const teacherBuffers=new Map();let teacherBufferBytes=0,audioPrep=false;
+    function clearTeacherBuffers(){teacherBuffers.clear();teacherBufferBytes=0;}
     const live=student?new P.AdultPilotVoice():new global.SciMentraLiveAudio.LiveAudio({
       requestToken:value=>call('/live-token',{...value,subtopics:headings}),store,getOwner:()=>G.uid(),
       onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=P.captionCues(q('caption').textContent).slice(-1)[0]?.text || '';}},
@@ -55,7 +57,7 @@
     q('connection').addEventListener('gemini-identity',event=>{
       if(closed||student)return;const initial=!identitySeen;identitySeen=true;if(store.owner===event.detail.uid)return;
       ticket++;busy=false;pause(initial?'Choose a subtopic to begin.':'Teacher account changed. Connect your Gemini project to continue.');
-      store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
+      store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();clearTeacherBuffers();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
       if(recorder.running)recorder.stop().then(()=>{recorder.blob=null;q('video').hidden=true;});else recorder.blob=null;q('video').hidden=true;
       if(initial && selected)prepare();
     });
@@ -206,7 +208,7 @@
     function update(){
       if(closed)return;const ready=frames.length>0;
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record');
-      q('play').textContent=playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
+      q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
       q('previous').disabled=!ready||busy||(frames[index]?.step===0&&index===0&&seconds===0);q('next').disabled=!ready||busy||frames[index]?.step>=stepTotal()-1;
@@ -226,10 +228,10 @@
       if(full)board.finish();else renderFrame(frame,seconds,timeline.durations[index]||1);syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
-      epoch++;playing=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
+      epoch++;playing=false;audioPrep=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
-    function load(value,wanted){scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
+    function load(value,wanted){clearTeacherBuffers();scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
     async function prepare(force=false,question='',pilotMode='lesson'){
       if(!selected)return false;
       const previous=lesson?snapshot():null;pause('');const own=++ticket;
@@ -250,6 +252,52 @@
         if(own!==ticket || closed)return false;status('Class ready. Press Play class for the full spoken explanation and worked examples.');return true;
       }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':'The class for '+selected+' is not ready. Press Prepare again to retry.';update();status(error.message);return false;}
     }
+    async function playTeacher(own,{single,skipIntro,singleStep}){
+      const alive=()=>!closed&&own===epoch;
+      const prepared=[],startIndex=index,startSeconds=seconds;
+      const introKey=C.key(scope);
+      const addIntro=!skipIntro&&!introduced.has(introKey);
+      const greeting=addIntro?[q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.'].flatMap(line=>P.captionCues(line).map(c=>({text:c.text,frameIndex:-1,offset:0}))):[];
+      const requested=[...greeting];
+      for(let i=startIndex;i<frames.length;i++){
+        if(single&&frames[i].step!==singleStep)break;
+        if(frames[i].narration)requested.push({text:frames[i].narration,frameIndex:i,offset:i===startIndex?startSeconds:0});
+        else timeline.measure(i,.001);
+      }
+      audioPrep=true;update();setCaption('');
+      for(let i=0;i<requested.length;i++){
+        if(!alive())return false;
+        const entry=requested[i],key=await S.audioKey(scope,'cue-v1|'+entry.text);
+        if(!alive())return false;
+        let buffer=teacherBuffers.get(key);
+        if(!buffer){
+          status('Preparing continuous teacher voice · '+(i+1)+' of '+requested.length+' · playback starts when ready.');
+          buffer=await live.prepareCue(scope,entry.text,key);
+          if(!alive())return false;
+          const bytes=buffer.length*buffer.numberOfChannels*4;
+          if(teacherBufferBytes+bytes>128*1024*1024)throw Error('This lesson exceeds the device audio memory limit. Play one teaching step at a time.');
+          teacherBuffers.set(key,buffer);teacherBufferBytes+=bytes;
+        }
+        if(entry.frameIndex>=0)timeline.measure(entry.frameIndex,buffer.duration);
+        prepared.push({...entry,buffer});syncPosition();
+      }
+      if(!alive())return false;
+      audioPrep=false;update();status('Teaching · continuous audio ready.');
+      let activeFrame=-2;
+      await live.playSequence(prepared,(entry,progress)=>{
+        if(!alive())return;
+        if(entry.frameIndex<0){setCaption(progress.audible?entry.text:'');return;}
+        if(addIntro)introduced.add(introKey);
+        if(activeFrame!==entry.frameIndex){index=entry.frameIndex;seconds=entry.offset||0;activeFrame=index;showFrame(false);}
+        seconds=progress.seconds;renderFrame(frames[index],seconds,progress.duration);setCaption(progress.audible?entry.text:'');syncPosition();
+      });
+      if(!alive())return false;
+      if(addIntro)introduced.add(introKey);
+      if(prepared.some(p=>p.frameIndex>=0)){
+        index=prepared.filter(p=>p.frameIndex>=0).at(-1).frameIndex;seconds=timeline.durations[index];showFrame(true);
+      }
+      setCaption('');syncPosition();return true;
+    }
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
@@ -258,6 +306,10 @@
       const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
         await live.unlock();if(own!==epoch || closed)return;
+        if(!student){
+          if(!await playTeacher(own,{single,skipIntro,singleStep}))return;
+          playing=false;audioPrep=false;update();status(single?'Explanation complete. Play continues from this position.':'Class complete. Replay any part, ask a question or choose the next subtopic.');return;
+        }
         if(!pilot.active && !skipIntro && !introduced.has(C.key(scope))){
           introduced.add(C.key(scope));
           for(const line of [q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.']){
@@ -286,9 +338,9 @@
           index++;seconds=0;
         }
         playing=false;update();status(single?'Explanation complete. Play continues from this position.':student?'Lesson complete. Replay any part or choose the next subtopic.':'Class complete. Replay any part, ask a question or choose the next subtopic.');
-      }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;board.stop();update();status(error.message);}
+      }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;audioPrep=false;board.stop();update();status(error.message);}
     }
-    const safePlay=options=>play(options).catch(error=>{playing=false;update();status(error.message);});
+    const safePlay=options=>play(options).catch(error=>{playing=false;audioPrep=false;update();status(error.message);});
     function markTopic(title){selected=title;q('topicValue').textContent=title;q('topic').classList.add('has-selection');q('topic').setAttribute('aria-label','Choose a subtopic: '+title);q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');for(const b of q('topicOptions').children)b.setAttribute('aria-selected',String(b.value===title));}
     function select(title){markTopic(title);prepare();}
     function filter(){const query=C.norm(q('topicSearch').value);let count=0;for(const b of q('topicOptions').children){b.hidden=!C.norm(b.value).includes(query);if(!b.hidden)count++;}q('topicCount').textContent=count+' of '+headings.length+' subtopics';}
