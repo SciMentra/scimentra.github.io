@@ -54,7 +54,7 @@ Use "we", "observe" and "consider" naturally. Include the meaning, why it works,
 at least two complete worked examples with every solution step, a common misconception and a recap.
 Use the short board stages needed for complete coverage, up to 40. Each board is concise board work, not a narration transcript.
 Narration explains exactly the visible writing/diagram in that stage. Diagrams are drawn first, then the board text.
-Make each stage a small teaching action and order its narration accordingly. Avoid references to invisible items.
+Make each stage one small teaching action. First draw or label a single figure or write one algebraic step, then explain it before moving to the next stage. Narrate the visible action in drawing order. If a stage includes a diagram, describe its primitives in drawing order first, then its board lines from top to bottom. Keep worked examples complete across stages. Avoid references to invisible items.
 Each worked-example stage must include its actual problem or a visible solution step.
 For each worked example, explain the given information, what must be found, the chosen method,
 every calculation or reasoning step, WHY that step is valid, the final answer and a check.
