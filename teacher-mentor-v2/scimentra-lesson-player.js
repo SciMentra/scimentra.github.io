@@ -51,6 +51,21 @@
     }
     return frames;
   }
+  // Teacher speech is requested once per teaching action rather than per subtitle.
+  // Preserve each board-action boundary; captions within an action follow word-weighted timing.
+  function teacherFrames(stage,pageCount=1){
+    const groups=[];
+    for(const frame of teachingFrames(stage,pageCount)){
+      const previous=groups.at(-1);
+      if(previous&&previous.page===frame.page&&previous.legacy===frame.legacy&&
+         Math.abs(previous.to-frame.from)<1e-8&&
+         JSON.stringify(previous.targets||[])===JSON.stringify(frame.targets||[])&&
+         JSON.stringify(previous.completed||[])===JSON.stringify(frame.completed||[])){
+        previous.narration=[previous.narration,frame.narration].filter(Boolean).join(' ');previous.to=frame.to;
+      }else groups.push({...frame});
+    }
+    return groups;
+  }
   function frameProgress(frame,seconds,duration){return frame.from+(frame.to-frame.from)*clamp(seconds/Math.max(.001,duration),0,1);}
   // Local-only student preview. No cloud speech, student identity, API token, or microphone.
   // Device speech is optional and explicitly labelled; when seeking, replay the current phrase.
@@ -125,5 +140,5 @@
     release({fromBack=false,reuse=false}={}){if(!this.enabled)return null;this.host.removeEventListener('popstate',this.listener);if(reuse)return this;if(!fromBack && this.host.history.state?.[this.marker]===this.id)this.host.history.back();return null;}
   }
   const clock=seconds=>{const n=Math.max(0,Math.floor(Number(seconds)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');};
-  global.SciMentraLessonPlayer=Object.freeze({Timeline,ModalHistory,clock,captionCues,captionAt,teachingFrames,frameProgress,StudentPreviewVoice,AdultPilotVoice});
+  global.SciMentraLessonPlayer=Object.freeze({Timeline,ModalHistory,clock,captionCues,captionAt,teachingFrames,teacherFrames,frameProgress,StudentPreviewVoice,AdultPilotVoice});
 })(typeof window!=='undefined'?window:globalThis);

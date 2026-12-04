@@ -219,3 +219,21 @@ test('teacher preparation exposes cancellation and elapsed time and bounds the w
   assert.match(connection,/Promise\.race\(\[run\(\),aborted\]\)/);
   assert.match(connection,/310000/);
 });
+
+test('teacher voice uses fewer requests without crossing explicit board action boundaries',()=>{
+  const P=globalThis.SciMentraLessonPlayer;
+  const stage={board:'First line\nSecond line',diagram:[],narration:'First we explain this concept carefully with a clear example for the teacher. Then we write another line and explain why the operation is valid.',actions:[{narration:'First we explain this concept carefully with a clear example for the teacher.',diagram:[],lines:[0]},{narration:'Then we write another line and explain why the operation is valid.',diagram:[],lines:[1]}]};
+  const groups=P.teacherFrames(stage);
+  assert.equal(groups.length,2);assert.ok(P.teachingFrames(stage).length>groups.length);
+  assert.deepEqual(groups.map(g=>g.targets),[['l:0'],['l:1']]);
+  assert.deepEqual(groups[1].completed,['l:0']);
+  assert.equal(groups.map(g=>g.narration).join(' '),stage.narration);
+  assert.equal(groups[0].to,1);assert.equal(groups[1].from,0);
+});
+test('teacher voice groups legacy captions by page without changing student caption frames',()=>{
+  const P=globalThis.SciMentraLessonPlayer;
+  const stage={board:'A',diagram:[],narration:'We begin with a simple example and understand how each quantity behaves. Next we consider a different value and compare the two results.'};
+  const groups=P.teacherFrames(stage,1);
+  assert.equal(groups.length,1);assert.equal(groups[0].narration,stage.narration);
+  assert.ok(P.teachingFrames(stage,1).length>1);
+});
