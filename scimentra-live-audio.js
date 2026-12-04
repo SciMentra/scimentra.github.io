@@ -17,9 +17,10 @@
     async open(scope){
       await this.unlock();
       const owner=this.o.getOwner?.() || '',sessionKey=global.SciMentraMentorContract.key(scope)+'|'+owner;
-      if(this.ws?.readyState===1 && this.scopeKey===sessionKey)return;
+      if(this.ws?.readyState===1 && this.scopeKey===sessionKey&&!this.reconnectAfterTurn)return;
       if(this.opening)return this.opening;
-      if(this.ws)this.stop();
+      if(this.ws){this.ws.onclose=this.ws.onerror=this.ws.onmessage=null;this.ws.close();this.ws=null;}
+      this.reconnectAfterTurn=false;
       const epoch=++this.epoch;this.scope=scope;this.scopeKey=sessionKey;
       this.opening=(async()=>{
         const result=await this.o.requestToken(scope);
@@ -73,7 +74,7 @@
           turn.finishTimer=setTimeout(()=>this.finishTurn(turn),Math.max(0,(this.end-this.audio.currentTime)*1000)+80);
         }else this.o.onConversationEnd?.();
       }
-      if(value.goAway)this.o.onState?.('The voice session will reconnect for the next teaching step.');
+      if(value.goAway)this.reconnectAfterTurn=true;
     }
     queue(data,mime){
       if(!/^audio\/pcm(?:;|$)/i.test(mime || ''))throw Error('Gemini returned an unsupported audio format.');
@@ -155,7 +156,8 @@
     // Schedule the complete prepared sequence against ONE Web Audio clock.
     // No API calls, decoding, timers between cues or socket dependencies during playback.
     async playSequence(entries,onProgress){
-      await this.unlock();
+      const ticket=this.turnTicket;await this.unlock();
+      if(ticket!==this.turnTicket){const error=Error('Voice session cancelled.');error.cancelled=true;throw error;}
       this.stop();
       const audio=this.audio,start=audio.currentTime+.08;
       let elapsed=0;
