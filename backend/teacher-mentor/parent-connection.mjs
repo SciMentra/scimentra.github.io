@@ -1,21 +1,21 @@
-// Independent guardian identity and credential vault. No teacher identity, database, or encryption fallback.
+// Shared Firebase and D1 infrastructure. Parent role approval, credential table and encryption are independent.
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=bytes=>btoa(String.fromCharCode(...bytes));
 const unb64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
 export class ParentError extends Error {constructor(status,message){super(message);this.status=status;}}
 const reject=(status,message)=>{throw new ParentError(status,message);};
 export function parentConfig(env){
-  const projectId=env.PARENT_FIREBASE_PROJECT_ID,apiKey=env.PARENT_FIREBASE_API_KEY,authDomain=env.PARENT_FIREBASE_AUTH_DOMAIN,appId=env.PARENT_FIREBASE_APP_ID;
-  if(!projectId||projectId===env.TEACHER_FIREBASE_PROJECT_ID||projectId===env.FIREBASE_PROJECT_ID||!apiKey||!appId||authDomain!==projectId+'.firebaseapp.com')return null;
-  return {projectId,apiKey,authDomain,appId};
+  const projectId=env.TEACHER_FIREBASE_PROJECT_ID,apiKey=env.TEACHER_FIREBASE_API_KEY;
+  if(!projectId||!apiKey)return null;
+  return {projectId,apiKey};
 }
 export function vaultReady(env){
-  try{return !!(env.PARENT_DB&&env.PARENT_DB!==env.TEACHER_DB&&env.PARENT_KEY_ENCRYPTION!==env.TEACHER_KEY_ENCRYPTION&&unb64(env.PARENT_KEY_ENCRYPTION).length===32);}
+  try{return !!(env.TEACHER_DB&&env.PARENT_ROLE_CHECKS==='1'&&env.PARENT_KEY_ENCRYPTION!==env.TEACHER_KEY_ENCRYPTION&&unb64(env.PARENT_KEY_ENCRYPTION).length===32);}
   catch(_){return false;}
 }
 export function parentStatus(env){
   const firebase=parentConfig(env);
-  return {ownership:'parent',ready:false,authReady:!!firebase,vaultReady:vaultReady(env),...(firebase?{firebase}:{}),message:'Student AI provider setup is pending.'};
+  return {ownership:'parent',ready:false,authReady:!!firebase,vaultReady:vaultReady(env),roleReady:env.PARENT_ROLE_CHECKS==='1',...(firebase?{firebase}:{}),message:'Student AI provider setup is pending.'};
 }
 export async function parentIdentity(request,env,fetcher,requireFresh=false){
   const config=parentConfig(env);if(!config)reject(503,'Parent sign-in is not configured.');
@@ -33,6 +33,17 @@ export async function parentIdentity(request,env,fetcher,requireFresh=false){
   if(!user||user.localId!==p.sub||user.disabled||user.emailVerified!==true||!user.providerUserInfo?.some(x=>x.providerId==='google.com'))reject(403,'A verified parent account is required.');
   return user.localId;
 }
+// D1 role records are maintained by trusted administrators, never the browser.
+export async function accountRoles(env,uid){
+  if(env.PARENT_ROLE_CHECKS!=='1')return null;
+  if(!env.TEACHER_DB)reject(503,'Account permissions are not configured.');
+  return await env.TEACHER_DB.prepare('SELECT parent_allowed,teacher_allowed FROM mentor_account_roles WHERE uid=?').bind(uid).first();
+}
+export async function requireParentRole(env,uid){
+  const roles=await accountRoles(env,uid);
+  if(roles?.parent_allowed!==1)reject(403,'Parent access is awaiting administrator approval.');
+  return roles;
+}
 async function cipher(env){if(!vaultReady(env))reject(503,'Parent credential storage is not configured.');return crypto.subtle.importKey('raw',unb64(env.PARENT_KEY_ENCRYPTION),'AES-GCM',false,['encrypt','decrypt']);}
 function aad(uid,provider){return enc.encode(JSON.stringify(['scimentra-parent-v1',uid,provider]));}
 export async function sealParentKey(env,uid,provider,key){
@@ -49,15 +60,15 @@ export async function openParentKey(env,uid,provider,row){
 // endpoint is enabled until a provider adapter and guardian authorisation are approved.
 export async function saveParentKey(env,uid,provider,key){
   const sealed=await sealParentKey(env,uid,provider,key);
-  await env.PARENT_DB.prepare('INSERT INTO parent_api_credentials(uid,provider,iv,ciphertext,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET provider=excluded.provider,iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at').bind(uid,provider,sealed.iv,sealed.ciphertext,new Date().toISOString()).run();
+  await env.TEACHER_DB.prepare('INSERT INTO parent_api_credentials(uid,provider,iv,ciphertext,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET provider=excluded.provider,iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at').bind(uid,provider,sealed.iv,sealed.ciphertext,new Date().toISOString()).run();
 }
 export async function parentMetadata(env,uid){
   if(!vaultReady(env))return {connected:false,vaultReady:false};
-  const row=await env.PARENT_DB.prepare('SELECT provider,updated_at FROM parent_api_credentials WHERE uid=?').bind(uid).first();
+  const row=await env.TEACHER_DB.prepare('SELECT provider,updated_at FROM parent_api_credentials WHERE uid=?').bind(uid).first();
   return {connected:!!row,vaultReady:true,provider:row?.provider||null,updatedAt:row?.updated_at||null};
 }
 export async function revokeParentKey(env,uid){
   if(!vaultReady(env))reject(503,'Parent credential storage is not configured.');
-  await env.PARENT_DB.prepare('DELETE FROM parent_api_credentials WHERE uid=?').bind(uid).run();
+  await env.TEACHER_DB.prepare('DELETE FROM parent_api_credentials WHERE uid=?').bind(uid).run();
   return {connected:false};
 }

@@ -43,10 +43,8 @@ database_id = "67484351-7029-41eb-9a38-47fe1a7f284e"
 # TEACHER_KEY_ENCRYPTION is a Worker secret: base64 of 32 random bytes.
 # Do not configure a shared GEMINI_API_KEY.
 
-# Parent authentication/vault are optional and intentionally NOT provisioned by this example.
-# Configure a separate Firebase project with Google authentication and authorized site domain.
-# Add its public PARENT_FIREBASE_PROJECT_ID, PARENT_FIREBASE_API_KEY,
-# PARENT_FIREBASE_AUTH_DOMAIN and PARENT_FIREBASE_APP_ID under [vars].
-# Bind a separate D1 database as PARENT_DB and apply parent-schema.sql.
-# Set PARENT_KEY_ENCRYPTION as a distinct Worker secret (base64 of 32 random bytes).
-# Never use the teacher database or encryption secret for parents.
+# Reuse the existing Firebase project, Worker and TEACHER_DB binding.
+# Apply parent-schema.sql to the existing D1 database before enabling PARENT_ROLE_CHECKS=1.
+# Add PARENT_ROLE_CHECKS = "1" under [vars] only after migration and role grants are ready.
+# Set a distinct PARENT_KEY_ENCRYPTION Worker secret (base64 of 32 random bytes).
+# Never reuse the teacher encryption secret or credential table.

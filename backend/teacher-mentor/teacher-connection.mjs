@@ -1,5 +1,6 @@
 // Teacher-only identity and encrypted Gemini credentials. Never trust a teacher name or a browser-supplied uid.
 import { generateText, textModels } from './gemini-api.mjs';
+import { accountRoles } from './parent-connection.mjs';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 export class ConnectionError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -25,6 +26,9 @@ export async function teacherAccount(request, env, fetcher) {
   if (!response.ok) reject(401, "Your teacher sign-in expired. Sign in again.");
   const account = (await response.json()).users?.[0];
   if (!account || account.localId !== p.sub || account.disabled || account.emailVerified !== true || !account.providerUserInfo?.some(x => x.providerId === "google.com")) reject(403, "A verified Google teacher account is required.");
+  // Preserve legacy teacher accounts; explicit parent-only accounts cannot use teacher endpoints.
+  const roles=await accountRoles(env,account.localId);
+  if(roles && roles.teacher_allowed!==1)reject(403,'This account is not authorised for Teacher Mentor.');
   return account;
 }
 export async function teacherIdentity(request, env, fetcher) { return (await teacherAccount(request, env, fetcher)).localId; }
