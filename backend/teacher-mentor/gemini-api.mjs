@@ -42,7 +42,7 @@ export async function callRoute(env, fetcher, key, route, {input, system='', sch
   return {text,route};
 }
 export async function generateText(env, fetcher, key, options, preferred, budget=60000) {
-  const end=Date.now()+budget; let last;
+  const end=Date.now()+budget; let last;const attempts=[];
   const choices=routes(env,preferred);
   for (let i=0;i<choices.length && Date.now()<end;i++) {
     // A structured visual lesson is much larger than the short connection probe.
@@ -51,11 +51,13 @@ export async function generateText(env, fetcher, key, options, preferred, budget
     try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(routeTimeout,Math.max(1,end-Date.now()))); }
     catch(error) {
       last=error;
+      attempts.push(choices[i].model+' '+choices[i].api+': '+error.status);
       // Credential, permission and quota errors need a teacher/project decision, never a model loop.
       if ([401,402,403,429].includes(error.status)) throw error;
       if (![400,404,408,500,502,503,504].includes(error.status)) throw error;
       if (i+1<choices.length && [408,500,503,504].includes(error.status)) await new Promise(resolve=>setTimeout(resolve,Math.min(1000,150*2**i)+Math.floor(Math.random()*100)));
     }
   }
+  if(last && attempts.length>1)throw new ProviderError(last.status,'Gemini could not complete the answer ('+attempts.join('; ')+'). '+last.message);
   throw last || new ProviderError(503,'No Gemini generation route is configured.');
 }

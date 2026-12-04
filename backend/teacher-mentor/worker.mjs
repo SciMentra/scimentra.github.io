@@ -68,7 +68,7 @@ Return only a lesson matching the JSON schema. Copy the requested subtopic exact
 
 async function gemini(env, fetcher, input) {
   if (env.teacherRoute || env.GEMINI_API_ROUTE==='generateContent') {
-    const result=await generateText(env,fetcher,env.teacherGeminiKey,{input,system:instructions+'\n'+(env.teachingGuidance || ''),schema:C.schema},env.teacherRoute,60000);
+    const result=await generateText(env,fetcher,env.teacherGeminiKey,{input,system:instructions+'\n'+(env.teachingGuidance || ''),schema:C.generationSchema},env.teacherRoute,60000);
     try { return JSON.parse(result.text); } catch (_) { fail(502,'Gemini returned an invalid lesson format. Try preparing the lesson again.'); }
   }
   const response = await geminiInteraction(env, fetcher, env.teacherGeminiKey, { system_instruction: instructions, input, response_format: { type: "text", mime_type: "application/json", schema: C.schema } }, 40000);

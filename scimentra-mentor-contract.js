@@ -69,5 +69,9 @@
       heading: { type: "string" }, board: { type: "string" }, narration: { type: "string" }, kind: { type: "string", enum: kinds }, diagram: { type: "array", items: diagramSchema }, illustrationPrompt: {type:'string'}
     }, required: ["heading", "board", "narration", "kind", "diagram"] } }
   }, required: ["title", "subtopic", "stages"] };
-  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, schema });
+  // Constrained decoding must not branch across every unused diagram coordinate.
+  // Keep the Live tool contract, but give text generation five small shape variants.
+  const variant = (names, fields) => ({ type:'object', properties:{kind:{type:'string',enum:names},color:diagramSchema.properties.color,...Object.fromEntries(fields.map(name=>[name,diagramSchema.properties[name]]))},required:['kind','color',...fields] });
+  const generationSchema={...schema,properties:{...schema.properties,stages:{type:'array',items:{...schema.properties.stages.items,properties:{...schema.properties.stages.items.properties,diagram:{type:'array',items:{anyOf:[variant(['path'],['d']),variant(['line','arrow'],['x1','y1','x2','y2']),variant(['circle','dot'],['cx','cy','r']),variant(['ellipse'],['cx','cy','rx','ry']),variant(['label'],['x','y','text'])]}}}}}}};
+  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, schema, generationSchema });
 })(typeof window !== "undefined" ? window : globalThis);
