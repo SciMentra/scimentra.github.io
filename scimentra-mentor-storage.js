@@ -19,7 +19,7 @@
       for(const old of all.reverse())if(total>100000000 || Date.now()-old.at>30*86400000){await this.remove(old.id);total-=old.blob?.size || 0;}
       if(total<=100000000)await this.put('audio:'+key,{blob},'audio');
     }
-    async saveLesson(scope,lesson){return this.put('lesson:'+global.SciMentraMentorContract.key(scope),{scope,lesson},'lesson');}
+    async saveLesson(scope,lesson,teachingRevision){return this.put('lesson:'+global.SciMentraMentorContract.key(scope),{scope,lesson,teachingRevision},'lesson');}
   }
   async function audioKey(scope,narration){const raw=JSON.stringify([global.SciMentraMentorContract.key(scope),'gemini-3.8-live','Charon',narration]),digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');}
   function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}

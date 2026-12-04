@@ -183,3 +183,29 @@ test('Pattern-Making Rules is available locally with complete synchronized actio
   assert.equal(globalThis.SciMentraPreparedScience.patternLesson({...scope,className:'7th Class'}),null);
   assert.equal(globalThis.SciMentraPreparedScience.patternLesson({...scope,subject:'Physics'}),null);
 });
+
+test('teacher audio capture prepares PCM without starting playback',async()=>{
+  const voice=new LiveAudio({});let samples;
+  const pcm=new Uint8Array(new Int16Array([16384,-16384,8192,-8192]).buffer);
+  voice.narrate=async(scope,words,options)=>{assert.equal(options.captureOnly,true);assert.equal(options.buffered,true);return {blob:globalThis.SciMentraLiveAudio.wav([pcm],8000)};};
+  voice.audio={createBuffer:(channels,length,rate)=>{assert.equal(channels,1);assert.equal(rate,8000);samples=new Float32Array(length);return {duration:length/rate,getChannelData:()=>samples};}};
+  const buffer=await voice.prepareCue({},'A complete explanation','key');assert.equal(buffer.duration,4/8000);assert.deepEqual([...samples],[.5,-.5,.25,-.25]);
+});
+test('continuous teacher playback schedules adjacent cues without network gaps, including seek offsets',async()=>{
+  const voice=new LiveAudio({});const starts=[],progress=[];
+  voice.unlock=async()=>{};voice.recordingDestination={};
+  voice.audio={currentTime:5,destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(at,offset){starts.push([at,offset]);},stop(){}})};
+  voice.narrate=()=>{throw Error('No Gemini requests during playback');};
+  const pending=voice.playSequence([{buffer:{duration:2},offset:.5,text:'first'},{buffer:{duration:3},offset:0,text:'second'}],(entry,p)=>progress.push([entry.text,p.seconds]));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(starts.length,2);assert.ok(Math.abs(starts[0][0]-5.08)<1e-8);assert.ok(Math.abs(starts[1][0]-6.58)<1e-8);assert.equal(starts[0][1],.5);
+  voice.audio.currentTime=10;
+  await pending;assert.deepEqual(progress.at(-1),['second',3]);
+});
+test('continuous teacher sequence can be cancelled without playing the remaining scheduled sources',async()=>{
+  const voice=new LiveAudio({});let stopped=0;voice.unlock=async()=>{};voice.recordingDestination={};
+  voice.audio={currentTime:0,destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(){},stop(){stopped++;}})};
+  const pending=voice.playSequence([{buffer:{duration:4}},{buffer:{duration:5}}]);
+  await new Promise(resolve=>setImmediate(resolve));voice.stop();
+  await assert.rejects(pending,error=>error.cancelled===true);assert.equal(stopped,2);assert.equal(voice.sources.size,0);
+});

@@ -38,11 +38,13 @@
     const call=(path,data,method='POST')=>{if(student)throw Error('Live student AI is not enabled. A student-eligible service must be configured.');return G.call(path,data,profile,method);};
     const pilot={active:false,available:false,connected:false,id:null,api:null};
     const introduced=new Set();
+    const teacherBuffers=new Map();let teacherBufferBytes=0,audioPrep=false;
+    function clearTeacherBuffers(){teacherBuffers.clear();teacherBufferBytes=0;}
     const live=student?new P.AdultPilotVoice():new global.SciMentraLiveAudio.LiveAudio({
       requestToken:value=>call('/live-token',{...value,subtopics:headings}),store,getOwner:()=>G.uid(),
       onTranscript:text=>{if(voiceQuestion){q('caption').textContent+=text;q('fullcaption').textContent=P.captionCues(q('caption').textContent).slice(-1)[0]?.text || '';}},
       onInputTranscript:text=>{q('heard').textContent+=' '+text;},onState:status,
-      onInterruption:()=>{epoch++;playing=false;board.stop();status('Listening to your question.');update();},
+      onInterruption:()=>{epoch++;playing=false;audioPrep=false;board.stop();status('Listening to your question.');update();},
       onBoard:async stage=>{if(closed)return;voiceQuestion=true;q('heading').textContent=stage.heading;setCaption('');q('hint').hidden=true;preparedStage=null;board.prepare(stage);board.finish();q('resume').hidden=false;update();},
       onSelectTopic:number=>{const name=headings[number-1];if(name)select(name);else status('Choose one of the listed subtopics.');},
       onError:error=>{if(!closed && !error.cancelled)status(error.message);},
@@ -55,13 +57,13 @@
     q('connection').addEventListener('gemini-identity',event=>{
       if(closed||student)return;const initial=!identitySeen;identitySeen=true;if(store.owner===event.detail.uid)return;
       ticket++;busy=false;pause(initial?'Choose a subtopic to begin.':'Teacher account changed. Connect your Gemini project to continue.');
-      store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
+      store=new S.Store(event.detail.uid);live.o.store=store;introduced.clear();clearTeacherBuffers();connectionStamp=null;q('admin').hidden=true;q('savedList').replaceChildren();q('usageText').textContent='';
       if(recorder.running)recorder.stop().then(()=>{recorder.blob=null;q('video').hidden=true;});else recorder.blob=null;q('video').hidden=true;
       if(initial && selected)prepare();
     });
     q('connection').addEventListener('gemini-connection',async event=>{
       if(closed||student)return;store=new S.Store(event.detail.uid);live.o.store=store;
-      if(connectionStamp && (!event.detail.connected || connectionStamp!==event.detail.updatedAt))pause('Your Gemini connection changed. Play starts a fresh voice session.');
+      if(connectionStamp && (!event.detail.connected || connectionStamp!==event.detail.updatedAt)){pause('Your Gemini connection changed. Play starts a fresh voice session.');clearTeacherBuffers();}
       connectionStamp=event.detail.updatedAt || null;q('connectionDetails').open=!event.detail.connected;
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
     });
@@ -201,12 +203,12 @@
       q('position').textContent=frames.length?'Step '+(frames[index].step+1)+' of '+stepTotal():'Class playback';
       q('clock').textContent=P.clock(at)+(total?' / '+(timeline.exact?'':'~')+P.clock(total):'');
       q('seek').setAttribute('aria-valuetext',frames.length?'Step '+(frames[index].step+1)+' of '+stepTotal()+', '+P.clock(at):'No class prepared');
-      q('seekHelp').textContent='Drag to move backward or forward'+(timeline.exact?'.':'. The total updates as the voice plays.');
+      q('seekHelp').textContent='Drag to move backward or forward'+(timeline.exact?'.':student?'. The total updates as the voice plays.':'. The total updates as teacher voice is prepared.');
     }
     function update(){
       if(closed)return;const ready=frames.length>0;
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record');
-      q('play').textContent=playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
+      q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
       q('previous').disabled=!ready||busy||(frames[index]?.step===0&&index===0&&seconds===0);q('next').disabled=!ready||busy||frames[index]?.step>=stepTotal()-1;
@@ -226,10 +228,10 @@
       if(full)board.finish();else renderFrame(frame,seconds,timeline.durations[index]||1);syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
-      epoch++;playing=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
+      epoch++;playing=false;audioPrep=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
-    function load(value,wanted){scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
+    function load(value,wanted){clearTeacherBuffers();scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
     async function prepare(force=false,question='',pilotMode='lesson'){
       if(!selected)return false;
       const previous=lesson?snapshot():null;pause('');const own=++ticket;
@@ -239,16 +241,63 @@
       const wanted=currentScope();
       try{
         let value;if(student&&pilot.active){const result=await pilot.api('/parent/pilot/lesson',{...wanted,mode:pilotMode});if(closed||own!==ticket||!pilot.active)return false;value=C.validate(result.lesson,wanted);pilot.id=result.id;live.setRemote((words,signal)=>pilot.api('/parent/pilot/voice',{id:pilot.id,text:words},signal));}
-        else if(!force && !question && wanted.language==='English')value=(student?global.SciMentraPreparedScience?.patternLesson(wanted):null)||global.SciMentraPreparedMentor?.prepared(wanted);
-        if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
+        else if(student&&!force && !question && wanted.language==='English')value=global.SciMentraPreparedScience?.patternLesson(wanted)||global.SciMentraPreparedMentor?.prepared(wanted);
+        if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved?.teachingRevision===3 && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
         if(closed || own!==ticket)return false;
         if(student&&!value)throw Error('A prepared lesson is not available for this subtopic yet. Live student lesson generation is not configured.');
         if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})});value=C.validate(result.lesson,wanted);}
         if(closed || own!==ticket)return false;
         load(value,wanted);
-        if(!student&&!question)store.saveLesson(scope,lesson).catch(()=>{});
-        if(own!==ticket || closed)return false;status('Class ready. Press Play class for the full spoken explanation and worked examples.');return true;
+        if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
+        if(own!==ticket || closed)return false;status(student?'Class ready. Press Play class for the full spoken explanation and worked examples.':'Lesson ready. Press Play class to prepare continuous narration. The class begins after audio preparation.');return true;
       }catch(error){if(closed || own!==ticket)return false;busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':'The class for '+selected+' is not ready. Press Prepare again to retry.';update();status(error.message);return false;}
+    }
+    async function playTeacher(own,{single,skipIntro,singleStep}){
+      const alive=()=>!closed&&own===epoch;
+      const prepared=[],startIndex=index,startSeconds=seconds;
+      const introKey=C.key(scope);
+      const addIntro=!skipIntro&&!introduced.has(introKey);
+      const greeting=addIntro?[q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.'].flatMap(line=>P.captionCues(line).map(c=>({text:c.text,frameIndex:-1,offset:0}))):[];
+      const requested=[...greeting];
+      for(let i=startIndex;i<frames.length;i++){
+        if(single&&frames[i].step!==singleStep)break;
+        if(frames[i].narration)requested.push({text:frames[i].narration,frameIndex:i,offset:i===startIndex?startSeconds:0});
+        else timeline.measure(i,.001);
+      }
+      audioPrep=true;update();setCaption('');
+      for(let i=0;i<requested.length;i++){
+        if(!alive())return false;
+        const entry=requested[i],key=await S.audioKey(scope,'cue-v1|'+entry.text);
+        if(!alive())return false;
+        let buffer=teacherBuffers.get(key);
+        if(!buffer){
+          status('Preparing continuous teacher voice · '+(i+1)+' of '+requested.length+' · playback starts when ready.');
+          buffer=await live.prepareCue(scope,entry.text,key);
+          if(!alive())return false;
+          const bytes=buffer.length*buffer.numberOfChannels*4;
+          if(teacherBufferBytes+bytes>128*1024*1024){const needed=new Set(prepared.map(p=>p.key));for(const [oldKey,oldBuffer] of teacherBuffers){if(!needed.has(oldKey)){teacherBuffers.delete(oldKey);teacherBufferBytes-=oldBuffer.length*oldBuffer.numberOfChannels*4;}if(teacherBufferBytes+bytes<=128*1024*1024)break;}}
+          if(teacherBufferBytes+bytes>128*1024*1024)throw Error('This lesson exceeds the device audio memory limit. Play one teaching step at a time.');
+          teacherBuffers.set(key,buffer);teacherBufferBytes+=bytes;
+        }
+        if(entry.frameIndex>=0)timeline.measure(entry.frameIndex,buffer.duration);
+        prepared.push({...entry,buffer,key});syncPosition();
+      }
+      if(!alive())return false;
+      audioPrep=false;update();status('Teaching · continuous audio ready.');
+      let activeFrame=-2;
+      await live.playSequence(prepared,(entry,progress)=>{
+        if(!alive())return;
+        if(entry.frameIndex<0){setCaption(progress.audible?entry.text:'');return;}
+        if(addIntro)introduced.add(introKey);
+        if(activeFrame!==entry.frameIndex){index=entry.frameIndex;seconds=entry.offset||0;activeFrame=index;showFrame(false);}
+        seconds=progress.seconds;renderFrame(frames[index],seconds,progress.duration);setCaption(progress.audible?entry.text:'');syncPosition();
+      });
+      if(!alive())return false;
+      if(addIntro)introduced.add(introKey);
+      if(prepared.some(p=>p.frameIndex>=0)){
+        index=prepared.filter(p=>p.frameIndex>=0).at(-1).frameIndex;seconds=timeline.durations[index];showFrame(true);
+      }
+      setCaption('');syncPosition();return true;
     }
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
@@ -258,6 +307,10 @@
       const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
         await live.unlock();if(own!==epoch || closed)return;
+        if(!student){
+          if(!await playTeacher(own,{single,skipIntro,singleStep}))return;
+          playing=false;audioPrep=false;update();status(single?'Explanation complete. Play continues from this position.':'Class complete. Replay any part, ask a question or choose the next subtopic.');return;
+        }
         if(!pilot.active && !skipIntro && !introduced.has(C.key(scope))){
           introduced.add(C.key(scope));
           for(const line of [q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.']){
@@ -286,9 +339,9 @@
           index++;seconds=0;
         }
         playing=false;update();status(single?'Explanation complete. Play continues from this position.':student?'Lesson complete. Replay any part or choose the next subtopic.':'Class complete. Replay any part, ask a question or choose the next subtopic.');
-      }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;board.stop();update();status(error.message);}
+      }catch(error){if(own!==epoch || closed || error.cancelled)return;playing=false;audioPrep=false;board.stop();update();status(error.message);}
     }
-    const safePlay=options=>play(options).catch(error=>{playing=false;update();status(error.message);});
+    const safePlay=options=>play(options).catch(error=>{playing=false;audioPrep=false;update();status(error.message);});
     function markTopic(title){selected=title;q('topicValue').textContent=title;q('topic').classList.add('has-selection');q('topic').setAttribute('aria-label','Choose a subtopic: '+title);q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');for(const b of q('topicOptions').children)b.setAttribute('aria-selected',String(b.value===title));}
     function select(title){markTopic(title);prepare();}
     function filter(){const query=C.norm(q('topicSearch').value);let count=0;for(const b of q('topicOptions').children){b.hidden=!C.norm(b.value).includes(query);if(!b.hidden)count++;}q('topicCount').textContent=count+' of '+headings.length+' subtopics';}
@@ -320,7 +373,7 @@
     q('full').onclick=async()=>{D.closeAll();hideTopics();q('shell').appendChild(q('timeline'));revealControls();try{await q('shell').requestFullscreen();}catch(_){q('shell').classList.add('tm-theater');}};
     q('exit').onclick=exitFull;document.addEventListener('fullscreenchange',restoreTimeline);
     function matchesContext(item){return ['className','board','subject','chapter'].every(k=>C.norm(item.scope?.[k])===C.norm(context[k])) && headings.some(h=>C.norm(h)===C.norm(item.scope?.subtopic));}
-    function savedRow(item,local){const row=document.createElement('div');row.className='tm-saved-row';const label=document.createElement('span');label.textContent=[item.scope?.className,item.scope?.chapter,item.lesson?.title || item.title].filter(Boolean).join(' · ');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{if(!matchesContext(item)){status('Open that chapter through its QR code to use this class.');return;}q('language').value=item.scope.language;D.sync(overlay);if(local){ticket++;pause('');markTopic(item.scope.subtopic);mainLesson=null;q('resume').hidden=true;load(C.validate(item.lesson,item.scope),item.scope);status('Saved class ready.');}else select(item.scope.subtopic);};row.append(label,open);if(local){const remove=document.createElement('button');remove.textContent='Remove saved copy';remove.onclick=async()=>{await store.remove(item.id);row.remove();};row.appendChild(remove);}q('savedList').appendChild(row);}
+    function savedRow(item,local){const row=document.createElement('div');row.className='tm-saved-row';const label=document.createElement('span');label.textContent=[item.scope?.className,item.scope?.chapter,item.lesson?.title || item.title].filter(Boolean).join(' · ');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{if(!matchesContext(item)){status('Open that chapter through its QR code to use this class.');return;}q('language').value=item.scope.language;D.sync(overlay);if(local&&item.teachingRevision===3){ticket++;pause('');markTopic(item.scope.subtopic);mainLesson=null;q('resume').hidden=true;load(C.validate(item.lesson,item.scope),item.scope);status('Saved class ready.');}else select(item.scope.subtopic);};row.append(label,open);if(local){const remove=document.createElement('button');remove.textContent='Remove saved copy';remove.onclick=async()=>{await store.remove(item.id);row.remove();};row.appendChild(remove);}q('savedList').appendChild(row);}
     q('saved').onclick=async()=>{q('savedList').replaceChildren();try{const items=(await store.list()).filter(matchesContext);for(const item of items)savedRow(item,true);if(!items.length)q('savedList').textContent='No saved class for this chapter yet.';}catch(_){status('Saved classes could not be read on this device.');}};
     q('shared').onclick=async()=>{q('savedList').replaceChildren();try{const result=await call(profile.adminPreview?'/admin':'/lessons',null,'GET');for(const item of result.lessons)savedRow(item,false);if(!result.lessons.length)q('savedList').textContent='No shared class has been saved yet.';}catch(error){status(error.message);}};
     q('download').onclick=()=>{const text=[context.className+' · '+context.subject,context.chapter,lesson.title,...lesson.stages.flatMap(s=>['',s.heading,s.board,'',s.narration])].join('\n');S.download(new Blob([text],{type:'text/plain;charset=utf-8'}),lesson.title.replace(/[^a-z0-9]+/gi,'_')+'_teaching_notes.txt');};

@@ -371,3 +371,24 @@ test('new Google accounts can self-register without gaining AI or teacher privil
   assert.equal((await handle(studentReq,f.env,{},f.fetcher)).status,503);
   assert.equal(f.calls.filter(c=>!/identitytoolkit/.test(c.url)).length,0);
 });
+
+test('teacher lesson generation and review explicitly require grade-specific Foundation teaching and solved Main and Advanced applications',async()=>{
+ const f=await fixture();
+ const first=await handle(request(),f.env,{},f.fetcher);
+ assert.equal(first.status,200);assert.equal((await first.json()).teachingRevision,3);
+ const upstream=f.calls.filter(c=>c.url.includes('/interactions')).map(c=>JSON.parse(c.init.body));
+ assert.equal(upstream.length,2);
+ for(const payload of upstream){
+   assert.match(payload.system_instruction,/two or three introductory worked examples/i);
+   assert.match(payload.system_instruction,/solved Main-level application/i);
+   assert.match(payload.system_instruction,/solved Advanced-level application/i);
+   assert.match(payload.system_instruction,/class and the selected subtopic/i);
+   assert.match(payload.system_instruction,/coefficient/i);
+ }
+ assert.match(upstream[1].input,/Identify and add missing class-appropriate concepts/i);
+ const id=[...f.storage.keys()].find(k=>k.startsWith('lesson:'));
+ const saved=JSON.parse(f.storage.get(id));delete saved.teachingRevision;f.storage.set(id,JSON.stringify(saved));
+ const refreshed=await handle(request(),f.env,{},f.fetcher);
+ assert.equal(refreshed.status,200);assert.equal((await refreshed.json()).source,'generated');
+ assert.equal(f.calls.filter(c=>c.url.includes('/interactions')).length,4);
+});
