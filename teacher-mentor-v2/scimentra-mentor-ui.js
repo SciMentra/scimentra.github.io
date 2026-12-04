@@ -71,35 +71,39 @@
       const details=q('connectionDetails');details.hidden=false;details.open=false;
       const summary=details.querySelector('summary');summary.textContent='Parent API Connection · Not connected';
       const parentPanel=document.createElement('section');parentPanel.className='tm-gemini';parentPanel.setAttribute('aria-label','Parent-owned API connection');
-      const owner=document.createElement('strong');owner.textContent='Parent-owned API only';
-      const description=document.createElement('p');description.textContent='A parent or guardian manages the connection and usage costs. No student or shared API key is needed.';
+      const owner=document.createElement('strong');owner.textContent='Connect Parent AI';
+      const description=document.createElement('p');description.textContent='Sign in with your Google account to manage your connection.';
       const parentState=document.createElement('p');parentState.setAttribute('role','status');parentState.textContent='Student AI provider setup is pending.';
-      const privacy=document.createElement('p');privacy.textContent='Do not enter an API key here yet. Key registration remains disabled.';
+      const privacy=document.createElement('p');privacy.textContent='Your API key is encrypted on the server.';privacy.hidden=true;
       const controls=document.createElement('div');controls.className='tm-gemini-controls';
       const button=(title)=>{const b=document.createElement('button');b.type='button';b.textContent=title;b.hidden=true;controls.append(b);return b;};
-      const signIn=button('Parent sign-in'),signOut=button('Sign out'),revoke=button('Disconnect API');
+      const signIn=button('Sign in with Google'),signOut=button('Sign out'),change=button('Change Key'),revoke=button('Disconnect');
       const pilotBox=document.createElement('section');pilotBox.hidden=true;pilotBox.setAttribute('aria-label','Adult-only AI provider evaluation');
-      const pilotTitle=document.createElement('strong');pilotTitle.textContent='Adult-only provider test';
-      const pilotInfo=document.createElement('p');pilotInfo.textContent='For an approved adult tester only. No students, student information or voice input. Uses your own Cloudflare Workers AI account and may incur charges. Only sample Class 6 topics are supported.';
+      const pilotTitle=document.createElement('strong');pilotTitle.textContent='Connect Workers AI';
+      const pilotInfo=document.createElement('p');pilotInfo.textContent='Approved administrator test only. Not available to students.';
       const consent=(text)=>{const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label.append(check,document.createTextNode(' '+text));pilotBox.append(label);return check;};
       pilotBox.append(pilotTitle,pilotInfo);
-      const adult=consent('I am the approved adult tester and will use this test myself.'),cost=consent('I authorize the requests against my own Workers AI account and quota.');
+      const consentCheck=consent('I confirm I will test this myself as an adult and accept any API usage charges on my account.');
+      let changing=false;
+      const getKey=document.createElement('a');getKey.href='https://developers.cloudflare.com/workers-ai/get-started/rest-api/';getKey.target='_blank';getKey.rel='noopener noreferrer';getKey.textContent='Get API Key';
       const fields=document.createElement('div');fields.hidden=true;
       const input=(name,kind)=>{const label=document.createElement('label'),field=document.createElement('input');field.type=kind;field.autocomplete='off';field.spellcheck=false;field.autocapitalize='off';label.append(document.createTextNode(name),field);fields.append(label);return field;};
-      const account=input('My Cloudflare account ID','text'),tokenField=input('My scoped Workers AI API token','password');account.maxLength=32;tokenField.maxLength=512;
-      const testSave=document.createElement('button');testSave.type='button';testSave.textContent='Test connection & save';fields.append(testSave);
-      const startPilot=document.createElement('button');startPilot.type='button';startPilot.textContent='Start adult test';startPilot.hidden=true;
+      fields.append(getKey);
+      const account=input('Account ID','text'),tokenField=input('API Key (Workers AI token)','password');account.placeholder='Paste Account ID';tokenField.placeholder='Paste API key';account.maxLength=32;tokenField.maxLength=512;
+      const testSave=document.createElement('button');testSave.type='button';testSave.textContent='Test Connection & Save';fields.append(testSave);
+      const startPilot=document.createElement('button');startPilot.type='button';startPilot.textContent='Continue';startPilot.hidden=true;
       const simpler=document.createElement('button');simpler.type='button';simpler.textContent='Explain more simply';simpler.hidden=true;simpler.onclick=async()=>{if(pilot.active&&await prepare(true,'','simpler'))safePlay({skipIntro:true});};q('example').after(simpler);
-      const stopPilot=document.createElement('button');stopPilot.type='button';stopPilot.textContent='Exit adult test';stopPilot.hidden=true;
+      const stopPilot=document.createElement('button');stopPilot.type='button';stopPilot.textContent='End test';stopPilot.hidden=true;
       pilotBox.append(fields,startPilot,stopPilot);
       function resetPilot(message){
-        const wasActive=pilot.active;pilot.active=false;pilot.id=null;live.setRemote(null);adult.checked=cost.checked=false;tokenField.value='';account.value='';startPilot.hidden=true;stopPilot.hidden=true;fields.hidden=true;simpler.hidden=true;
+        const wasActive=pilot.active;pilot.active=false;pilot.id=null;live.setRemote(null);consentCheck.checked=false;changing=false;tokenField.value='';account.value='';startPilot.hidden=true;stopPilot.hidden=true;fields.hidden=true;simpler.hidden=true;
         notice.textContent='Preview mode · Prepared lessons are available. Live AI is not enabled yet.';q('regenerate').hidden=true;label.hidden=false;q('example').textContent='Go to worked example';
         if(wasActive){ticket++;pause(message||'Adult test ended.');lesson=null;frames=[];scope=null;index=0;seconds=0;busy=false;timeline=new P.Timeline();clearBoard();update();}
       }
-      function renderPilot(){pilotBox.hidden=!pilot.available;const permitted=pilot.available&&adult.checked&&cost.checked;fields.hidden=!permitted||pilot.connected||pilot.active;startPilot.hidden=!permitted||!pilot.connected||pilot.active;stopPilot.hidden=!pilot.active;simpler.hidden=!pilot.active;}
-      adult.onchange=cost.onchange=()=>{if(pilot.active&&(!adult.checked||!cost.checked))resetPilot('Adult test ended.');renderPilot();};
-      startPilot.onclick=()=>{if(!pilot.available||!pilot.connected||!adult.checked||!cost.checked)return;pilot.active=true;notice.textContent='ADULT-ONLY TEST · Not for student use. Requests use your own Workers AI quota.';q('regenerate').hidden=false;label.hidden=true;q('example').textContent='Another example';details.open=false;renderPilot();if(selected)prepare(true);};
+      function renderPilot(){pilotBox.hidden=!pilot.available;const permitted=pilot.available&&consentCheck.checked;fields.hidden=!pilot.available||(pilot.connected&&!changing)||pilot.active;testSave.disabled=!permitted;startPilot.hidden=!pilot.available||!pilot.connected||pilot.active||changing;startPilot.disabled=!permitted;stopPilot.hidden=!pilot.active;simpler.hidden=!pilot.active;change.hidden=!pilot.available||!pilot.connected||changing;}
+      consentCheck.onchange=()=>{if(pilot.active&&!consentCheck.checked)resetPilot('Test ended.');renderPilot();};
+      change.onclick=()=>{resetPilot('Connection settings opened.');changing=true;details.open=true;renderPilot();};
+      startPilot.onclick=()=>{if(!pilot.available||!pilot.connected||!consentCheck.checked)return;pilot.active=true;notice.textContent='ADULT-ONLY TEST · Not for student use. Requests use your own Workers AI quota.';q('regenerate').hidden=false;label.hidden=true;q('example').textContent='Another example';details.open=false;renderPilot();if(selected)prepare(true);};
       stopPilot.onclick=()=>{resetPilot('Adult test ended.');renderPilot();};
       parentPanel.append(owner,description,parentState,privacy,controls,pilotBox);q('connection').replaceChildren(parentPanel);
       let parentAuth=null,unsubscribeParent=()=>{},parentVersion=0;
@@ -114,17 +118,17 @@
             if(response.ok&&path.endsWith('/voice'))return response.arrayBuffer();
             const data=await response.json();if(!response.ok)throw Error(data.message||'Parent connection unavailable.');return data;
           }
-          pilot.api=(path,data,signal)=>{if(!pilot.available||!adult.checked||!cost.checked)throw Error('Adult test consent is required.');return parentRequest('POST',path,{...data,adultOnly:true,costConsent:true},signal);};
-          async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=false;}}
+          pilot.api=(path,data,signal)=>{if(!pilot.available||!consentCheck.checked)throw Error('Adult test consent is required.');return parentRequest('POST',path,{...data,adultOnly:true,costConsent:true},signal);};
+          async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=change.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=change.disabled=false;}}
           async function refreshParent(user){
             const own=++parentVersion;if(closed)return;
             signIn.hidden=!!user;signOut.hidden=!user;revoke.hidden=true;
             summary.textContent='Parent API Connection · Not connected';
-            if(!user){pilot.available=pilot.connected=false;resetPilot();renderPilot();parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
+            if(!user){pilot.available=pilot.connected=false;privacy.hidden=true;resetPilot();renderPilot();parentState.textContent='Parent sign-in available. API registration is not yet enabled.';return;}
             try{const data=await parentRequest();if(closed||own!==parentVersion)return;
-              summary.textContent=data.connected&&data.ready?'Parent API Connection · Connected':'Parent API Connection · Parent signed in';
-              parentState.textContent=data.approvalRequired?'Parent signed in. Administrator approval is required.':data.connected?'A saved parent connection exists. Student AI remains disabled.':'Parent signed in. API registration is not yet enabled.';
-              pilot.available=data.adultPilotAvailable===true;pilot.connected=data.adultPilotConnected===true;if(!pilot.available||!pilot.connected&&pilot.active)resetPilot();renderPilot();
+              summary.textContent=data.adultPilotConnected?'Parent API Connection · Connected (test)':'Parent API Connection · Signed in';
+              parentState.textContent=data.adultPilotConnected?'Connected.':data.adultPilotAvailable?'Get your API key and paste it below.':data.approvalRequired?'Signed in. Administrator approval is required.':'Signed in. Interactive tutoring is not available yet.';
+              pilot.available=data.adultPilotAvailable===true;pilot.connected=data.adultPilotConnected===true;if(!pilot.available||!pilot.connected&&pilot.active)resetPilot();privacy.hidden=!pilot.available;renderPilot();
               revoke.hidden=!data.connected;if(data.connected&&data.ready)details.open=false;
             }catch(e){if(!closed&&own===parentVersion)parentState.textContent=e.message;}
           }
@@ -141,7 +145,7 @@
               const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
               signIn.onclick=()=>manage(async()=>{await parentAuth.signInWithPopup(provider());if(closed)await parentAuth.signOut();});
               signOut.onclick=()=>manage(async()=>{resetPilot();await parentAuth.signOut();});
-              testSave.onclick=()=>manage(async()=>{if(!pilot.available||!adult.checked||!cost.checked||!parentAuth.currentUser)return;const accountId=account.value.trim(),apiToken=tokenField.value.trim();tokenField.value='';testSave.disabled=true;try{await parentAuth.currentUser.reauthenticateWithPopup(provider());await pilot.api('/parent/pilot/connect',{accountId,apiToken,adultOnly:true,costConsent:true});await refreshParent(parentAuth.currentUser);parentState.textContent='Adult test connection verified and saved.';}finally{testSave.disabled=false;}});
+              testSave.onclick=()=>manage(async()=>{if(!pilot.available||!consentCheck.checked||!parentAuth.currentUser)return;const accountId=account.value.trim(),apiToken=tokenField.value.trim();if(!accountId||!apiToken)throw Error('Enter Account ID and API Key.');tokenField.value='';testSave.disabled=true;parentState.textContent='Testing connection…';try{await parentAuth.currentUser.reauthenticateWithPopup(provider());await pilot.api('/parent/pilot/connect',{accountId,apiToken,adultOnly:true,costConsent:true});changing=false;account.value='';await refreshParent(parentAuth.currentUser);if(pilot.connected&&consentCheck.checked){parentState.textContent='Connected.';startPilot.click();}}finally{renderPilot();}});
               revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;resetPilot();await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
               unsubscribeParent=parentAuth.onAuthStateChanged(refreshParent,e=>{if(!closed)parentState.textContent=e.message;});
             }).catch(()=>{if(!closed)parentState.textContent='Parent connection is not available yet.';});
