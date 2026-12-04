@@ -1,8 +1,8 @@
-/* Clean printed mathematics, progressive diagrams and a moving chalk tip. */
+/* Stroke-based handwriting and diagrams; chalk traces actual paths. */
 (function(global){
   'use strict';
   const ns='http://www.w3.org/2000/svg', colors={white:'#fff8e5',yellow:'#ffda82',green:'#a9edc7'};
-  let sequence=0;
+  
   const el=(name,attrs={},text)=>{const n=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(text!==undefined)n.textContent=text;return n;};
   function mathBox(node,size,measure){
     const combine=parts=>({width:Math.max(0,...parts.map(p=>p.x+p.box.width)),ascent:Math.max(0,...parts.map(p=>p.box.ascent-p.y)),descent:Math.max(0,...parts.map(p=>p.box.descent+p.y)),items:parts.flatMap(p=>p.box.items.map(i=>({...i,x:(i.x||0)+p.x,y:(i.y||0)+p.y,x2:i.x2===undefined?undefined:i.x2+p.x,y2:i.y2===undefined?undefined:i.y2+p.y})))});
@@ -50,7 +50,10 @@
   function create(svg){
     const ink=svg.querySelector('[data-tm="ink"]'),pen=svg.querySelector('[data-tm="pen"]');
     const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
-    const measure=(value,size)=>{context.font=size+'px system-ui, sans-serif';return context.measureText(value).width;};
+    const H=global.SciMentraHandwriting;
+    const handOptions=(size,color=colors.white)=>({height:Math.max(8,size*.75),slant:.04,spacing:.65,weight:.085,color});
+    const canWrite=value=>H&&!H.unsupported(value).length;
+    const measure=(value,size)=>{if(canWrite(value))return H.measure(value,handOptions(size));context.font=size+'px system-ui, sans-serif';return context.measureText(value).width;};
     let drawing=[],cancelled=0;
     function shape(item,parent){
       const s=item.trusted?item:global.SciMentraMentorContract.shape(item),color=colors[s.color]||colors.white;
@@ -65,14 +68,42 @@
       if(s.kind!=='label'){node.setAttribute('stroke',color);node.setAttribute('stroke-width','2.3');node.setAttribute('fill',s.kind==='dot'?color:s.shade?'#73c69d40':'none');node.setAttribute('stroke-linecap','round');node.setAttribute('stroke-linejoin','round');}
       parent.appendChild(node);return node;
     }
+    function trace(node){
+      let length=0;try{length=node.getTotalLength();}catch(_){}
+      if(!Number.isFinite(length)||length<=0){drawing.push({node,weight:1});return;}
+      drawing.push({node,path:node,length,weight:Math.max(1,length/18)});
+    }
+    function write(parent,value,x,y,size,color=colors.white){
+      if(canWrite(value)){
+        const opts=handOptions(size,color);
+        for(const stroke of H.strokeLine(value,x,y-opts.height,opts)){
+          const path=el('path',{d:stroke.d,fill:'none',stroke:color,'stroke-width':stroke.width,'stroke-linecap':'round','stroke-linejoin':'round'});
+          parent.appendChild(path);trace(path);
+        }
+      }else{
+        const text=el('text',{x,y,'font-size':size,fill:color,'xml:space':'preserve'},value);parent.appendChild(text);
+        drawing.push({node:text,weight:Math.max(1,measure(value,size)/18)});
+      }
+    }
+    function chalkAt(path,length){
+      try{const point=path.getPointAtLength(length),p=svg.createSVGPoint();p.x=point.x;p.y=point.y;
+        const at=p.matrixTransform(path.getCTM()).matrixTransform(pen.parentNode.getCTM().inverse());
+        pen.setAttribute('transform','translate('+at.x+' '+at.y+')');pen.setAttribute('visibility','visible');
+      }catch(_){}
+    }
     function prepare(stage,page=0,image){
       cancelled++;drawing=[];ink.replaceChildren();pen.setAttribute('visibility','hidden');
-      const defs=el('defs');ink.appendChild(defs);
+      
       if(image && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image)){
         const n=el('image',{x:540,y:126,width:365,height:280,href:image,preserveAspectRatio:'xMidYMid meet'});ink.appendChild(n);drawing.push({node:n,weight:3});
       } else if(stage.diagram?.length){
         const g=el('g',{transform:'translate(550 150) scale(.96)'});ink.appendChild(g);
-        for(const s of stage.diagram)drawing.push({node:shape(s,g),weight:s.kind==='label'?1:2});
+        for(const s of stage.diagram){
+          if(s.kind==='label'){const item=s.trusted?s:global.SciMentraMentorContract.shape(s);write(g,item.text,item.x,item.y+17,18,colors[item.color]||colors.white);continue;}
+          const node=shape(s,g);
+          if(s.kind==='dot'){drawing.push({node,weight:1});continue;}
+          if(node.tagName.toLowerCase()==='g')for(const child of node.children)trace(child);else trace(node);
+        }
       } else if(stage.illustrationPrompt){
         const note=el('text',{x:548,y:220,'font-size':17,fill:'#b9dbc6'},'Biology illustration');ink.appendChild(note);
         const note2=el('text',{x:548,y:250,'font-size':15,fill:'#b9dbc6'},'Use Generate illustration below.');ink.appendChild(note2);
@@ -80,17 +111,20 @@
       const all=pages(stage,measure);
       for(const row of all[Math.min(page,all.length-1)]){
         const g=el('g',{transform:'translate(42 '+row.baseline+')',fill:colors.white});
-        for(const item of row.items)g.appendChild(item.type==='line'?el('line',{x1:item.x,y1:item.y,x2:item.x2,y2:item.y2,stroke:colors.white,'stroke-width':1.7}):el('text',{x:item.x,y:item.y,'font-size':item.size,'xml:space':'preserve'},item.text));
-        const id='chalk-reveal-'+(++sequence),clip=el('clipPath',{id}),rect=el('rect',{x:-2,y:-row.ascent-3,width:0,height:row.ascent+row.descent+6});clip.appendChild(rect);defs.appendChild(clip);g.setAttribute('clip-path','url(#'+id+')');ink.appendChild(g);
-        drawing.push({node:g,rect,width:row.width+4,y:row.baseline,weight:Math.max(1,row.width/120)});
+        ink.appendChild(g);
+        for(const item of row.items){
+          if(item.type==='line'){const line=el('line',{x1:item.x,y1:item.y,x2:item.x2,y2:item.y2,stroke:colors.white,'stroke-width':1.7,'stroke-linecap':'round'});g.appendChild(line);trace(line);}
+          else write(g,item.text,item.x,item.y,item.size);
+        }
       }
       paint(0);return all.length;
     }
     function paint(progress){
       const total=drawing.reduce((n,d)=>n+d.weight,0);let used=0;pen.setAttribute('visibility','hidden');
       for(const d of drawing){const f=Math.min(1,Math.max(0,(progress*total-used)/d.weight));used+=d.weight;d.node.setAttribute('opacity',f>0?1:0);
-        if(d.rect){d.rect.setAttribute('width',d.width*f);if(f>0&&f<1){pen.setAttribute('transform','translate('+(42+d.width*f)+' '+d.y+')');pen.setAttribute('visibility','visible');}}
-        else for(const p of [d.node,...d.node.querySelectorAll('path,line,circle,ellipse')])if(p.getTotalLength){const length=p.getTotalLength();p.style.strokeDasharray=length;p.style.strokeDashoffset=length*(1-f);}
+        if(d.path){if(d.last!==f){d.path.style.strokeDasharray=String(d.length);d.path.style.strokeDashoffset=String(d.length*(1-f));if(d.path.getAttribute('fill')!=='none')d.path.style.fillOpacity=f>=1?'1':'0';d.last=f;}
+          if(f>0&&f<1)chalkAt(d.path,d.length*f);
+        }
       }
       if(progress>=1)pen.setAttribute('visibility','hidden');
     }
