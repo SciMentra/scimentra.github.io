@@ -13,7 +13,7 @@
     constructor(options){this.o=options;this.sources=new Set();this.epoch=0;this.turnTicket=0;this.ws=null;this.audio=null;this.turn=null;this.microphone=null;this.end=0;this.opening=null;this.cueCache=new Map();}
     async unlock(){
       if(!this.audio || this.audio.state==='closed'){const Audio=global.AudioContext || global.webkitAudioContext;if(!Audio)throw Error('This browser cannot play live audio. Use a current browser.');this.audio=new Audio();this.recordingDestination=this.audio.createMediaStreamDestination();}
-      if(this.audio.state==='suspended')await this.audio.resume();
+      if(this.audio.state==='suspended'){const resumed=await bounded(this.audio.resume().then(()=>true),8000,false);if(!resumed||this.audio.state==='suspended')throw Error('The browser has not enabled audio. Tap Play class again.');}
     }
     async open(scope){
       await this.unlock();
@@ -204,7 +204,7 @@
       capture.audio=audio;capture.recordingDestination=this.recordingDestination;
       capture.cueCache=this.cueCache;
       this.rollingCapture=capture;
-      let ready=[],scheduled=[],produced=0,done=false,failure=null,end=0,started=false,waiting=true,lastState='',suspendedAt=0;
+      let ready=[],scheduled=[],produced=0,done=false,failure=null,end=0,started=false,lastState='',suspendedAt=0;
       return new Promise((resolve,reject)=>{
         const turn=this.turn={resolve,reject,chunks:[],complete:false,started:false};
         const alive=()=>this.turn===turn;
@@ -250,8 +250,8 @@
             if(!alive())return;
             const entry=scheduled[0];
             if(entry&&now>=entry.begin){
-              waiting=false;notify('Teaching');onProgress?.(entry,{seconds:Math.min(entry.duration,entry.offset+now-entry.begin),duration:entry.duration,known:true,audible:true});
-            }else if(!entry){waiting=true;notify(started?'Buffering next explanation':'Preparing voice');}
+              notify('Teaching');onProgress?.(entry,{seconds:Math.min(entry.duration,entry.offset+now-entry.begin),duration:entry.duration,known:true,audible:true});
+            }else if(!entry){notify(started?'Buffering next explanation':'Preparing voice');}
             if(done&&!scheduled.length&&!ready.length)finish(failure);
           }catch(e){this.cancelTurnWithError(e);}
         };
