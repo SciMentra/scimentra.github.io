@@ -150,3 +150,12 @@ test('student tutor entry is internal and isolated from teacher API and identity
   assert.match(ui,/q\('question'\).closest\('section'\).hidden=true/);
   assert.match(page,/case "practice-me":\s*return buildPracticeMePrompt/);
 });
+
+test('student preview presents only parent-owned connection and no credential entry',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
+  assert.match(ui,/Parent API Connection/);assert.match(ui,/Parent-owned API only/);
+  const parent=ui.slice(ui.indexOf("const parentPanel="),ui.indexOf("const notice="));
+  assert.match(parent,/credentials:'omit'/);assert.doesNotMatch(parent,/G\.call|G\.mount|X-Teacher-Token|apiKey:|type='password'/);
+  assert.match(parent,/Do not enter an API key here yet/);
+});
