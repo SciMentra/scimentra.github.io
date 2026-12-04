@@ -133,7 +133,7 @@
             if(!user){pilot.available=pilot.connected=false;privacy.hidden=true;resetPilot();renderPilot();parentState.textContent='Sign in to register your parent account.';return;}
             try{const data=await parentRequest();if(closed||own!==parentVersion)return;
               summary.textContent=data.adultPilotConnected?'Parent API Connection · Connected (test)':data.registered?'Parent API Connection · Registered':'Parent API Connection · Signed in';
-              parentState.textContent=data.adultPilotConnected?'Connected.':data.adultPilotAvailable?'Get your API key and paste it below.':data.registered?'Parent account registered. Prepared lessons are available. Live AI is not enabled yet.':data.registrationAvailable?'Complete your one-time parent registration.':'Parent registration is not available for this account.';
+              parentState.textContent=data.adultPilotConnected?'Connected.':data.adultPilotAvailable?'Get your API key and paste it below.':data.registered?'Parent account registered. Prepared lessons are available. Live AI is not enabled yet.':data.registrationAvailable?'Complete your one-time parent registration.':data.existingTeacherConnection?'This account is connected to Teacher Mentor. Use a separate parent account or request dual-role access.':'Parent registration is not available for this account.';
               registerBox.hidden=data.registrationAvailable!==true;
               if(data.registered&&!data.adultPilotAvailable)details.open=false;
               pilot.available=data.adultPilotAvailable===true;pilot.connected=data.adultPilotConnected===true;if(!pilot.available||!pilot.connected&&pilot.active)resetPilot();privacy.hidden=!pilot.available;renderPilot();
