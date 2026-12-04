@@ -48,5 +48,71 @@
     if(/chem/i.test(scope.subject)&&['structure of an atom','structure of the atom','atomic structure'].includes(chapter)&&['structure of an atom','atomic structure overview','chapter overview'].includes(topic))source=lessons.atom;
     return source?{version:1,title:scope.subtopic,subtopic:scope.subtopic,prepared:true,stages:source.map(s=>({...s,diagram:s.diagram.map(d=>({...d}))}))}:null;
   }
-  global.SciMentraPreparedScience=Object.freeze({get,lessons});
+  // Student-facing, packaged example: no credentials or provider call.
+  function patternLesson(scope){
+    const norm=global.SciMentraMentorContract.norm;
+    if(!/(^|\s)6(?:th)?(?:\s|$)/i.test(scope.className)||!/math/i.test(scope.subject)||!['introduction to algebra','inroduction to algebra'].includes(norm(scope.chapter))||norm(scope.subtopic)!=='pattern making rules')return null;
+    const make=(heading,parts,kind='concept',diagram=[])=>{
+      const actions=parts.map(([line,narration,indices=[]],i)=>({narration,diagram:indices,lines:[i]}));
+      return {heading,board:parts.map(p=>p[0]).join('\n'),narration:actions.map(a=>a.narration).join(' '),kind,diagram,actions};
+    };
+    const squareRow=count=>{
+      const lines=[],add=(x1,y1,x2,y2)=>lines.push({kind:'line',x1,y1,x2,y2,color:'yellow'});
+      const x=30,y=75,w=65;
+      add(x,y,x,y+w);
+      for(let i=0;i<count;i++){const a=x+i*w,b=a+w;add(a,y,b,y);add(a,y+w,b,y+w);add(b,y,b,y+w);}
+      return lines;
+    };
+    const two=squareRow(2);
+    const stages=[
+      make('Recognise a pattern',[
+        ['2, 4, 6, 8, ...','Observe these numbers. Each new number is two more than the previous number.'],
+        ['Next: 8 + 2 = 10','We add two to eight. The next number is ten.'],
+        ['Rule: 2 × n','If n is the position starting from one, the number at that position is two times n.']
+      ]),
+      make('Position and rule',[
+        ['Position n: 1, 2, 3, 4','The letter n represents the position. We start counting at one.'],
+        ['Value: 2, 4, 6, 8','At position one, two times one is two. At position two, two times two is four.'],
+        ['At n = 10: 2 × 10 = 20','The rule lets us find the tenth number directly, without listing every earlier number.']
+      ]),
+      make('A matchstick pattern',[
+        ['1 square: 4 sticks','One square needs four matchsticks. Let us draw it.',[0,1,2,3]],
+        ['2 squares: 4 + 3 = 7','A second square shares one side with the first, so we add only three sticks.',[4,5,6]]
+      ],'concept',two),
+      make('Find the general rule',[
+        ['n squares in a row','Suppose n is the number of connected squares, with n at least one.'],
+        ['4 + 3 × (n − 1)','The first square uses four sticks. Each of the remaining n minus one squares adds three.'],
+        ['= 3n + 1','Four plus three n minus three simplifies to three n plus one.']
+      ]),
+      make('Worked example 1: five squares',[
+        ['n = 5','Find the matchsticks needed for five squares in a single connected row.'],
+        ['3n + 1 = 3 × 5 + 1','Substitute five for n in the matchstick rule.'],
+        ['= 15 + 1 = 16','Multiply three by five, then add one. We need sixteen matchsticks.'],
+        ['Check: 4 + 3 × 4 = 16','Check using four sticks for the first square and three for each of the four new squares. The answer agrees.']
+      ],'worked-example'),
+      make('A second number pattern',[
+        ['5, 8, 11, 14, ...','This sequence starts at five and increases by three at each step.'],
+        ['At position n: 5 + 3(n − 1)','There are n minus one steps from the first number to the number at position n.'],
+        ['= 3n + 2','Simplifying the expression gives three n plus two.']
+      ]),
+      make('Worked example 2: find term 12',[
+        ['n = 12','Find the twelfth number of the sequence five, eight, eleven, fourteen, and so on.'],
+        ['3n + 2 = 3 × 12 + 2','Use the rule we found. Replace n with twelve.'],
+        ['= 36 + 2 = 38','Multiplying three by twelve gives thirty-six. Add two to get thirty-eight.'],
+        ['Check: 5 + 11 × 3 = 38','From position one to position twelve there are eleven steps of three. The check gives the same answer.']
+      ],'worked-example'),
+      make('Check a proposed rule',[
+        ['Rule: 3n + 1, n = 1','Test our square rule at the first position.'],
+        ['3 × 1 + 1 = 4','It gives four sticks, which matches one square.'],
+        ['4n is wrong for shared sides','Four n would count each shared side twice. Always check how the pattern grows.']
+      ],'misconception'),
+      make('Recap',[
+        ['Observe the pattern','Identify what changes from one position to the next.'],
+        ['Write a rule using n','Use a variable for the position or number of figures.'],
+        ['Substitute and check','Replace n with the required number and check the rule against known cases.']
+      ],'recap')
+    ];
+    return global.SciMentraMentorContract.validate({version:1,title:scope.subtopic,subtopic:scope.subtopic,stages},scope);
+  }
+  global.SciMentraPreparedScience=Object.freeze({get,lessons,patternLesson});
 })(typeof window!=='undefined'?window:globalThis);
