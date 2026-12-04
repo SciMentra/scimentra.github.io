@@ -154,10 +154,10 @@ test('student tutor entry is internal and isolated from teacher API and identity
 test('student preview gates credential entry behind the adult-only approved test',async()=>{
   const {readFile}=await import('node:fs/promises');
   const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8');
-  assert.match(ui,/Parent API Connection/);assert.match(ui,/Parent-owned API only/);
+  assert.match(ui,/Parent API Connection/);assert.match(ui,/Connect Parent AI/);
   const parent=ui.slice(ui.indexOf("const parentPanel="),ui.indexOf("const notice="));
   assert.match(parent,/credentials:'omit'/);assert.doesNotMatch(parent,/G\.call|G\.mount|X-Teacher-Token|apiKey:|type='password'/);
-  assert.match(parent,/Do not enter an API key here yet/);assert.match(parent,/pilotBox.hidden=!pilot.available/);assert.match(parent,/adult.checked&&cost.checked/);assert.match(parent,/testSave.onclick/);
+  assert.match(parent,/Get API Key/);assert.match(parent,/Sign in with Google/);assert.match(parent,/Test Connection & Save/);assert.match(parent,/Change Key/);assert.match(parent,/pilotBox.hidden=!pilot.available/);assert.match(parent,/pilot.available&&consentCheck.checked/);assert.match(parent,/adultOnly:true,costConsent:true/);assert.match(parent,/testSave.onclick/);
 });
 
 test('parent panel is collapsed by default and uses an isolated transient sign-in',async()=>{
