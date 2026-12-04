@@ -103,7 +103,10 @@ test('teacher entry has one integrated button; legacy teacher activation and red
   assert.doesNotMatch(html, /Start Teacher Mentoring|Live ChatGPT Mentor|buildTeacherMentorPrompt|teacher-mentor-live/);
   const branch = html.slice(html.indexOf('if (tool === "teacher-mentor")'), html.indexOf('const prompt = buildPrompt(tool)'));
   assert.match(branch, /SciMentraTeacherMentor.open/); assert.doesNotMatch(branch, /openChatGPT/);
-  assert.match(html, /buildPersonalTutorPrompt/);
+  assert.equal((html.match(/data-tool="personal-tutor"/g) || []).length,1);
+  assert.doesNotMatch(html,/buildPersonalTutorPrompt/);
+  const student = html.slice(html.indexOf('if (tool === "personal-tutor")'),html.indexOf('if (tool === "teacher-mentor")'));
+  assert.match(student,/SciMentraPersonalTutor.open/);assert.doesNotMatch(student,/openChatGPT|getIdToken/);
 });
 
 const connectionRequest = (method, uid, apiKey) => new Request('https://mentor.test/connection', {method,headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true,uid)},...(method==='POST'?{body:JSON.stringify({apiKey})}:{})});
