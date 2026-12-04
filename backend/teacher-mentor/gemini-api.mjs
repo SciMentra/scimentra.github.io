@@ -31,7 +31,7 @@ export async function callRoute(env, fetcher, key, route, {input, system='', sch
   }
   let response;
   try { response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)}); }
-  catch (_) { throw new ProviderError(503,'The Gemini request timed out or could not connect.'); }
+  catch (cause) { const timedOut=cause?.name==='TimeoutError'||cause?.name==='AbortError';const error=new ProviderError(503,timedOut?'The Gemini request exceeded its time limit.':'The Gemini connection could not be established.');error.timedOut=timedOut;throw error; }
   if (!response.ok) {
     await response.body?.cancel().catch(()=>{});
     throw new ProviderError(response.status, 'Google HTTP '+response.status+' — '+({400:'check the model and request settings',401:'check the API key',402:'the project requires credits',403:'check project verification, permissions and API restrictions',404:'this model or API is unavailable',429:'the project quota or rate limit was reached',503:'the service is temporarily unavailable'}[response.status] || 'the request failed')+'.');
@@ -46,8 +46,10 @@ export async function generateText(env, fetcher, key, options, preferred, budget
   const choices=routes(env,preferred);
   for (let i=0;i<choices.length && Date.now()<end;i++) {
     // A structured visual lesson is much larger than the short connection probe.
-    // Keep both generation passes within the browser's 150-second request limit.
-    const routeTimeout=options.schema?55000:20000;
+    // Long structured lessons need a meaningful per-attempt budget. Do not start
+    // another large request with only a few seconds left.
+    const remaining=end-Date.now();if(i>0&&options.schema&&remaining<20000)break;
+    const routeTimeout=options.schema?90000:20000;
     try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(routeTimeout,Math.max(1,end-Date.now()))); }
     catch(error) {
       last=error;
@@ -57,7 +59,7 @@ export async function generateText(env, fetcher, key, options, preferred, budget
       if (![400,404,408,500,502,503,504].includes(error.status)) throw error;
       // Retry a proven teacher route once after a quick transient failure, before
       // moving to models that this project has not yet successfully generated with.
-      if(i===0 && preferred && choices[0].model===preferred.model && choices[0].api===preferred.api && [408,500,503,504].includes(error.status) && end-Date.now()>10000)choices.splice(1,0,{...choices[0]});
+      if(i===0 && !error.timedOut && preferred && choices[0].model===preferred.model && choices[0].api===preferred.api && [408,500,503,504].includes(error.status) && end-Date.now()>10000)choices.splice(1,0,{...choices[0]});
       if (i+1<choices.length && [408,500,503,504].includes(error.status)) await new Promise(resolve=>setTimeout(resolve,Math.min(1000,150*2**i)+Math.floor(Math.random()*100)));
     }
   }
