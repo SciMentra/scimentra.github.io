@@ -2,6 +2,7 @@
 (function(global){
   'use strict';
   const bytes64=bytes=>{let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value);};
+  function bounded(promise,ms,fallback){let timer;return Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]).finally(()=>clearTimeout(timer));}
   function wav(chunks,rate){
     const length=chunks.reduce((n,c)=>n+c.length,0),buffer=new ArrayBuffer(44+length),view=new DataView(buffer),out=new Uint8Array(buffer);
     const text=(at,s)=>{for(let i=0;i<s.length;i++)view.setUint8(at+i,s.charCodeAt(i));};
@@ -40,11 +41,13 @@
     }
     send(value){if(this.ws?.readyState!==1)throw Error('The live voice session is not connected.');this.ws.send(JSON.stringify(value));}
     async message(value){
+      if(value.goAway)this.reconnectAfterTurn=true;
       if(value.error)throw Error('Gemini Live could not complete this request. Check your project quota and try again.');
       if(value.toolCall?.functionCalls){
         for(const call of value.toolCall.functionCalls){
           let response;
           try{
+            if(this.turn?.captureOnly)throw Error('Narration only.');
             if(call.name==='select_subtopic'){
               if(!Number.isInteger(call.args?.number) || call.args.number<1 || !this.o.onSelectTopic)throw Error('Invalid subtopic.');
               response={result:'switching'};setTimeout(()=>this.o.onSelectTopic(call.args.number),0);
@@ -59,7 +62,7 @@
       }
       const content=value.serverContent;
       if(!content)return;
-      if(content.interrupted){this.clearAudio();this.cancelTurn();this.o.onInterruption?.();}
+      if(content.interrupted){if(this.turn?.captureOnly){this.fail(Error('Gemini interrupted the narration. Resume the class to retry.'));return;}this.clearAudio();this.cancelTurn();this.o.onInterruption?.();}
       if(content.inputTranscription?.text)this.o.onInputTranscript?.(content.inputTranscription.text);
       if(content.outputTranscription?.text)this.o.onTranscript?.(content.outputTranscription.text);
       for(const part of content.modelTurn?.parts || [])if(part.inlineData?.data)this.queue(part.inlineData.data,part.inlineData.mimeType);
@@ -124,7 +127,7 @@
       this.cancelTurn();
       const ticket=this.turnTicket,check=()=>{if(ticket!==this.turnTicket){const error=Error('Voice session cancelled.');error.cancelled=true;throw error;}};
       const owner=this.o.getOwner?.();
-      let saved=key?this.cueCache.get(String(owner||'')+'|'+key):null;try{if(!saved&&key&&this.o.store&&(!this.o.getOwner||this.o.store.owner===owner))saved=await this.o.store.getAudio(key);}catch(_){}
+      let saved=key?this.cueCache.get(String(owner||'')+'|'+key):null;try{if(!saved&&key&&this.o.store&&(!this.o.getOwner||this.o.store.owner===owner))saved=await bounded(this.o.store.getAudio(key),2500,null);}catch(_){}
       check();const offset=Math.max(0,Math.min(3600,Number(offsetSeconds)||0));
       if(this.o.getOwner && owner!==this.o.getOwner())throw Error('Your teacher account changed. Play starts a fresh voice session.');
       if(saved){
@@ -191,6 +194,84 @@
         }catch(error){this.cancelTurnWithError(error);}
       });
     }
+    // Separate the Gemini capture session from the playback clock. Generating a
+    // new cue must never cancel the currently audible source.
+    async playRolling(scope,entries,prepare,{onProgress,onState}={}){
+      const ticket=this.turnTicket;await this.unlock();
+      if(ticket!==this.turnTicket){const e=Error('Voice session cancelled.');e.cancelled=true;throw e;}
+      this.stop();
+      const audio=this.audio,capture=new LiveAudio({requestToken:this.o.requestToken,store:this.o.store,getOwner:this.o.getOwner});
+      capture.audio=audio;capture.recordingDestination=this.recordingDestination;
+      capture.cueCache=this.cueCache;
+      this.rollingCapture=capture;
+      let ready=[],scheduled=[],produced=0,done=false,failure=null,end=0,started=false,waiting=true,lastState='',suspendedAt=0;
+      return new Promise((resolve,reject)=>{
+        const turn=this.turn={resolve,reject,chunks:[],complete:false,started:false};
+        const alive=()=>this.turn===turn;
+        const notify=(state)=>{const msg=state+' · '+produced+' of '+entries.length+' voice segments ready';if(msg!==lastState){lastState=msg;onState?.({state,produced,total:entries.length,message:msg});}};
+        const finish=error=>{
+          if(!alive())return;
+          clearInterval(turn.progressTimer);this.turn=null;this.end=0;
+          if(this.rollingCapture===capture)this.rollingCapture=null;
+          capture.stop();ready=[];scheduled=[];
+          if(error)reject(error);else resolve();
+        };
+        const ahead=()=>Math.max(0,end-audio.currentTime)+ready.reduce((n,e)=>n+Math.max(0,e.buffer.duration-e.offset),0);
+        const scheduleReady=()=>{
+          if(!ready.length)return;
+          if(!scheduled.length&&end<=audio.currentTime){
+            if(!done&&ready.length<2&&ahead()<8)return;
+            end=audio.currentTime+.06;
+          }
+          while(ready.length){
+            const entry=ready.shift(),duration=entry.buffer.duration;
+            if(entry.offset>=duration){onProgress?.(entry,{seconds:duration,duration,known:true,audible:false});continue;}
+            const begin=Math.max(end,audio.currentTime+.015),finishAt=begin+duration-entry.offset;
+            const source=audio.createBufferSource();source.buffer=entry.buffer;source.connect(audio.destination);source.connect(this.recordingDestination);
+            this.sources.add(source);source.onended=()=>{this.sources.delete(source);try{source.disconnect();}catch(_){}};
+            source.start(begin,entry.offset);scheduled.push({...entry,begin,finishAt,duration});end=finishAt;this.end=end;started=true;
+          }
+        };
+        const tick=()=>{
+          if(!alive())return;
+          try{
+            if(audio.state==='suspended'){
+              if(!suspendedAt)suspendedAt=Date.now();
+              notify('Audio paused by browser');
+              if(Date.now()-suspendedAt>15000)this.cancelTurnWithError(Error('The browser suspended audio. Tap Play class to resume.'));
+              return;
+            }suspendedAt=0;
+            const now=audio.currentTime;
+            while(scheduled.length&&now>=scheduled[0].finishAt){
+              const entry=scheduled.shift();onProgress?.(entry,{seconds:entry.duration,duration:entry.duration,known:true,audible:false});
+              if(!alive())return;
+            }
+            scheduleReady();
+            if(!alive())return;
+            const entry=scheduled[0];
+            if(entry&&now>=entry.begin){
+              waiting=false;notify('Teaching');onProgress?.(entry,{seconds:Math.min(entry.duration,entry.offset+now-entry.begin),duration:entry.duration,known:true,audible:true});
+            }else if(!entry){waiting=true;notify(started?'Buffering next explanation':'Preparing voice');}
+            if(done&&!scheduled.length&&!ready.length)finish(failure);
+          }catch(e){this.cancelTurnWithError(e);}
+        };
+        turn.progressTimer=setInterval(tick,25);
+        (async()=>{
+          try{
+            notify('Preparing voice');
+            for(const entry of entries){
+              while(alive()&&ahead()>25)await new Promise(r=>setTimeout(r,100));
+              if(!alive())return;
+              const buffer=await prepare(capture,entry);
+              if(!alive())return;
+              if(!buffer||!Number.isFinite(buffer.duration)||buffer.duration<=0)throw Error('Gemini returned empty narration.');
+              const offset=Math.max(0,Math.min(buffer.duration,Number(entry.offset)||0));
+              ready.push({...entry,buffer,offset});produced++;tick();
+            }
+          }catch(e){failure=e;}finally{done=true;if(alive())tick();}
+        })();
+      });
+    }
     async ask(scope,question){await this.open(scope);this.cancelTurn();this.send({clientContent:{turns:[{role:'user',parts:[{text:question}]}],turnComplete:true}});}
     async listen(scope){
       await this.open(scope);this.cancelTurn();
@@ -208,9 +289,9 @@
     }
     stopListening(){const mic=this.microphone;if(!mic)return;this.microphone=null;clearTimeout(mic.timer);mic.stream.getTracks().forEach(t=>t.stop());mic.source.disconnect();mic.node.disconnect();mic.mute.disconnect();if(this.ws?.readyState===1)this.send({realtimeInput:{audioStreamEnd:true}});this.o.onState?.('Preparing a spoken explanation…');}
     clearAudio(){for(const source of this.sources){try{source.stop();}catch(_){}}this.sources.clear();this.end=0;}
-    cancelTurn(){this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);const error=Error('Voice session cancelled.');error.cancelled=true;turn.reject(error);}this.clearAudio();}
+    cancelTurn(){if(this.rollingCapture){const capture=this.rollingCapture;this.rollingCapture=null;capture.stop();}this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);const error=Error('Voice session cancelled.');error.cancelled=true;turn.reject(error);}this.clearAudio();}
     fail(error){this.cancelTurnWithError(error);this.o.onError?.(error);}
-    cancelTurnWithError(error){this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);turn.reject(error);}this.clearAudio();}
+    cancelTurnWithError(error){if(this.rollingCapture){const capture=this.rollingCapture;this.rollingCapture=null;capture.stop();}this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);turn.reject(error);}this.clearAudio();}
     stop(){this.stopListening();this.epoch++;this.cancelTurn();if(this.ws){this.ws.onclose=this.ws.onerror=this.ws.onmessage=null;this.ws.close();this.ws=null;}this.opening=null;}
     async close(){this.stop();if(this.audio && this.audio.state!=='closed')await this.audio.close();}
   }
