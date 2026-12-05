@@ -22,8 +22,15 @@
     if (!a.currentUser) throw Error("Sign in with your personal Google account inside Teacher Mentor.");
     return a.currentUser.getIdToken();
   }
+  function transportError(){
+    const offline=global.navigator?.onLine===false;
+    const error=Error(offline?'Your device is offline. Reconnect to update Teacher Mentor.':'The Teacher Mentor service could not be reached. Please retry.');
+    error.network=true;error.offline=offline;error.retryable=true;return error;
+  }
   async function request(method, data) {
-    const response = await fetch(endpoint("/connection"), {method, headers:{"X-Teacher-Token":await token(), ...(data?{"Content-Type":"application/json"}:{})}, ...(data?{body:JSON.stringify(data)}:{}), cache:"no-store",signal:AbortSignal.timeout(65000)});
+    let response;
+    try{response = await fetch(endpoint("/connection"), {method, headers:{"X-Teacher-Token":await token(), ...(data?{"Content-Type":"application/json"}:{})}, ...(data?{body:JSON.stringify(data)}:{}), cache:"no-store",signal:AbortSignal.timeout(65000)});}
+    catch(cause){if(cause instanceof TypeError||cause.code==='auth/network-request-failed')throw transportError();throw cause;}
     const result = await response.json();
     if (!response.ok) throw Error(result.message || "Gemini connection failed.");
     return result;
@@ -89,11 +96,11 @@
       const school=typeof profile.getIdToken==='function'?await profile.getIdToken():null;
       const teacherToken=await token();if(signal.aborted)throw signal.reason;
       const response=await fetch(endpoint(path),{method,headers:{'X-Teacher-Token':teacherToken,...(profile.adminPreview?{'X-Mentor-Preview':'1'}:{}),...(school?{Authorization:'Bearer '+school}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),cache:'no-store',signal});
-      let result;try{result=await response.json();}catch(error){if(signal.aborted)throw signal.reason;throw Error('Teacher Mentor returned an unreadable response (HTTP '+response.status+').');}
-      if(!response.ok){const error=Error(result.message||'Teacher Mentor could not complete this request.');error.status=response.status;throw error;}return result;
+      let result;try{result=await response.json();}catch(cause){if(signal.aborted)throw signal.reason;const error=Error('Teacher Mentor returned an unreadable response (HTTP '+response.status+').');error.status=response.status;error.retryable=response.ok||[408,429,500,502,503,504].includes(response.status);throw error;}
+      if(!response.ok){const error=Error(result.message||'Teacher Mentor could not complete this request.');error.status=response.status;error.retryable=[408,429,500,502,503,504].includes(response.status);throw error;}return result;
     };
     try{return await Promise.race([run(),aborted]);}
-    catch(cause){if(signal.aborted){const error=Error(signal.reason?.name==='TimeoutError'?'Lesson preparation exceeded its time limit. Try again later.':'Preparation cancelled.');error.cancelled=signal.reason?.name!=='TimeoutError';throw error;}if(cause instanceof TypeError)throw Error('Could not connect to Teacher Mentor. Check your internet connection.');throw cause;}
+    catch(cause){if(signal.aborted){const timedOut=signal.reason?.name==='TimeoutError';const error=Error(timedOut?(isLesson?'Lesson preparation exceeded its time limit. Try again later.':'Teacher Mentor did not respond in time. Please retry.'):'Preparation cancelled.');error.cancelled=!timedOut;error.retryable=timedOut;throw error;}if(cause instanceof TypeError||cause.code==='auth/network-request-failed')throw transportError();throw cause;}
     finally{clearTimeout(timeout);externalSignal?.removeEventListener('abort',cancel);signal.removeEventListener('abort',onAbort);}
   }
   function videoURL(id,secret,download=false){if(!/^[a-f0-9]{32}$/.test(id)||!/^[a-f0-9]{64}$/.test(secret))throw Error('The saved video link is invalid.');return endpoint('/videos/'+id+'/media')+'?token='+secret+(download?'&download=1':'');}
