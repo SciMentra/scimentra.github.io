@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {captureNarration,stretchPCM,speechConfig,voiceProfile} from '../backend/teacher-mentor/teacher-voice.mjs';
 import {deployArguments} from '../scripts/deploy-teacher-mentor.mjs';
+import '../scimentra-mentor-contract.js';
 import '../scimentra-live-audio.js';
 const {LiveAudio}=globalThis.SciMentraLiveAudio;
 const flush=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
@@ -56,6 +57,27 @@ test('cancelling while microphone permission is pending closes a late stream',as
   const f=microphoneFixture(t);let permission,connect;
   f.permission=new Promise(resolve=>{permission=resolve;});const voice=new LiveAudio({});voice.audio=f.audio;voice.unlock=async()=>{};voice.open=()=>new Promise(resolve=>{connect=resolve;});
   const pending=voice.listen({});voice.stop();permission(f.stream);connect();await pending;assert.equal(f.stops,1);assert.equal(voice.microphone,null);
+});
+test('manual microphone turns retain the complete question and end only when Finish is pressed',async t=>{
+  const f=microphoneFixture(t),sent=[];let connect;
+  const voice=new LiveAudio({});voice.audio=f.audio;voice.unlock=async()=>{};voice.manualActivity=true;voice.open=()=>new Promise(resolve=>{connect=()=>{voice.ws={readyState:1,send:text=>sent.push(JSON.parse(text)),close(){}};resolve();};});
+  await voice.listen({});f.node.port.onmessage({data:new Int16Array([250,-250]).buffer});voice.stopListening();connect();await flush();
+  assert.deepEqual(sent.map(s=>Object.keys(s.realtimeInput)[0]),['activityStart','audio','activityEnd']);assert.ok(sent.every(s=>!s.realtimeInput.audioStreamEnd));voice.stop();
+});
+test('closing a voice question releases the microphone without submitting a partial question',async t=>{
+  const f=microphoneFixture(t),sent=[];
+  const voice=new LiveAudio({});voice.audio=f.audio;voice.unlock=async()=>{};voice.manualActivity=true;voice.open=async()=>{voice.ws={readyState:1,send:text=>sent.push(JSON.parse(text)),close(){}};};
+  await voice.listen({});await flush();voice.stop();assert.equal(f.stops,1);assert.deepEqual(sent.map(s=>Object.keys(s.realtimeInput)[0]),['activityStart']);
+});
+test('a replaced voice turn cannot emit late board responses, transcript or audio',async()=>{
+  let finishBoard,heard=0;const sent=[],voice=new LiveAudio({onBoard:()=>new Promise(resolve=>{finishBoard=resolve;}),onTranscript:()=>heard++});
+  voice.scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Algebra',subtopic:'Equations'};voice.ws={readyState:1,send:text=>sent.push(text)};
+  const pending=voice.message({toolCall:{functionCalls:[{name:'show_board',id:'old-question',args:{heading:'Old equation',board:'x = 7',narration:'The old answer is seven.',kind:'concept',diagram:[]}}]},serverContent:{outputTranscription:{text:'Old answer'},modelTurn:{parts:[{inlineData:{mimeType:'audio/pcm;rate=8000',data:Buffer.from(tone()).toString('base64')}}]}}},voice.epoch);
+  await flush();assert.equal(typeof finishBoard,'function');voice.epoch++;finishBoard();await pending;assert.equal(heard,0);assert.equal(sent.length,0);assert.equal(voice.sources.size,0);
+});
+test('an unanswered text question cannot start after it has been closed or replaced',async()=>{
+  let connect;const voice=new LiveAudio({});voice.open=()=>new Promise(resolve=>{connect=resolve;});
+  const pending=voice.ask({},'An old question');const rejected=assert.rejects(pending,error=>error.cancelled===true);voice.stop();connect();await rejected;
 });
 test('build deployment publishes only main and validates every other branch without publishing',()=>{
   assert.equal(deployArguments('main').includes('--dry-run'),false);

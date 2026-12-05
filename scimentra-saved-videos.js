@@ -43,7 +43,7 @@
           <div class="tm-video-buttons">${iconButton('rewind','Back 10 seconds','rewind','disabled')}${iconButton('play','Play video','play','disabled')}${iconButton('forward','Forward 10 seconds','forward','disabled')}${iconButton('next','Next subtopic','next','disabled')}${iconButton('showChat','Ask a question','chat','disabled aria-expanded="false"')}${iconButton('askVoice','Ask by voice','mic','disabled aria-pressed="false"')}${iconButton('full','Full screen','full','disabled')}</div>
         </div>
       </div>
-      <section class="tm-video-question" data-v="chat" aria-label="Ask the teacher" hidden><div class="tm-video-question-heading"><strong>Ask the teacher</strong>${iconButton('closeChat','Close question panel','close')}</div><div class="tm-video-messages" data-v="messages" aria-live="polite"></div><div class="tm-video-compose"><label class="tm-sr-only" for="tm-video-question">Your question</label><textarea id="tm-video-question" data-v="question" rows="2" maxlength="1500" placeholder="Ask about the current explanation or example…"></textarea>${iconButton('send','Send question','send','disabled')}</div></section><div data-v="chatHome"></div>
+      <section class="tm-video-question" data-v="chat" aria-label="Teacher explanation" hidden><div class="tm-video-question-heading"><strong>Teacher explanation</strong>${iconButton('closeChat','Close question panel','close')}</div><div class="tm-explanation-content" data-v="explanationContent"><div class="tm-video-messages" data-v="messages" aria-live="polite"></div><details class="tm-popup-board" data-v="questionBoard" hidden><summary>Board work</summary></details></div><p class="tm-popup-state" data-v="questionState" role="status"></p><div class="tm-video-compose"><label class="tm-sr-only" for="tm-video-question">Your question</label><textarea id="tm-video-question" data-v="question" rows="2" maxlength="1500" placeholder="Ask about the current explanation or example…"></textarea>${iconButton('popupVoice','Ask by voice','mic','disabled aria-pressed="false"')}${iconButton('send','Send question','send','disabled')}</div></section><div data-v="chatHome"></div>
       <details class="tm-video-saved" data-v="saved"><summary>My saved videos</summary><div class="tm-video-library-actions">${iconButton('refresh','Refresh saved videos','refresh')}</div><div data-v="library"></div></details>
     </section>`;
     document.body.appendChild(overlay);
@@ -53,7 +53,7 @@
     for(const [name,value] of [['School',profile.schoolName],['Class',context.className],['Subject',context.subject],['Chapter',context.chapter]])if(value){const p=document.createElement('p');p.textContent=name+': '+value;q('context').appendChild(p);}
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));
     q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-    let closed=false,selected='',active=null,manifest=null,permit=null,library=[],poll=null,epoch=0,loading=false,asking=false,bookmark=0,answerBubble=null,voiceBubble=null,owner=G.uid(),navigation;
+    let closed=false,selected='',active=null,manifest=null,permit=null,library=[],poll=null,epoch=0,loading=false,asking=false,bookmark=0,answerBubble=null,voiceBubble=null,owner=G.uid(),navigation,questionSerial=0,lastClarification=null;
     let statusKind='',pollFailures=0,libraryRequest=null,libraryUpdated=0,micStarting=false,scrubbing=false,resumeAfterSeek=false,controlsTimer=null,voiceUpdate=false;
     const call=(path,data,method='POST')=>G.call(path,data,profile,method);
     const scope=()=>C.scope({...context,subtopic:selected,language:q('language').value,duration:'complete'});
@@ -68,17 +68,22 @@
     }
     function setIcon(name,label,shape){const button=q(name);if(button.getAttribute('aria-label')!==label){button.setAttribute('aria-label',label);button.title=label;button.innerHTML=icon(shape);}}
     const board=global.SciMentraChalkBoard.create(q('board'));
+    const questionSVG=q('board').cloneNode(true);questionSVG.removeAttribute('data-v');questionSVG.removeAttribute('hidden');questionSVG.setAttribute('aria-label','Clarification board');q('questionBoard').append(questionSVG);
+    const clarificationBoard=global.SciMentraChalkBoard.create(questionSVG);
+    const explanation=global.SciMentraExplanationPopup.mount(q('chat'),{closeButton:q('closeChat'),content:q('explanationContent'),onDismiss:()=>dismissQuestion()});
     const live=new global.SciMentraLiveAudio.LiveAudio({
-      requestToken:value=>call('/live-token',{...value,subtopics:headings,...(active&&manifest?{videoContext:{id:active.id,seconds:bookmark}}:{})}),getOwner:()=>G.uid(),
-      onTranscript:text=>{if(!asking||closed)return;if(!answerBubble)answerBubble=message('Teacher Mentor','');answerBubble.textContent+=text;q('caption').textContent=P.captionCues(answerBubble.textContent).at(-1)?.text||'';q('messages').scrollTop=q('messages').scrollHeight;},
-      onInputTranscript:text=>{if(!asking||closed)return;if(!voiceBubble)voiceBubble=message('You','');voiceBubble.textContent+=text;},
-      onBoard:async stage=>{if(!asking||closed)return;media.hidden=true;q('board').removeAttribute('hidden');board.prepare(stage);board.finish();q('board').querySelector('[data-tm=heading]').textContent=stage.heading;q('board').querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;if(full())q('chat').hidden=true;controls();},
+      requestToken:value=>call('/live-token',{...value,subtopics:headings,...(active&&manifest?{videoContext:{id:active.id,seconds:bookmark}}:{}),...(lastClarification?.id===active?.id?{previousClarification:{question:lastClarification.question,answer:lastClarification.answer}}:{})}),getOwner:()=>G.uid(),
+      onTranscript:text=>{if(!asking||closed)return;if(!answerBubble)answerBubble=message('Explanation','');answerBubble.textContent+=text;q('questionState').textContent='Explaining…';},
+      onInputTranscript:text=>{if(!asking||closed)return;if(!voiceBubble)voiceBubble=message('Your question','');voiceBubble.textContent+=text;},
+      onBoard:async stage=>{if(!asking||closed)return;clarificationBoard.prepare(stage);clarificationBoard.finish();questionSVG.querySelector('[data-tm=heading]').textContent=stage.heading;questionSVG.querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;q('questionBoard').hidden=false;q('questionBoard').open=true;controls();},
       onSelectTopic:number=>{if(headings[number-1]){q('topic').value=headings[number-1];select();}},
-      onMicrophoneChange:()=>{micStarting=false;controls();},onState:text=>status(text),onError:error=>{if(!closed&&!error.cancelled){haltVoice();failure(error);if(asking)message('Teacher Mentor',error.message);}},
-      onConversationEnd:()=>{if(closed)return;live.stopListening();controls();status('Press play to continue from the paused point.');},
-      onInterruption:()=>{answerBubble=null;voiceBubble=null;q('caption').textContent='';}
+      onMicrophoneChange:()=>{micStarting=false;controls();},onState:text=>{if(asking&&!closed)q('questionState').textContent=text;},onError:error=>{if(!closed&&asking&&!error.cancelled){haltVoice();q('questionState').textContent=error.message;controls();}},
+      onConversationEnd:()=>{if(closed||!asking)return;live.stopListening();if(voiceBubble?.textContent&&answerBubble?.textContent)lastClarification={id:active.id,question:voiceBubble.textContent.slice(0,1500),answer:answerBubble.textContent.slice(0,6000)};q('questionState').textContent='Ask another question, or close to return to your class.';controls();},
+      onInterruption:()=>{if(!asking)return;if(answerBubble)answerBubble.textContent='';q('questionBoard').hidden=true;clarificationBoard.clear();}
     });
-    function message(who,text){const row=document.createElement('p'),name=document.createElement('strong'),body=document.createElement('span');name.textContent=who+': ';body.textContent=text;row.append(name,body);q('messages').appendChild(row);return body;}
+    function message(who,text){const row=document.createElement('p'),name=document.createElement('strong'),body=document.createElement('span');name.textContent=who;body.textContent=text;row.append(name,body);q('messages').appendChild(row);return body;}
+    function clearQuestion(){questionSerial++;answerBubble=null;voiceBubble=null;q('messages').replaceChildren();q('questionState').textContent='';q('questionBoard').hidden=true;clarificationBoard.clear();}
+    function dismissQuestion(){questionSerial++;haltVoice();asking=false;explanation.hide();if(manifest)media.currentTime=bookmark;controls();status('');}
     function timeline(){
       const duration=Number.isFinite(media.duration)?media.duration:manifest?.duration||0,at=Math.max(0,media.currentTime||0);
       q('elapsed').textContent=P.clock(at);q('duration').textContent=P.clock(duration);q('seek').max=String(duration||1);
@@ -89,9 +94,9 @@
       const ready=!!manifest&&active?.status==='ready',working=active&&!['ready','failed','cancelled'].includes(active.status),failed=active&&['failed','cancelled'].includes(active.status);
       q('card').classList.toggle('is-ready',active?.status==='ready');q('create').hidden=!!failed||!!working||active?.status==='ready';q('create').disabled=loading||!selected||working;
       q('recreate').hidden=active?.status!=='ready'||voiceUpdate;q('recreate').disabled=loading;q('upgrade').hidden=!ready||!voiceUpdate;q('upgrade').disabled=loading;
-      for(const name of ['play','rewind','forward','showChat','send','askVoice','full'])q(name).disabled=!ready||loading;
-      q('askVoice').disabled||=micStarting&&!live.microphone;q('askVoice').setAttribute('aria-busy',String(micStarting));q('askVoice').setAttribute('aria-pressed',String(!!live.microphone));
-      setIcon('askVoice',live.microphone?'Finish question':'Ask by voice',live.microphone?'stop':'mic');
+      for(const name of ['play','rewind','forward','showChat','send','askVoice','popupVoice','full'])q(name).disabled=!ready||loading;
+      q('askVoice').disabled||=micStarting&&!live.microphone;q('popupVoice').disabled||=micStarting&&!live.microphone;q('askVoice').setAttribute('aria-busy',String(micStarting));q('askVoice').setAttribute('aria-pressed',String(!!live.microphone));
+      setIcon('askVoice',live.microphone?'Finish question':'Ask by voice',live.microphone?'stop':'mic');setIcon('popupVoice',live.microphone?'Finish question':'Ask by voice',live.microphone?'stop':'mic');q('popupVoice').setAttribute('aria-pressed',String(!!live.microphone));q('popupVoice').setAttribute('aria-busy',String(micStarting));
       setIcon('play',asking?'Resume video':!media.paused?'Pause video':media.currentTime>0&&!media.ended?'Resume video':'Play video',!asking&&!media.paused?'pause':'play');
       setIcon('full',full()?'Exit full screen':'Full screen',full()?'shrink':'full');
       q('showChat').setAttribute('aria-expanded',String(!q('chat').hidden));
@@ -106,7 +111,7 @@
       q('language').disabled=loading||working;q('topic').disabled=loading;D.sync(overlay);timeline();revealControls();
     }
     function haltVoice(){live.stop();micStarting=false;q('caption').textContent='';}
-    function reset(){epoch++;clearTimeout(poll);poll=null;loading=false;media.pause();media.removeAttribute('src');media.load();haltVoice();asking=false;manifest=null;permit=null;active=null;voiceUpdate=false;pollFailures=0;q('board').removeAttribute('hidden');media.hidden=true;board.clear();q('messages').replaceChildren();q('chat').hidden=true;restoreChat();status('');controls();}
+    function reset(){epoch++;clearTimeout(poll);poll=null;loading=false;media.pause();media.removeAttribute('src');media.load();haltVoice();asking=false;manifest=null;permit=null;active=null;voiceUpdate=false;pollFailures=0;q('board').removeAttribute('hidden');media.hidden=true;board.clear();lastClarification=null;clearQuestion();explanation.hide();restoreChat();status('');controls();}
     function matches(row){return C.key(row.scope)===C.key(scope());}
     async function select(){
       selected=q('topic').value;reset();if(!selected)return;const own=epoch;controls();
@@ -136,7 +141,7 @@
     }
     async function play(){
       if(!manifest||!permit)return;
-      if(asking){haltVoice();asking=false;q('chat').hidden=true;media.hidden=false;q('board').setAttribute('hidden','');media.currentTime=bookmark;controls();}
+      if(asking){dismissQuestion();}
       else if(!media.paused){media.pause();return;}
       try{
         haltVoice();q('board').setAttribute('hidden','');media.hidden=false;
@@ -147,16 +152,21 @@
         await media.play();status('');controls();
       }catch(error){failure(error);}
     }
-    function beginQuestion(){if(!manifest)return false;if(!asking)bookmark=media.currentTime;media.pause();haltVoice();asking=true;answerBubble=null;voiceBubble=null;controls();return true;}
-    async function ask(text){if(!text.trim()||!beginQuestion())return;message('You',text.trim());answerBubble=message('Teacher Mentor','');status('Preparing clarification…');try{await live.ask(manifest.scope,text.trim());}catch(error){failure(error);message('Teacher Mentor',error.message);}}
+    function beginQuestion(kind='voice'){
+      if(!manifest)return false;if(!asking)bookmark=media.currentTime;media.pause();haltVoice();clearQuestion();asking=true;q('question').value='';explanation.show();controls();return true;
+    }
+    async function ask(text){
+      text=text.trim();if(!text||!beginQuestion('text'))return;const own=questionSerial;voiceBubble=message('Your question',text);answerBubble=message('Explanation','');q('questionState').textContent='Preparing your explanation…';
+      try{await live.ask(manifest.scope,text);}catch(error){if(own===questionSerial&&asking&&!closed&&!error.cancelled)q('questionState').textContent=error.message;}
+    }
     async function microphone(){
       if(live.microphone){live.stopListening();controls();return;}
-      if(!beginQuestion())return;voiceBubble=message('You','');answerBubble=message('Teacher Mentor','');micStarting=true;controls();
-      try{await live.listen(manifest.scope);}catch(error){haltVoice();const text=error.name==='NotFoundError'?'No microphone was found. Type your question or connect a microphone.':error.name==='NotAllowedError'?'Microphone access was not allowed. Enable it for SciMentra or type your question.':error.message;status(text,'error');message('Teacher Mentor',text);}finally{micStarting=false;controls();}
+      if(!beginQuestion('voice'))return;const own=questionSerial;voiceBubble=message('Your question','');answerBubble=message('Explanation','');micStarting=true;q('questionState').textContent='Opening microphone…';controls();
+      try{await live.listen(manifest.scope);}catch(error){if(own!==questionSerial||closed||!asking)return;haltVoice();q('questionState').textContent=error.name==='NotFoundError'?'No microphone was found. Type your question below or connect a microphone.':error.name==='NotAllowedError'?'Microphone access was not allowed. Enable it for SciMentra or type your question below.':error.message;}finally{if(own===questionSerial&&!closed){micStarting=false;controls();}}
     }
-    function openChat(){if(!beginQuestion())return;q('chat').hidden=false;if(full()){q('shell').appendChild(q('chat'));q('chat').classList.add('tm-video-floating-question');}else q('chat').scrollIntoView({block:'nearest',behavior:'smooth'});controls();q('question').focus();}
-    function restoreChat(){if(!full()){q('chat').classList.remove('tm-video-floating-question');q('chatHome').before(q('chat'));}controls();}
-    function seek(seconds){if(!manifest)return;if(asking){haltVoice();asking=false;q('chat').hidden=true;media.hidden=false;q('board').setAttribute('hidden','');}media.currentTime=Math.max(0,Math.min(media.duration||manifest.duration,seconds));controls();}
+    function openChat(){if(!beginQuestion('text'))return;q('questionState').textContent='Ask about the explanation at your paused position.';q('question').focus();}
+    function restoreChat(){if(q('chat').parentElement!==overlay)overlay.append(q('chat'));q('chat').classList.remove('tm-video-floating-question');controls();}
+    function seek(seconds){if(!manifest)return;if(asking)dismissQuestion();media.currentTime=Math.max(0,Math.min(media.duration||manifest.duration,seconds));controls();}
     function renderLibrary(){
       q('library').replaceChildren();if(!library.length){q('library').textContent='No videos saved in this account yet.';return;}
       for(const row of library){
@@ -180,7 +190,7 @@
     q('seek').onpointerdown=()=>{scrubbing=true;resumeAfterSeek=!media.paused&&!asking;media.pause();};q('seek').oninput=()=>seek(Number(q('seek').value));
     const finishSeek=()=>{if(!scrubbing)return;scrubbing=false;if(resumeAfterSeek)play();timeline();};q('seek').onchange=finishSeek;q('seek').onpointerup=finishSeek;q('seek').onpointercancel=finishSeek;
     q('send').onclick=()=>{const text=q('question').value;q('question').value='';ask(text);};q('question').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();q('send').click();}};
-    q('askVoice').onclick=microphone;q('showChat').onclick=openChat;q('closeChat').onclick=()=>{q('chat').hidden=true;controls();q('showChat').focus();};
+    q('askVoice').onclick=q('popupVoice').onclick=microphone;q('showChat').onclick=openChat;q('closeChat').onclick=dismissQuestion;
     q('download').onclick=async()=>{try{const permission=await call('/videos/'+active.id+'/play',{}),a=document.createElement('a');a.href=mediaURL(permission.token,true);a.download=active.title.replace(/[^a-z0-9]+/gi,'_')+'.webm';a.referrerPolicy='no-referrer';a.click();}catch(error){failure(error);}};
     q('retry').onclick=()=>jobAction('retry');q('cancel').onclick=()=>jobAction('cancel');q('refresh').onclick=()=>refreshLibrary(true).catch(error=>failure(error));q('saved').ontoggle=()=>{if(q('saved').open)refreshLibrary().catch(error=>failure(error));};
     media.onplay=()=>{if(asking)media.pause();controls();};media.onpause=controls;media.onended=controls;media.ontimeupdate=timeline;media.onloadedmetadata=timeline;media.onerror=()=>{if(media.getAttribute('src'))status('The saved video could not load. Open it again from My saved videos.','error');};
@@ -188,10 +198,10 @@
     q('connection').addEventListener('gemini-identity',event=>{if(closed)return;if(owner!==event.detail.uid){owner=event.detail.uid;libraryRequest=null;libraryUpdated=0;reset();library=[];renderLibrary();}if(owner&&owner!=='local')refreshLibrary().then(()=>{if(selected&&!active){const row=library.find(matches);if(row)openJob(row).catch(error=>failure(error));}}).catch(error=>failure(error));else{q('connectionLabel').textContent='Connect Gemini';q('connectionDot').dataset.connected='false';}});
     q('connection').addEventListener('gemini-connection',event=>{if(closed)return;q('connectionDetails').open=!event.detail.connected;q('connectionLabel').textContent=event.detail.connected?'Gemini connected':'Connect Gemini';q('connectionDot').dataset.connected=String(event.detail.connected);});
     const unmount=G.mount(q('connection'));
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;epoch++;clearTimeout(poll);clearTimeout(controlsTimer);media.pause();media.removeAttribute('src');media.load();live.close().catch(()=>{});unmount();board.stop();D.dispose(overlay);if(document.fullscreenElement===q('shell'))document.exitFullscreen().catch(()=>{});document.removeEventListener('fullscreenchange',restoreChat);document.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',reconnect);global.removeEventListener('online',reconnect);global.removeEventListener('pagehide',pagehide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
-    function keyboard(event){if(full())revealControls();if(event.key==='Escape'&&!document.fullscreenElement){if(q('shell').classList.contains('tm-theater')){q('shell').classList.remove('tm-theater');restoreChat();}else close();}if(event.key==='Tab'){const root=full()?q('shell'):overlay,nodes=[...root.querySelectorAll('button,textarea,input,[tabindex="0"],summary')].filter(e=>!e.disabled&&e.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;epoch++;clearTimeout(poll);clearTimeout(controlsTimer);media.pause();media.removeAttribute('src');media.load();live.close().catch(()=>{});unmount();explanation.destroy();clarificationBoard.stop();board.stop();D.dispose(overlay);if(document.fullscreenElement===q('shell'))document.exitFullscreen().catch(()=>{});document.removeEventListener('fullscreenchange',restoreChat);document.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',reconnect);global.removeEventListener('online',reconnect);global.removeEventListener('pagehide',pagehide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function keyboard(event){if(explanation.visible)return;if(full())revealControls();if(event.key==='Escape'&&!document.fullscreenElement){if(q('shell').classList.contains('tm-theater')){q('shell').classList.remove('tm-theater');restoreChat();}else close();}if(event.key==='Tab'){const root=full()?q('shell'):overlay,nodes=[...root.querySelectorAll('button,textarea,input,[tabindex="0"],summary')].filter(e=>!e.disabled&&e.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
     function pagehide(){close({fromBack:true});}
-    navigation=new P.ModalHistory(global,()=>{if(q('shell').classList.contains('tm-theater')){q('shell').classList.remove('tm-theater');restoreChat();navigation.rearm();}else close({fromBack:true});},previous?.history);current=close;q('back').onclick=()=>close();document.addEventListener('keydown',keyboard);document.addEventListener('visibilitychange',reconnect);global.addEventListener('online',reconnect);global.addEventListener('pagehide',pagehide);
+    navigation=new P.ModalHistory(global,()=>{if(explanation.visible){dismissQuestion();navigation.rearm();}else if(q('shell').classList.contains('tm-theater')){q('shell').classList.remove('tm-theater');restoreChat();navigation.rearm();}else close({fromBack:true});},previous?.history);current=close;q('back').onclick=()=>close();document.addEventListener('keydown',keyboard);document.addEventListener('visibilitychange',reconnect);global.addEventListener('online',reconnect);global.addEventListener('pagehide',pagehide);
     controls();if(topic&&headings.includes(topic)){q('topic').value=topic;select();}else q('back').focus();return true;
   }
   const style=document.createElement('style');style.textContent=`

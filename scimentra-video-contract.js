@@ -52,7 +52,7 @@
   }
   function context(manifest,seconds){
     const p=position(manifest,seconds),stage=manifest.lesson.stages[p.frame.stageIndex];
-    return {seconds:Math.round(p.at*10)/10,stageIndex:p.frame.stageIndex,heading:stage.heading,board:stage.board,narration:stage.narration,diagram:stage.diagram};
+    return {seconds:Math.round(p.at*10)/10,stageIndex:p.frame.stageIndex,heading:stage.heading,currentStep:p.frame.step+1,currentExplanation:p.frame.narration,board:stage.board,narration:stage.narration,diagram:stage.diagram};
   }
   function progress(phase,completed=0,total=1){
     const ratio=Math.min(1,Math.max(0,completed/Math.max(1,total)));

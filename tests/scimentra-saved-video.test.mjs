@@ -33,6 +33,7 @@ test('a saved video requires every narration section and retains precise board c
   assert.throws(()=>V.timeline(plan,[2,6]),/Every spoken section/);
   const timeline=V.timeline(plan,[8]),context=V.context(timeline,4);
   assert.equal(timeline.duration,8);assert.equal(context.heading,'Worked example');assert.match(context.board,/x = 7/);assert.equal(context.seconds,4);
+  assert.match(context.currentExplanation,/subtract five|seven/);assert.ok(context.currentStep>=1);
   assert.equal(V.progress('voice',2,2),70);assert.equal(V.progress('saving',1,1),99);assert.equal(V.progress('ready'),100);
 });
 test('irrelevant illustration prompts never reserve half of a mathematics board',()=>{
