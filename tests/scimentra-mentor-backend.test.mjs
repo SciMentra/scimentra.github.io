@@ -258,7 +258,7 @@ test('clarification waits for the full voice question and keeps bounded follow-u
   const f=await fixture(),previous={question:'Why do we subtract five?',answer:'We undo the addition while preserving equality.'};let setup;
   const headers={Origin:'https://scimentra.github.io','Content-Type':'application/json',Authorization:'Bearer '+token(),'X-Teacher-Token':token(true)};
   const call=body=>handle(new Request('https://mentor.test/live-token',{method:'POST',headers,body:JSON.stringify({...scope,...body})}),f.env,{},(url,init)=>{if(/identitytoolkit|firestore/.test(url))return f.fetcher(url,init);setup=JSON.parse(init.body).bidiGenerateContentSetup;return Response.json({name:'auth_tokens/clarification'});});
-  assert.equal((await call({previousClarification:previous})).status,200);assert.equal(setup.realtimeInputConfig.automaticActivityDetection.disabled,true);
+  assert.equal((await call({previousClarification:previous})).status,200);assert.equal(setup.realtimeInputConfig.automaticActivityDetection.disabled,false);assert.equal(setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs,800);assert.deepEqual(setup.inputAudioTranscription,{});assert.deepEqual(setup.outputAudioTranscription,{});
   const instruction=setup.systemInstruction.parts[0].text;assert.match(instruction,/latest complete question first/);assert.match(instruction,/previous completed clarification/);assert.match(instruction,/not permission to navigate away/);assert.match(instruction,/Why do we subtract five/);assert.match(instruction,/instead of guessing/);
   assert.equal((await call({previousClarification:{question:'x',answer:'x'.repeat(6001)}})).status,400);
   assert.equal((await call({videoContext:{id:'a'.repeat(32),seconds:'not-a-position'}})).status,400);
