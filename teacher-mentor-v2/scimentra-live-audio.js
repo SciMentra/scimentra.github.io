@@ -73,9 +73,9 @@
     stop(){this.finish(cancelled());}
   }
   class LiveAudio {
-    constructor(options){this.o=options;this.sources=new Set();this.epoch=0;this.turnTicket=0;this.ws=null;this.audio=null;this.turn=null;this.microphone=null;this.end=0;this.opening=null;this.cueCache=new Map();}
+    constructor(options){this.o=options;this.sources=new Set();this.epoch=0;this.turnTicket=0;this.ws=null;this.audio=null;this.turn=null;this.microphone=null;this.end=0;this.opening=null;this.cueCache=new Map();this.micSerial=0;this.micCapture=null;}
     async unlock(){
-      if(!this.audio || this.audio.state==='closed'){const Audio=global.AudioContext || global.webkitAudioContext;if(!Audio)throw Error('This browser cannot play live audio. Use a current browser.');this.audio=new Audio();this.recordingDestination=this.audio.createMediaStreamDestination();}
+      if(!this.audio || this.audio.state==='closed'){const Audio=global.AudioContext || global.webkitAudioContext;if(!Audio)throw Error('This browser cannot play live audio. Use a current browser.');this.audio=new Audio();this.micReady=false;this.recordingDestination=this.audio.createMediaStreamDestination();}
       if(this.audio.state==='suspended'){const resumed=await bounded(this.audio.resume().then(()=>true),8000,false);if(!resumed||this.audio.state==='suspended')throw Error('The browser has not enabled audio. Tap Play class again.');}
     }
     async open(scope){
@@ -266,25 +266,53 @@
     }
     async ask(scope,question){await this.open(scope);this.cancelTurn();this.send({clientContent:{turns:[{role:'user',parts:[{text:question}]}],turnComplete:true}});}
     async listen(scope){
-      await this.open(scope);this.cancelTurn();
       if(!global.navigator.mediaDevices?.getUserMedia)throw Error('Microphone input needs a supported browser and a secure connection.');
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-      if(!this.ws || this.ws.readyState!==1){stream.getTracks().forEach(t=>t.stop());throw Error('Reconnect the voice session before using the microphone.');}
-      const source=this.audio.createMediaStreamSource(stream);
-      const code=`class MentorMic extends AudioWorkletProcessor { constructor(){super();this.samples=[];this.offset=0;} process(inputs){const a=inputs[0]?.[0];if(!a)return true;const ratio=sampleRate/16000;let at=this.offset;for(;at<a.length;at+=ratio)this.samples.push(a[Math.min(a.length-1,Math.floor(at))]);this.offset=at-a.length;while(this.samples.length>=512){const f=this.samples.splice(0,512),b=new ArrayBuffer(1024),v=new DataView(b);for(let i=0;i<512;i++)v.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(f[i]*32767))),true);this.port.postMessage(b,[b]);}return true;}}registerProcessor('mentor-mic',MentorMic);`;
-      const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
-      try{if(!this.micReady){await this.audio.audioWorklet.addModule(url);this.micReady=true;}}catch(error){stream.getTracks().forEach(t=>t.stop());throw error;}finally{URL.revokeObjectURL(url);}
-      const node=new AudioWorkletNode(this.audio,'mentor-mic'),mute=this.audio.createGain();mute.gain.value=0;
-      node.port.onmessage=e=>{if(this.microphone && this.ws?.readyState===1)this.send({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:bytes64(new Uint8Array(e.data))}}});};
-      source.connect(node);node.connect(mute);mute.connect(this.audio.destination);
-      this.microphone={stream,source,node,mute,timer:setTimeout(()=>this.stopListening(),45000)};this.o.onState?.('Listening. Ask your question, then tap Finish question.');
+      const serial=++this.micSerial;
+      this.o.onState?.('Opening microphone and connecting the teacher…');
+      // Request access immediately in the tap handler, while authentication connects.
+      const permission=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      const opening=this.open(scope).then(()=>null,error=>error);let stream,mic;
+      try{
+        stream=await permission;
+        if(serial!==this.micSerial){stream.getTracks().forEach(t=>t.stop());return;}
+        await this.unlock();
+        const source=this.audio.createMediaStreamSource(stream);
+        const code=`class MentorMic extends AudioWorkletProcessor { constructor(){super();this.samples=[];this.offset=0;} process(inputs){const a=inputs[0]?.[0];if(!a)return true;const ratio=sampleRate/16000;let at=this.offset;for(;at<a.length;at+=ratio)this.samples.push(a[Math.min(a.length-1,Math.floor(at))]);this.offset=at-a.length;while(this.samples.length>=512){const f=this.samples.splice(0,512),b=new ArrayBuffer(1024),v=new DataView(b);for(let i=0;i<512;i++)v.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(f[i]*32767))),true);this.port.postMessage(b,[b]);}return true;}}registerProcessor('mentor-mic',MentorMic);`;
+        const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+        try{if(!this.micReady){await this.audio.audioWorklet.addModule(url);this.micReady=true;}}finally{URL.revokeObjectURL(url);}
+        if(serial!==this.micSerial){stream.getTracks().forEach(t=>t.stop());return;}
+        const node=new AudioWorkletNode(this.audio,'mentor-mic'),mute=this.audio.createGain();mute.gain.value=0;
+        mic={stream,source,node,mute,ready:false,recording:true,pending:[],bytes:0,serial};this.microphone=mic;this.micCapture=mic;
+        node.port.onmessage=e=>{
+          if(this.microphone!==mic||serial!==this.micSerial)return;
+          const bytes=new Uint8Array(e.data);
+          if(mic.ready&&this.ws?.readyState===1)this.send({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:bytes64(bytes)}}});
+          else{mic.pending.push(bytes);mic.bytes+=bytes.length;if(mic.bytes>320000){this.stop();this.o.onError?.(Error('The teacher voice is taking too long to connect. Tap the microphone to try again.'));}}
+        };
+        source.connect(node);node.connect(mute);mute.connect(this.audio.destination);
+        mic.timer=setTimeout(()=>this.stopListening(),45000);this.o.onMicrophoneChange?.();this.o.onState?.('Listening. Your question is captured while the teacher connects.');
+        // Keep the first words; finishing before connection still sends the captured question.
+        opening.then(error=>{
+          if(serial!==this.micSerial)return;
+          if(error){this.stop();this.o.onError?.(error);return;}
+          if(!this.ws||this.ws.readyState!==1){this.stop();this.o.onError?.(Error('Reconnect the teacher voice before asking again.'));return;}
+          this.cancelTurn();mic.ready=true;
+          for(const bytes of mic.pending)this.send({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:bytes64(bytes)}}});mic.pending=[];mic.bytes=0;
+          if(!mic.recording){this.send({realtimeInput:{audioStreamEnd:true}});this.micCapture=null;}
+          this.o.onState?.(mic.recording?'Listening. Ask your question, then tap the microphone to finish.':'Preparing a spoken explanation…');this.o.onMicrophoneChange?.();
+        }).catch(error=>{if(serial===this.micSerial){this.stop();this.o.onError?.(error);}});
+      }catch(error){if(stream)stream.getTracks().forEach(t=>t.stop());if(serial===this.micSerial)this.resetConnection();throw error;}
     }
-    stopListening(){const mic=this.microphone;if(!mic)return;this.microphone=null;clearTimeout(mic.timer);mic.stream.getTracks().forEach(t=>t.stop());mic.source.disconnect();mic.node.disconnect();mic.mute.disconnect();if(this.ws?.readyState===1)this.send({realtimeInput:{audioStreamEnd:true}});this.o.onState?.('Preparing a spoken explanation…');}
+    stopListening(){
+      const mic=this.microphone;if(!mic)return;this.microphone=null;mic.recording=false;clearTimeout(mic.timer);mic.stream.getTracks().forEach(t=>t.stop());mic.source.disconnect();mic.node.disconnect();mic.mute.disconnect();
+      if(mic.ready!==false&&this.ws?.readyState===1){this.send({realtimeInput:{audioStreamEnd:true}});if(this.micCapture===mic)this.micCapture=null;}
+      this.o.onMicrophoneChange?.();this.o.onState?.('Preparing a spoken explanation…');
+    }
     clearAudio(){for(const source of this.sources){try{source.stop();}catch(_){}}this.sources.clear();this.end=0;}
     cancelTurn(){this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);const error=Error('Voice session cancelled.');error.cancelled=true;turn.reject(error);}this.clearAudio();}
     fail(error){this.cancelTurnWithError(error);this.o.onError?.(error);}
     cancelTurnWithError(error){this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);turn.reject(error);}this.clearAudio();}
-    resetConnection(){this.stopListening();this.epoch++;this.cancelTurn();if(this.ws){this.ws.onclose=this.ws.onerror=this.ws.onmessage=null;this.ws.close();this.ws=null;}this.opening=null;}
+    resetConnection(){this.stopListening();this.micSerial++;if(this.micCapture){this.micCapture.pending=[];this.micCapture=null;}this.epoch++;this.cancelTurn();if(this.ws){this.ws.onclose=this.ws.onerror=this.ws.onmessage=null;this.ws.close();this.ws=null;}this.opening=null;}
     stop(){this.sequence?.stop();this.sequence=null;this.preparing=null;this.resetConnection();}
     async close(){this.stop();if(this.audio && this.audio.state!=='closed')await this.audio.close();}
   }

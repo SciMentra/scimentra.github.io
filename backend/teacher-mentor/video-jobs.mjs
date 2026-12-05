@@ -1,5 +1,6 @@
 import {readTeacherConnection} from './teacher-connection.mjs';
 import {accountRoles} from './parent-connection.mjs';
+import {captureNarration,stretchPCM,voiceProfile,VOICE_REVISION,TeacherVoiceError} from './teacher-voice.mjs';
 
 const V=()=>globalThis.SciMentraVideoContract;
 const C=()=>globalThis.SciMentraMentorContract;
@@ -58,6 +59,7 @@ export async function videos(env,uid,path,method,input){
     if(requestId.length>80)fail(400,'The video request is invalid.');
     const id=(await hash(uid+'|'+scopeKey+'|'+requestId)).slice(0,32),now=new Date().toISOString();
     const job={id,uid,scope,scopeKey,title:scope.subtopic,status:'queued',progress:0,createdAt:now,updatedAt:now,retries:0};
+    if(input.reuseVideo){if(!idOK(input.reuseVideo))fail(400,'The source video is invalid.');const saved=await rpc(env,input.reuseVideo,'/manifest',uid);if(C().key(saved.manifest.scope)!==C().key(scope))fail(400,'The source video belongs to a different subtopic.');job.sourceLesson=saved.manifest.lesson;}
     return await rpc(env,id,'/create',uid,job);
   }
   const match=/^\/videos\/([a-f0-9]{32})(?:\/(retry|cancel|play|manifest))?$/.exec(path);
@@ -73,10 +75,10 @@ function wav(pcm,rate){
   text(0,'RIFF');v.setUint32(4,36+pcm.length,true);text(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);text(36,'data');v.setUint32(40,pcm.length,true);out.set(pcm,44);return out;
 }
 export function normalizeSpeech(encoded,mime='audio/pcm;rate=24000'){
-  let audio=from64(encoded),pcm=audio,rate=Number(/rate=(\d+)/.exec(mime)?.[1]||24000);
+  let audio=encoded instanceof Uint8Array?encoded:from64(encoded),pcm=audio,rate=Number(/rate=(\d+)/.exec(mime)?.[1]||24000);
   if(audio.length>12000000)fail(502,'A voice section is too large.');
   if(audio.length>=44&&String.fromCharCode(...audio.subarray(0,4))==='RIFF'){
-    const view=new DataView(audio.buffer);let found=false;
+    const view=new DataView(audio.buffer,audio.byteOffset,audio.byteLength);let found=false;
     for(let at=12;at+8<=audio.length;){const type=String.fromCharCode(...audio.subarray(at,at+4)),length=view.getUint32(at+4,true);if(at+8+length>audio.length)fail(502,'The generated voice is incomplete.');if(type==='fmt '){if(length<16||view.getUint16(at+8,true)!==1||view.getUint16(at+10,true)!==1||view.getUint16(at+22,true)!==16)fail(502,'The voice service returned an unsupported format.');rate=view.getUint32(at+12,true);}if(type==='data'){pcm=audio.subarray(at+8,at+8+length);found=true;break;}at+=8+length+(length%2);}
     if(!found)fail(502,'The generated voice is incomplete.');
   }else if(!/^audio\/(pcm|l16)(?:;|$)/i.test(mime))fail(502,'The voice service returned an unsupported format.');
@@ -86,15 +88,15 @@ export function normalizeSpeech(encoded,mime='audio/pcm;rate=24000'){
   return {data:wav(pcm,rate),duration:pcm.length/(2*rate),rate};
 }
 export async function speech(env,uid,text,fetcher=fetch,signal){
-  const connection=await readTeacherConnection(uid,env),models=[env.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',env.GEMINI_TTS_FALLBACK||'gemini-3.8-flash-lite-tts'];
-  for(const [i,model] of [...new Set(models)].entries()){
-    const response=await fetcher('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':connection.apiKey},body:JSON.stringify({model,store:false,input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:'A warm, clear male teacher explaining patiently in '+(env.voiceLanguage||'English')+'. Natural mathematical pronunciation. Speak the supplied words faithfully, with calm emphasis and appropriate teaching pauses.'}]}]}],response_format:{type:'audio'},generation_config:{speech_config:[{voice:'Charon'}]}}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)});
-    if(!response.ok){if(response.status===429)throw await speechQuota(response);await response.body?.cancel().catch(()=>{});if(i===0&&[404,500,502,503,504].includes(response.status))continue;fail(response.status,[401,403].includes(response.status)?'Your Gemini project could not authorise speech generation.':response.status===404?'The speech model is unavailable for your Gemini project.':'The speech service could not finish this section. Retry to continue.');}
-    const result=await response.json(),parts=(result.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]).filter(p=>p.type==='audio');
-    const audio=result.output_audio||parts.at(-1);if(!audio?.data)fail(502,'The speech service returned no audio.');
-    return normalizeSpeech(audio.data,audio.mime_type||audio.mimeType||'audio/pcm;rate=24000');
-  }
-  fail(503,'The speech service is temporarily unavailable.');
+  const connection=await readTeacherConnection(uid,env);
+  try{
+    const captured=await captureNarration(env,connection.apiKey,text,{fetcher,signal,quotaError:speechQuota});
+    const raw=normalizeSpeech(captured.pcm,'audio/pcm;rate='+captured.rate);
+    const words=text.trim().split(/\s+/).length,wpm=words/raw.duration*60;
+    const tempo=Math.max(.75,Math.min(.92,130/Math.max(1,wpm)));
+    const pcm=stretchPCM(raw.data.subarray(44),raw.rate,tempo);
+    return {data:wav(pcm,raw.rate),duration:pcm.length/(2*raw.rate),rate:raw.rate};
+  }catch(error){if(error instanceof TeacherVoiceError)throw Object.assign(new VideoError(error.status,error.message),{retryAfter:error.retryAfter});throw error;}
 }
 export class VideoJobCore{
   constructor(state,env,services){this.state=state;this.env=env;this.services=services;this.running=false;}
@@ -113,9 +115,9 @@ export class VideoJobCore{
       if(path==='/media'||path.startsWith('/audio/'))return await this.media(request,job,path);
       if(job.uid!==owner)fail(404,'Video not found.');
       if(path==='/status')return safeJSON(videoStatus(job));
-      if(path==='/manifest'){if(job.status!=='ready')fail(409,'The video is not ready.');return safeJSON({manifest:job.manifest,...videoStatus(job)});}
+      if(path==='/manifest'){if(job.status!=='ready')fail(409,'The video is not ready.');return safeJSON({manifest:job.manifest,currentVoice:voiceProfile(this.env),...videoStatus(job)});}
       if(path==='/cancel'&&request.method==='POST'){if(job.status==='ready')fail(409,'This video is already ready.');this.controller?.abort();job.status='cancelled';job.message='Video creation cancelled.';await this.state.storage.put('job',job);await index(this.env,job);await this.state.storage.deleteAlarm();return safeJSON(videoStatus(job));}
-      if(path==='/retry'&&request.method==='POST'){if(!['failed','cancelled'].includes(job.status))return safeJSON(videoStatus(job));if(job.plan&&job.plan.speechBatchRevision!==2)job.plan=V().batchSpeech(job.plan,job.durations?.length||0);job.status=job.plan?(job.durations?.length===job.plan.sections.length?'rendering':'voice'):'queued';job.message='';job.retries=0;await this.state.storage.put('job',job);await index(this.env,job);await this.state.storage.setAlarm(Date.now()+100);return safeJSON(videoStatus(job));}
+      if(path==='/retry'&&request.method==='POST'){if(!['failed','cancelled'].includes(job.status))return safeJSON(videoStatus(job));if(job.plan&&job.voiceProfile?.revision!==VOICE_REVISION){job.plan=V().plan(job.plan.lesson,job.scope);job.durations=[];job.progress=5;job.voiceProfile=voiceProfile(this.env);}job.status=job.plan?(job.durations?.length===job.plan.sections.length?'rendering':'voice'):'queued';job.message='';job.retries=0;await this.state.storage.put('job',job);await index(this.env,job);await this.state.storage.setAlarm(Date.now()+100);return safeJSON(videoStatus(job));}
       if(path==='/play'&&request.method==='POST'){
         if(job.status!=='ready')fail(409,'The video is not ready.');const secret=token(),expires=Date.now()+2*3600000;
         const permits=(await this.state.storage.get('permits')||[]).filter(p=>p.expires>Date.now()).slice(-7);permits.push({hash:await hash(secret),expires,kind:'play'});await this.state.storage.put('permits',permits);
@@ -147,14 +149,15 @@ export class VideoJobCore{
     if(this.running)return;this.running=true;this.controller=new AbortController();const job=await this.state.storage.get('job');
     try{
       if(!job)return;if(['ready','failed','cancelled'].includes(job.status)){await index(this.env,job);return;}
+      if(job.plan&&job.voiceProfile?.revision!==VOICE_REVISION){job.plan=V().plan(job.plan.lesson,job.scope);job.durations=[];job.progress=5;job.voiceProfile=voiceProfile(this.env);await this.checkpoint(job);}
       const roles=await accountRoles(this.env,job.uid);if(roles&&roles.teacher_allowed!==1)fail(403,'This account is no longer authorised for Teacher Mentor.');
       if(!job.plan){
-        await this.checkpoint(job,{status:'lesson'});const lesson=await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],status:'voice',progress:5});
+        await this.checkpoint(job,{status:'lesson'});const lesson=job.sourceLesson||await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],voiceProfile:voiceProfile(this.env),status:'voice',progress:5});
       }else if(job.durations.length<job.plan.sections.length){
         const at=job.durations.length,section=job.plan.sections[at];job.voiceStartedAt=Date.now();const audio=await (this.services.speech||speech)({...this.env,voiceLanguage:job.scope.language},job.uid,section.text,undefined,this.controller.signal);
         await this.env.LESSONS.put(key(job.id,'audio:'+at),audio.data);job.durations.push(audio.duration);await this.checkpoint(job,{status:'voice',progress:V().progress('voice',job.durations.length,job.plan.sections.length),retries:0,message:''});
       }else{
-        job.manifest=V().timeline(job.plan,job.durations);await this.checkpoint(job,{status:'rendering',progress:70,duration:job.manifest.duration});
+        job.manifest={...V().timeline(job.plan,job.durations),voice:job.voiceProfile||voiceProfile(this.env)};await this.checkpoint(job,{status:'rendering',progress:70,duration:job.manifest.duration});
         const secret=token();job.renderPermit={hash:await hash(secret),expires:Date.now()+15*60000};await this.state.storage.put('job',job);
         const chunks=[];
         await this.services.render(job,secret,{
@@ -166,7 +169,7 @@ export class VideoJobCore{
         await this.checkpoint(job,{chunks,bytes:chunks.reduce((n,c)=>n+c.bytes,0),status:'ready',progress:100,message:'',renderPermit:null});
         return;
       }
-      await this.state.storage.setAlarm(Math.max(Date.now()+250,job.status==='voice'&&job.durations.length<job.plan.sections.length?(job.voiceStartedAt||0)+25000:0));
+      await this.state.storage.setAlarm(Math.max(Date.now()+250,job.status==='voice'&&job.durations.length<job.plan.sections.length?(job.voiceStartedAt||0)+1000:0));
     }catch(error){
       const latest=await this.state.storage.get('job');if(latest?.status==='cancelled')return;
       if(error.status===429&&error.retryAfter&&(job.retries||0)<2){await this.checkpoint(job,{retries:(job.retries||0)+1,message:'Waiting for Gemini’s temporary speech limit. Your progress is saved.'});await this.state.storage.setAlarm(Date.now()+error.retryAfter);return;}
