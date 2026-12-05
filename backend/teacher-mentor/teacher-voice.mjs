@@ -27,14 +27,19 @@ export function stretchPCM(pcm,rate,tempo){
   const bytes=new Uint8Array(length*2),result=new DataView(bytes.buffer);for(let i=0;i<length;i++)result.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(out[i]*32768))),true);return bytes;
 }
 
-export async function captureNarration(env,apiKey,text,{fetcher=fetch,signal,quotaError}={}){
+export async function captureNarration(env,apiKey,text,{fetcher=fetch,signal,quotaError,connectTimeoutMs=20000}={}){
   const profile=voiceProfile(env),setup={model:'models/'+profile.model,outputAudioTranscription:{},generationConfig:{responseModalities:['AUDIO'],speechConfig:speechConfig(env.voiceLanguage)},systemInstruction:{parts:[{text:'You are the same warm male classroom teacher used for spoken clarification. Read the supplied NARRATE text faithfully and completely in '+(env.voiceLanguage||'English')+'. Speak slowly and clearly, approximately 115 to 130 words per minute. Give students time to follow each equation and worked step; pause naturally after sentences. Keep the natural voice, not a robotic or exaggerated performance. Never add an introduction, summary, new example or question. Do not say NARRATE. Read mathematics in natural spoken form. No tools or board commands; the prepared board is synchronized separately.'}]}};
   if(signal?.aborted)throw signal.reason;
   const now=Date.now();
   const auth=await fetcher('https://generativelanguage.googleapis.com/v1beta/auth_tokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({uses:1,expireTime:new Date(now+5*60000).toISOString(),newSessionExpireTime:new Date(now+60000).toISOString(),bidiGenerateContentSetup:setup}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});
   if(!auth.ok){if(auth.status===429&&quotaError)throw await quotaError(auth);await auth.body?.cancel().catch(()=>{});failed(auth.status===429?429:auth.status>=500?503:auth.status,'The teacher voice could not connect to your Gemini project (Google HTTP '+auth.status+').');}
   let token=(await auth.json()).name;if(typeof token!=='string'||!token.startsWith('auth_tokens/')||token.length>4096)failed(502,'The teacher voice returned an invalid session.');
-  const response=await fetcher('https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token),{headers:{Upgrade:'websocket'},signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});token='';
+  // The handshake deadline must end with the upgrade. An AbortSignal.timeout
+  // left attached to fetch also closes an already connected WebSocket.
+  const handshake=new AbortController(),cancelHandshake=()=>handshake.abort(signal.reason),deadline=setTimeout(()=>handshake.abort(new DOMException('Voice connection timed out','TimeoutError')),connectTimeoutMs);
+  signal?.addEventListener('abort',cancelHandshake,{once:true});if(signal?.aborted)cancelHandshake();let response;
+  try{response=await fetcher('https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token),{headers:{Upgrade:'websocket'},signal:handshake.signal});}
+  finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancelHandshake);token='';}
   const socket=response.webSocket;if(!socket){await response.body?.cancel().catch(()=>{});failed(response.status===429?429:503,'The teacher voice connection could not start. Retry to continue.');}
   socket.binaryType='arraybuffer';socket.accept();
   return await new Promise((resolve,reject)=>{
