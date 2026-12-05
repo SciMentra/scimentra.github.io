@@ -26,6 +26,12 @@ test('cancelled narration closes its socket and cannot return partial audio',asy
   const pending=captureNarration({},'test-key','A short teaching sentence.',{signal:controller.signal,fetcher:async url=>url.endsWith('/auth_tokens')?Response.json({name:'auth_tokens/test'}):{webSocket:socket,status:101}});
   const rejected=assert.rejects(pending,error=>error.name==='AbortError');await flush();controller.abort();await rejected;assert.ok(socket.closed);
 });
+test('the connection deadline cannot abort narration after a successful WebSocket upgrade',async()=>{
+  let connectionSignal;
+  const socket=new Socket((value,ws)=>{if(value.setup)ws.message({setupComplete:{}});if(value.clientContent)setTimeout(()=>{assert.equal(connectionSignal.aborted,false);ws.message({serverContent:{modelTurn:{parts:[{inlineData:{mimeType:'audio/pcm;rate=8000',data:Buffer.from(tone()).toString('base64')}}]}}});ws.message({serverContent:{turnComplete:true}});},25);});
+  const result=await captureNarration({},'test-key','We explain every step.',{connectTimeoutMs:5,fetcher:async(url,init)=>{if(url.endsWith('/auth_tokens'))return Response.json({name:'auth_tokens/test'});connectionSignal=init.signal;return {webSocket:socket,status:101};}});
+  assert.ok(result.pcm.length);assert.ok(socket.closed);
+});
 test('teaching tempo gets slower while retaining vocal pitch',()=>{
   const source=tone(),slower=stretchPCM(source,8000,.8);
   assert.equal(slower.length,Math.round(source.length/.8));assert.ok(Math.abs(frequency(slower,8000)-frequency(source,8000))<3);assert.deepEqual(stretchPCM(source,8000,1),source);assert.throws(()=>stretchPCM(source,8000,.5));
