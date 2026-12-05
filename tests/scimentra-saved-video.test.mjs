@@ -59,6 +59,14 @@ test('creation persists through a server restart, saves before 100%, and isolate
   const result=await (await f.request('/status')).json();assert.equal(result.status,'ready');assert.equal(result.progress,100);assert.equal(result.bytes,7);
   assert.equal((await f.request('/manifest','another-teacher')).status,404);assert.equal((await f.request('/play','another-teacher',{})).status,404);
   const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);
+  assert.equal(saved.manifest.voice.engine,'gemini-live');assert.deepEqual(saved.manifest.voice,saved.currentVoice);
+});
+test('updating a saved teacher voice reuses the reviewed lesson and never mixes legacy narration',async()=>{
+  const f=fixture({lesson:async()=>{throw Error('The existing reviewed lesson must be reused.');}});
+  await f.request('/create',f.uid,{...f.job,sourceLesson:lesson});await f.core.alarm();
+  const legacy=await f.storage.get('job');legacy.status='failed';legacy.voiceProfile={revision:1,engine:'tts'};legacy.durations=[9];await f.storage.put('job',legacy);
+  await f.request('/retry',f.uid,{});const restarted=await f.storage.get('job');assert.deepEqual(restarted.durations,[]);assert.equal(restarted.voiceProfile.engine,'gemini-live');
+  await f.core.alarm();await f.core.alarm();const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);assert.equal(saved.manifest.voice.revision,2);
 });
 test('a provider quota failure preserves completed sections and retry resumes only the missing narration',async()=>{
   let attempted=0,allow=false;

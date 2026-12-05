@@ -2,7 +2,7 @@
 (function(global){
   'use strict';
   const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
-  const revision=1;
+  const revision=2;
   function cleanLesson(value,scope){
     const lesson=C.validate(value,scope),biology=/bio|botany|zoology/i.test(scope.subject);
     return {...lesson,stages:lesson.stages.map(stage=>{const out={...stage};if(!biology){delete out.illustrationPrompt;delete out.image;}return out;})};
@@ -11,16 +11,16 @@
     const H=global.SciMentraHandwriting;
     return H&&!H.unsupported(text).length?H.measure(text,{height:Math.max(8,size*.75),slant:.04,spacing:.65,weight:.085}):String(text).length*size*.62;
   }
-  // Offline TTS can read across board changes. Keep every action index, but use
-  // a few natural narration requests instead of one request for each board.
+  // Saved narration can read across board changes. Keep every action index,
+  // with bounded voice turns instead of one request for each board.
   function batchSpeech(plan,prepared=0){
     const sections=plan.sections.slice(0,prepared).map(s=>({...s,parts:[...s.parts]}));
     for(const section of plan.sections.slice(prepared)){
       const previous=sections.length>prepared?sections.at(-1):null;
-      if(previous&&previous.words+section.words<=360){previous.text+=' '+section.text;previous.words+=section.words;previous.parts.push(...section.parts);}
+      if(previous&&previous.words+section.words<=140){previous.text+=' '+section.text;previous.words+=section.words;previous.parts.push(...section.parts);}
       else sections.push({...section,parts:[...section.parts]});
     }
-    return {...plan,speechBatchRevision:2,sections:sections.map((s,id)=>({...s,id}))};
+    return {...plan,speechBatchRevision:3,sections:sections.map((s,id)=>({...s,id}))};
   }
   function plan(value,scope){
     const lesson=cleanLesson(value,scope);let step=0;
