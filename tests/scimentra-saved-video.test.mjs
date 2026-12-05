@@ -7,7 +7,7 @@ import '../scimentra-mentor-contract.js';
 import '../scimentra-lesson-player.js';
 import '../scimentra-chalk-board.js';
 import '../scimentra-video-contract.js';
-import {VideoJobCore,normalizeSpeech} from '../backend/teacher-mentor/video-jobs.mjs';
+import {VideoJobCore,VideoError,normalizeSpeech,speechQuota} from '../backend/teacher-mentor/video-jobs.mjs';
 
 const V=globalThis.SciMentraVideoContract;
 const scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Introduction to Algebra',subtopic:'Simple Equations',language:'English'};
@@ -29,9 +29,9 @@ function fixture(services={}){
   return {storage,env,assets,calls,id,uid,job,request,get core(){return core;},restart(){core=new VideoJobCore({storage},env,handlers);},get alarm(){return alarm;}};
 }
 test('a saved video requires every narration section and retains precise board context',()=>{
-  const plan=V.plan(lesson,scope);assert.equal(plan.sections.length,2);assert.equal(plan.sections.map(s=>s.text).join(' '),lesson.stages.map(s=>s.narration).join(' '));
-  assert.throws(()=>V.timeline(plan,[2]),/Every spoken section/);
-  const timeline=V.timeline(plan,[2,6]),context=V.context(timeline,4);
+  const plan=V.plan(lesson,scope);assert.equal(plan.sections.length,1);assert.equal(plan.sections.map(s=>s.text).join(' '),lesson.stages.map(s=>s.narration).join(' '));
+  assert.throws(()=>V.timeline(plan,[2,6]),/Every spoken section/);
+  const timeline=V.timeline(plan,[8]),context=V.context(timeline,4);
   assert.equal(timeline.duration,8);assert.equal(context.heading,'Worked example');assert.match(context.board,/x = 7/);assert.equal(context.seconds,4);
   assert.equal(V.progress('voice',2,2),70);assert.equal(V.progress('saving',1,1),99);assert.equal(V.progress('ready'),100);
 });
@@ -53,19 +53,51 @@ test('creation persists through a server restart, saves before 100%, and isolate
   const f=fixture({render:async(job,secret,cb)=>{await cb.chunk(0,Buffer.from([0x1a,0x45,0xdf,0xa3,1,2,3]).toString('base64'));await new Promise(resolve=>{releaseRender=resolve;});await cb.progress('saving',1,1);}});
   assert.equal((await f.request('/create',f.uid,f.job)).status,200);assert.ok(f.alarm);
   await f.core.alarm();assert.equal((await (await f.request('/status')).json()).progress,5);
-  await f.core.alarm();f.restart();await f.core.alarm();assert.equal(f.calls.length,2);
+  await f.core.alarm();f.restart();assert.equal(f.calls.length,1);
   const rendering=f.core.alarm();while(!releaseRender)await new Promise(resolve=>setImmediate(resolve));
   assert.ok((await (await f.request('/status')).json()).progress<100);releaseRender();await rendering;
   const result=await (await f.request('/status')).json();assert.equal(result.status,'ready');assert.equal(result.progress,100);assert.equal(result.bytes,7);
   assert.equal((await f.request('/manifest','another-teacher')).status,404);assert.equal((await f.request('/play','another-teacher',{})).status,404);
-  const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,2);assert.equal(saved.manifest.lesson.title,lesson.title);
+  const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);
 });
 test('a provider quota failure preserves completed sections and retry resumes only the missing narration',async()=>{
   let attempted=0,allow=false;
-  const f=fixture({speech:async()=>{attempted++;if(attempted>1&&!allow)throw Object.assign(Error('Speech quota reached'),{status:429});return normalizeSpeech(encodedPCM());}});
+  const longer={...lesson,stages:lesson.stages.map(({actions,...stage})=>({...stage,narration:'We preserve equality by doing the same operation to both sides. '.repeat(18).trim()}))};
+  const f=fixture({lesson:async()=>longer,speech:async()=>{attempted++;if(attempted>1&&!allow)throw Object.assign(Error('Speech quota reached'),{status:429});return normalizeSpeech(encodedPCM());}});
   await f.request('/create',f.uid,f.job);await f.core.alarm();await f.core.alarm();await f.core.alarm();
   let status=await (await f.request('/status')).json();assert.equal(status.status,'failed');assert.ok(status.progress>5&&status.progress<100);
   allow=true;await f.request('/retry',f.uid,{});await f.core.alarm();await f.core.alarm();status=await (await f.request('/status')).json();assert.equal(status.status,'ready');assert.equal(attempted,3);
+});
+test('speech batching reduces calls across boards without losing any teaching actions',()=>{
+  const extended={...lesson,stages:Array.from({length:12},(_,i)=>({...lesson.stages[i%2],heading:'Board '+i}))};
+  const plan=V.plan(extended,scope),words=extended.stages.map(s=>s.narration).join(' ');
+  assert.equal(plan.sections.map(s=>s.text).join(' '),words);
+  assert.ok(plan.sections.length<extended.stages.length/2);
+  assert.deepEqual(plan.sections.flatMap(s=>s.parts.map(p=>p.index)),plan.frames.map((_,i)=>i));
+  assert.ok(plan.sections.every(s=>s.words<=360));
+});
+test('retrying an older job retains prepared audio indices and batches only missing narration',()=>{
+  const plan=V.plan(lesson,scope);plan.speechBatchRevision=1;plan.sections=plan.frames.map((f,i)=>{const words=f.narration.trim().split(/\s+/).length;return {id:i,text:f.narration,words,parts:[{index:i,words}],stageIndex:f.stageIndex};});
+  const first=structuredClone(plan.sections[0]),rebatch=V.batchSpeech(plan,1);
+  assert.deepEqual(rebatch.sections[0],first);assert.equal(rebatch.sections.length,2);
+  assert.equal(rebatch.sections.map(s=>s.text).join(' '),plan.sections.map(s=>s.text).join(' '));
+  assert.equal(V.timeline(rebatch,[2,6]).duration,8);
+});
+test('speech quota diagnostics distinguish temporary limits from daily or unavailable quota',async()=>{
+  const response=(quotaId,value,delay)=>Response.json({error:{message:'Do not expose private provider payload',details:[{'@type':'type.googleapis.com/google.rpc.QuotaFailure',violations:[{quotaId,quotaValue:value}]},...delay?[{'@type':'type.googleapis.com/google.rpc.RetryInfo',retryDelay:delay}]:[]]}},{status:429});
+  const minute=await speechQuota(response('GenerateRequestsPerMinutePerProjectPerModel','3','41s'));
+  assert.equal(minute.quotaKind,'minute');assert.equal(minute.retryAfter,65000);
+  const daily=await speechQuota(response('GenerateRequestsPerDayPerProjectPerModel','10','30s'));
+  assert.equal(daily.quotaKind,'daily');assert.equal(daily.retryAfter,undefined);assert.match(daily.message,/today is exhausted/);
+  const absent=await speechQuota(response('GenerateRequestsPerMinutePerProjectPerModel','0','30s'));
+  assert.equal(absent.quotaKind,'unavailable');assert.equal(absent.retryAfter,undefined);assert.doesNotMatch(absent.message,/private provider/);
+});
+test('a temporary speech limit schedules a persistent retry after the provider wait',async()=>{
+  let fail=true;
+  const f=fixture({speech:async()=>{if(fail){const error=new VideoError(429,'Temporary speech limit');error.retryAfter=65000;throw error;}return normalizeSpeech(encodedPCM());}});
+  await f.request('/create',f.uid,f.job);await f.core.alarm();const before=Date.now();await f.core.alarm();
+  const waiting=await (await f.request('/status')).json();assert.equal(waiting.status,'voice');assert.match(waiting.message,/temporary speech limit/);assert.ok(f.alarm>=before+65000);
+  f.restart();fail=false;await f.core.alarm();await f.core.alarm();assert.equal((await (await f.request('/status')).json()).status,'ready');
 });
 test('cancelling an in-flight voice request aborts it and cannot publish a ready video',async()=>{
   let release,signal;

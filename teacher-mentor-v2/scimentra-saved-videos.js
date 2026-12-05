@@ -35,14 +35,14 @@
     function message(who,text){const row=document.createElement('p'),name=document.createElement('strong'),body=document.createElement('span');name.textContent=who+': ';body.textContent=text;row.append(name,body);q('messages').appendChild(row);return body;}
     function controls(){
       if(closed)return;const ready=!!manifest&&active?.status==='ready',working=active&&!['ready','failed','cancelled'].includes(active.status);
-      q('create').disabled=loading||!selected||working;q('create').textContent=active?.status==='ready'?'Create again':'Create video';
+      q('create').hidden=!!active&&['failed','cancelled'].includes(active.status);q('create').disabled=loading||!selected||working;q('create').textContent=active?.status==='ready'?'Create again':'Create video';
       for(const name of ['play','pause','askVoice','showChat','send','chatVoice','fschat','fsmic'])q(name).disabled=!ready||loading;
       q('play').textContent=media.currentTime>0&&!media.ended?'Resume video':'Play video';q('download').hidden=!ready;
       q('retry').hidden=!active||!['failed','cancelled'].includes(active.status);q('retry').disabled=loading;q('cancel').hidden=!working;q('cancel').disabled=loading;
       for(const name of ['resume','chatResume','fsresume'])q(name).hidden=!asking;
-      q('ring').hidden=!working;if(working){const n=Math.max(0,Math.min(99,active.progress||0));q('percent').textContent=n+'%';q('ring').setAttribute('aria-valuenow',String(n));q('ringStroke').style.strokeDashoffset=String(207.35*(1-n/100));}
+      const showProgress=active&&active.status!=='ready';q('ring').hidden=!showProgress;if(showProgress){const n=Math.max(0,Math.min(99,active.progress||0));q('percent').textContent=n+'%';q('ring').setAttribute('aria-valuenow',String(n));q('ringStroke').style.strokeDashoffset=String(207.35*(1-n/100));}
       q('title').textContent=active?.title||selected||'Choose a subtopic';
-      q('note').textContent=working?'Creating your video…':active?.status==='ready'?'Saved in your account'+(active.duration?' · '+P.clock(active.duration):''):active?.message||'Create the complete class before playback.';
+      q('note').textContent=working?(active.message||'Creating your video…'):active?.status==='ready'?'Saved in your account'+(active.duration?' · '+P.clock(active.duration):''):active?.message||'Create the complete class before playback.';
       q('language').disabled=loading||working;D.sync(overlay);
     }
     function haltVoice(){live.stop();q('caption').textContent='';for(const name of ['askVoice','chatVoice','fsmic'])q(name).textContent='Ask by voice';}
