@@ -27,7 +27,7 @@
   function teachingFrames(stage,pageCount=1){
     const lines=stage.board.split('\n').map((line,i)=>line.trim()?'l:'+i:null).filter(Boolean);
     const diagrams=(stage.diagram||[]).map((_,i)=>'d:'+i);
-    const all=[...(stage.illustrationPrompt||stage.image?['image']:[]),...diagrams,...lines];
+    const all=[...(stage.image?['image']:[]),...diagrams,...lines];
     let actions=stage.actions?.map(a=>({narration:a.narration,targets:[...a.diagram.map(i=>'d:'+i),...a.lines.map(i=>'l:'+i)]}));
     if(!actions?.length&&stage.cues?.length)actions=stage.cues.map(c=>({narration:c[1],targets:[...(c[0]||[]).map(i=>'d:'+i),...(c[2]||[]).map(i=>'l:'+i)]}));
     const explicit=!!actions?.length&&pageCount===1;

@@ -1,6 +1,7 @@
 name = "scimentra-teacher-mentor"
 main = "worker.mjs"
 compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
 # Preserve dashboard runtime role settings on subsequent Git deployments.
 keep_vars = true
 
@@ -16,6 +17,21 @@ GEMINI_API_ROUTE = "generateContent"
 GEMINI_EXTRA_MODELS = "gemini-3.5-flash-lite"
 GEMINI_LIVE_MODEL = "gemini-3.8-live"
 MENTOR_ADMIN_EMAILS = "messiahsastry20@gmail.com"
+GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+GEMINI_TTS_FALLBACK = "gemini-3.8-flash-lite-tts"
+VIDEO_ASSET_ORIGIN = "https://scimentra.github.io"
+VIDEO_PUBLIC_ENDPOINT = "https://scimentra-teacher-mentor.messiahsastry20.workers.dev"
+
+[browser]
+binding = "VIDEO_BROWSER"
+
+[[durable_objects.bindings]]
+name = "VIDEO_JOBS"
+class_name = "TeacherVideoJob"
+
+[[migrations]]
+tag = "teacher-video-jobs-v1"
+new_sqlite_classes = ["TeacherVideoJob"]
 
 # SciMentra pilot resources provisioned; copy this file to wrangler.toml locally.
 [[kv_namespaces]]

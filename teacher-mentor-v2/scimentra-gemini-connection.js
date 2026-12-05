@@ -96,5 +96,6 @@
     catch(cause){if(signal.aborted){const error=Error(signal.reason?.name==='TimeoutError'?'Lesson preparation exceeded its time limit. Try again later.':'Preparation cancelled.');error.cancelled=signal.reason?.name!=='TimeoutError';throw error;}if(cause instanceof TypeError)throw Error('Could not connect to Teacher Mentor. Check your internet connection.');throw cause;}
     finally{clearTimeout(timeout);externalSignal?.removeEventListener('abort',cancel);signal.removeEventListener('abort',onAbort);}
   }
-  global.SciMentraGeminiConnection=Object.freeze({mount,token,call,uid:()=>getAuth().currentUser?.uid || 'local'});
+  function videoURL(id,secret,download=false){if(!/^[a-f0-9]{32}$/.test(id)||!/^[a-f0-9]{64}$/.test(secret))throw Error('The saved video link is invalid.');return endpoint('/videos/'+id+'/media')+'?token='+secret+(download?'&download=1':'');}
+  global.SciMentraGeminiConnection=Object.freeze({mount,token,call,videoURL,uid:()=>getAuth().currentUser?.uid || 'local'});
 })(window);

@@ -14,8 +14,12 @@ on:
       - 'scimentra-prepared-science.js'
       - 'scimentra-select.js'
       - 'scimentra-lesson-player.js'
+      - 'scimentra-saved-videos.js'
+      - 'scimentra-video-*'
+      - 'teacher-mentor-v2/**'
       - 'scripts/**'
       - 'package.json'
+      - 'package-lock.json'
       - 'scimentra-teacher-ai-tools.html'
       - 'tests/**'
       - '.github/workflows/teacher-mentor-tests.yml'
@@ -29,4 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci
+      - run: npm run build:video
+      - run: git diff --exit-code -- scimentra-video-renderer.js
       - run: npm test

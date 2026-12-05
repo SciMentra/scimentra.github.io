@@ -33,7 +33,7 @@
     if(text)out.push(text);return out;
   }
   function pages(stage,measure){
-    const width=stage.diagram?.length||stage.illustrationPrompt?470:876, rows=[];
+    const width=stage.diagram?.length||stage.image?470:876, rows=[];
     for(const [lineIndex,line] of stage.board.split('\n').entries()){
       let row='',current=null;
       for(const token of tokens(line)){
@@ -106,9 +106,6 @@
           if(s.kind==='dot'){add({node,weight:1});continue;}
           if(node.tagName.toLowerCase()==='g')for(const child of node.children)trace(child);else trace(node);
         }
-      } else if(stage.illustrationPrompt){
-        const note=el('text',{x:548,y:220,'font-size':17,fill:'#b9dbc6'},'Biology illustration');ink.appendChild(note);
-        const note2=el('text',{x:548,y:250,'font-size':15,fill:'#b9dbc6'},'Use Generate illustration below.');ink.appendChild(note2);
       }
       const all=pages(stage,measure);
       for(const row of all[Math.min(page,all.length-1)]){
@@ -149,5 +146,5 @@
     function animate(seconds){const ticket=++cancelled,start=performance.now();return new Promise(resolve=>{function tick(now){if(ticket!==cancelled){resolve(false);return;}const f=Math.min(1,(now-start)/(Math.max(1,seconds)*1000));paint(f);if(f<1)requestAnimationFrame(tick);else resolve(true);}requestAnimationFrame(tick);});}
     return {prepare,paint,paintTargets,animate,stop(){cancelled++;},clear(){cancelled++;drawing=[];ink.replaceChildren();pen.setAttribute('visibility','hidden');},finish(){cancelled++;paint(1);},measure,pages:stage=>pages(stage,measure).length};
   }
-  global.SciMentraChalkBoard=Object.freeze({create,mathBox,tokens});
+  global.SciMentraChalkBoard=Object.freeze({create,mathBox,tokens,pages});
 })(typeof window!=='undefined'?window:globalThis);
