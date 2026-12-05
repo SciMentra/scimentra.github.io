@@ -11,6 +11,17 @@
     const H=global.SciMentraHandwriting;
     return H&&!H.unsupported(text).length?H.measure(text,{height:Math.max(8,size*.75),slant:.04,spacing:.65,weight:.085}):String(text).length*size*.62;
   }
+  // Offline TTS can read across board changes. Keep every action index, but use
+  // a few natural narration requests instead of one request for each board.
+  function batchSpeech(plan,prepared=0){
+    const sections=plan.sections.slice(0,prepared).map(s=>({...s,parts:[...s.parts]}));
+    for(const section of plan.sections.slice(prepared)){
+      const previous=sections.length>prepared?sections.at(-1):null;
+      if(previous&&previous.words+section.words<=360){previous.text+=' '+section.text;previous.words+=section.words;previous.parts.push(...section.parts);}
+      else sections.push({...section,parts:[...section.parts]});
+    }
+    return {...plan,speechBatchRevision:2,sections:sections.map((s,id)=>({...s,id}))};
+  }
   function plan(value,scope){
     const lesson=cleanLesson(value,scope);let step=0;
     const frames=lesson.stages.flatMap((stage,stageIndex)=>{
@@ -19,10 +30,10 @@
     });
     const sections=P.teacherSections(frames).map((s,i)=>({id:i,text:s.text,words:s.words,parts:s.parts,stageIndex:s.parts.length?frames[s.parts[0].index].stageIndex:0}));
     if(!sections.length||sections.length>160)throw Error('The class has an invalid number of spoken sections.');
-    return {revision,scope:C.scope(scope),lesson,frames:frames.map(({stage,...frame})=>frame),sections};
+    return batchSpeech({revision,scope:C.scope(scope),lesson,frames:frames.map(({stage,...frame})=>frame),sections});
   }
   function timeline(plan,durations){
-    if(!Array.isArray(durations)||durations.length!==plan.sections.length||durations.some(d=>!Number.isFinite(d)||d<=0||d>240))throw Error('Every spoken section must be complete before video rendering.');
+    if(!Array.isArray(durations)||durations.length!==plan.sections.length||durations.some(d=>!Number.isFinite(d)||d<=0||d>600))throw Error('Every spoken section must be complete before video rendering.');
     let at=0;const frames=plan.frames.map(frame=>({...frame,start:0,duration:.001}));
     const sections=plan.sections.map((section,i)=>{
       const duration=durations[i],start=at;at+=duration;
@@ -47,5 +58,5 @@
     const ratio=Math.min(1,Math.max(0,completed/Math.max(1,total)));
     return phase==='ready'?100:phase==='voice'?5+Math.floor(65*ratio):phase==='rendering'?70+Math.floor(20*ratio):phase==='saving'?90+Math.floor(9*ratio):0;
   }
-  global.SciMentraVideoContract=Object.freeze({revision,cleanLesson,plan,timeline,position,context,progress});
+  global.SciMentraVideoContract=Object.freeze({revision,cleanLesson,batchSpeech,plan,timeline,position,context,progress});
 })(typeof window!=='undefined'?window:globalThis);
