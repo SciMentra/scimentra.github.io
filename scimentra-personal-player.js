@@ -42,15 +42,15 @@
     buttons.append(rewind,q('play'),forward,q('nexttopic'),helpButton,q('microphone'),q('full'));toolbar.append(q('timeline'),buttons);shell.classList.remove('tm-board');shell.classList.add('tm-video-shell','tm-student-shell');shell.replaceChildren(stage,toolbar);
     const help=element('section','tm-video-question'),helpHeader=element('div','tm-video-question-heading'),helpTitle=element('strong'),helpClose=element('button'),helpMessage=element('p'),helpActions=element('div','tm-student-help-actions'),helpHome=element('div');
     help.hidden=true;help.setAttribute('aria-label','Lesson help');helpTitle.textContent='Lesson help';icon(helpClose,'Close lesson help','close');helpHeader.append(helpTitle,helpClose);
-    helpMessage.textContent='Live questions and voice chat are not available yet. Replay the current explanation or open a worked example below.';helpActions.append(q('repeat'),q('example'));const helpBody=element('div','tm-explanation-content');helpBody.append(helpMessage,helpActions);help.append(helpHeader,helpBody);shell.after(help,helpHome);
+    helpMessage.textContent='Live questions and voice chat are not available yet. Replay the current explanation or open a worked example below.';helpActions.append(q('repeat'),q('example'));const helpBody=element('div','tm-explanation-content'),helpNotice=element('p','tm-popup-state');helpNotice.textContent='Live voice questions need a student-enabled voice connection.';helpBody.append(helpMessage,helpActions,helpNotice);help.append(helpHeader,helpBody);shell.after(help,helpHome);
     const popup=global.SciMentraExplanationPopup.mount(help,{closeButton:helpClose,content:helpBody,onDismiss:()=>helpClose.click()});
     const options=q('saved').closest('details');options.className='tm-video-saved tm-student-options';options.querySelector('summary').textContent='Lesson options';options.querySelector('p').textContent='Move between steps, show the board, or stop the lesson.';
     const secondary=element('div','tm-student-secondary');secondary.append(q('previous'),q('next'),q('preview'),q('stop'),q('resume'));options.append(secondary);
     for(const row of overlay.querySelectorAll('.tm-controls'))row.hidden=true;
     function moveHelp(){if(help.parentElement!==overlay)overlay.append(help);help.classList.remove('tm-video-floating-question');}
     function timeline(at,total,exact){elapsed.textContent=global.SciMentraLessonPlayer.clock(at);duration.textContent=(exact?'':'~')+global.SciMentraLessonPlayer.clock(total);}
-    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded}){
-      shell.hidden=!ready;card.classList.toggle('is-ready',ready);cardTitle.textContent=selected||'Choose a subtopic';note.textContent=busy?'Preparing your lesson…':ready?'Prepared lesson · '+(voiceEnabled?'Device voice on':'Visual playback'):selected?emptyNote:'Choose a subtopic to begin.';
+    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation}){
+      helpMessage.textContent=explanation||'Choose a subtopic to see its explanation here.';shell.hidden=!ready;card.classList.toggle('is-ready',ready);cardTitle.textContent=selected||'Choose a subtopic';note.textContent=busy?'Preparing your lesson…':ready?'Prepared lesson · '+(voiceEnabled?'Device voice on':'Visual playback'):selected?emptyNote:'Choose a subtopic to begin.';
       q('prepare').hidden=ready;q('download').hidden=!ready;icon(q('download'),'Download lesson notes','download');icon(q('regenerate'),'Prepare lesson again','refresh');
       q('play').disabled=!ready||busy;icon(q('play'),playing?'Pause class':'Play class',playing?'pause':'play');
       rewind.disabled=forward.disabled=helpButton.disabled=!ready||busy;q('full').disabled=!ready||busy;

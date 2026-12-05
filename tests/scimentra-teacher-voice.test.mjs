@@ -69,6 +69,22 @@ test('closing a voice question releases the microphone without submitting a part
   const voice=new LiveAudio({});voice.audio=f.audio;voice.unlock=async()=>{};voice.manualActivity=true;voice.open=async()=>{voice.ws={readyState:1,send:text=>sent.push(JSON.parse(text)),close(){}};};
   await voice.listen({});await flush();voice.stop();assert.equal(f.stops,1);assert.deepEqual(sent.map(s=>Object.keys(s.realtimeInput)[0]),['activityStart']);
 });
+test('automatic voice turns keep the microphone open for follow-ups without a finish-button signal',async t=>{
+  const f=microphoneFixture(t),sent=[],heard=[],answers=[];let starts=0,ends=0;
+  const voice=new LiveAudio({onInputStart:()=>starts++,onInputTranscript:text=>heard.push(text),onTranscript:text=>answers.push(text),onConversationEnd:()=>ends++});
+  voice.audio={...f.audio,currentTime:0};voice.unlock=async()=>{};voice.open=async()=>{voice.manualActivity=false;voice.ws={readyState:1,send:text=>sent.push(JSON.parse(text)),close(){}};};
+  await voice.listen({});await flush();f.node.port.onmessage({data:new Int16Array([200,-200]).buffer});
+  await voice.message({serverContent:{inputTranscription:{text:'Why subtract five?'}}});
+  await voice.message({serverContent:{outputTranscription:{text:'We preserve equality.'},turnComplete:true}});
+  await new Promise(resolve=>setTimeout(resolve,75));assert.equal(ends,1);assert.ok(voice.microphone);assert.equal(f.stops,0);
+  await voice.message({serverContent:{inputTranscription:{text:'What about multiplying?'}}});
+  await voice.message({serverContent:{outputTranscription:{text:'Multiply both sides by the same value.'},turnComplete:true}});
+  assert.equal(starts,2);assert.equal(heard.length,2);assert.equal(answers.length,2);assert.ok(sent.every(v=>!v.realtimeInput.activityEnd&&!v.realtimeInput.audioStreamEnd));voice.stop();assert.equal(f.stops,1);
+});
+test('closing a live conversation cancels a pending playback-complete callback',async()=>{
+  let ends=0;const voice=new LiveAudio({onConversationEnd:()=>ends++});voice.audio={currentTime:0};
+  await voice.message({serverContent:{turnComplete:true}});voice.stop();await new Promise(resolve=>setTimeout(resolve,75));assert.equal(ends,0);
+});
 test('a replaced voice turn cannot emit late board responses, transcript or audio',async()=>{
   let finishBoard,heard=0;const sent=[],voice=new LiveAudio({onBoard:()=>new Promise(resolve=>{finishBoard=resolve;}),onTranscript:()=>heard++});
   voice.scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Algebra',subtopic:'Equations'};voice.ws={readyState:1,send:text=>sent.push(text)};
