@@ -42,6 +42,8 @@
   .tm-timeline input::-moz-range-track{height:6px;border-radius:20px;background:#dce8e0}.tm-timeline input::-moz-range-progress{height:6px;border-radius:20px;background:#17644f}.tm-timeline input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#17644f}.tm-timeline input:disabled{opacity:.4;cursor:default}
   .tm-board .tm-timeline{position:absolute;bottom:60px;left:3%;right:3%;margin:0;background:#f3f7f4f5;border:0;padding:8px 12px}.tm-board .tm-timeline small{display:none}
   .tm-board:fullscreen .tm-fullcaption,.tm-board.tm-theater .tm-fullcaption{bottom:145px;max-height:5em}.tm-hint{top:36%;max-height:48%;overflow:auto;margin:0}
+  .tm-buffering .tm-hint{top:auto;bottom:34px;left:5%;right:5%;max-height:28%;padding:6px 10px;border-radius:6px;background:#102b24ed;font-size:clamp(14px,1.5vw,18px)}
+  .tm-buffering:fullscreen .tm-hint,.tm-buffering.tm-theater .tm-hint{bottom:70px}
   .tm-settings .sm-picker{min-width:170px}.tm-settings label{align-items:center}.tm-topic-menu{z-index:15}
   @media(max-width:600px){.tm-timeline{padding:9px 11px}.tm-timeline-labels{font-size:12px}.tm-header [data-tm=close]{font-size:13px;padding:9px}.tm-board .tm-timeline{left:2%;right:2%;bottom:59px}.tm-board:fullscreen .tm-fullcaption,.tm-board.tm-theater .tm-fullcaption{bottom:139px;font-size:12px}.tm-fscontrols{left:2%;right:2%!important;justify-content:flex-end}.tm-fscontrols button{padding:8px 10px}}
   /* Cinematic full-screen controls: bottom edge, not over the board. */

@@ -237,3 +237,69 @@ test('teacher voice groups legacy captions by page without changing student capt
   assert.equal(groups.length,1);assert.equal(groups[0].narration,stage.narration);
   assert.ok(P.teachingFrames(stage,1).length>1);
 });
+
+test('board voice sections preserve every teaching action, page boundary and seek position',()=>{
+  const P=globalThis.SciMentraLessonPlayer,stage={};
+  const frames=[{stage,page:0,step:0,narration:'First we write x.'},{stage,page:0,step:0,narration:'Then we add seven.'},{stage,page:1,step:1,narration:'Check the answer.'}];
+  const sections=P.teacherSections(frames);
+  assert.equal(sections.length,2);assert.equal(sections[0].text,'First we write x. Then we add seven.');
+  assert.equal(sections.map(s=>s.text).join(' '),frames.map(f=>f.narration).join(' '));
+  assert.deepEqual(P.sectionTiming(sections[0],8),[{index:0,start:0,end:4,duration:4},{index:1,start:4,end:8,duration:4}]);
+  assert.deepEqual(P.teacherSections(frames,4).map(s=>s.parts.map(p=>p.index)),[[0],[1],[2]]);
+});
+
+const {ProgressivePlayback}=globalThis.SciMentraLiveAudio;
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+function progressiveFixture(options={}){
+  const starts=[],stops=[],progress=[],buffering=[];
+  const audio={currentTime:0,destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(at,offset){starts.push({at,offset});},stop(){stops.push(true);}})};
+  const playback=new ProgressivePlayback({audio,prepare:async()=>({duration:2}),onProgress:(entry,value)=>progress.push([entry.id,value]),onBuffering:value=>buffering.push(value),...options});
+  return {audio,playback,starts,stops,progress,buffering};
+}
+test('teaching starts before a slow later voice section is ready and buffered sections remain adjacent',async()=>{
+  let release;
+  const later=new Promise(resolve=>{release=resolve;});
+  const f=progressiveFixture({prepare:entry=>entry.id===2?later:Promise.resolve({duration:4})});
+  const done=f.playback.play([{id:1},{id:2}]);await flush();
+  assert.equal(f.starts.length,1,'first section is scheduled without waiting for the rest');
+  f.audio.currentTime=1;f.playback.tick();assert.equal(f.progress.at(-1)[0],1);assert.equal(f.progress.at(-1)[1].audible,true);
+  release({duration:3});await flush();assert.equal(f.starts.length,2);assert.equal(f.starts[1].at,f.starts[0].at+4);
+  f.audio.currentTime=8;f.playback.tick();await done;assert.equal(f.progress.at(-1)[0],2);assert.equal(f.playback.sources.size,0);
+});
+test('a real buffer underrun preserves the finished board and resumes from the prepared audio offset',async()=>{
+  let release;const later=new Promise(resolve=>{release=resolve;});
+  const f=progressiveFixture({prepare:entry=>entry.id===2?later:Promise.resolve({duration:2})});
+  const done=f.playback.play([{id:1},{id:2,offset:1}]);await flush();
+  f.audio.currentTime=3;f.playback.tick();assert.equal(f.buffering.at(-1),true);assert.equal(f.progress.at(-1)[1].seconds,2);
+  release({duration:4});await flush();assert.equal(f.starts[1].offset,1);assert.ok(f.starts[1].at>=3);
+  f.audio.currentTime=4;f.playback.tick();assert.equal(f.buffering.at(-1),false);assert.ok(f.progress.at(-1)[1].seconds>1);
+  f.audio.currentTime=7;f.playback.tick();await done;
+});
+test('background preparation stays bounded and cancellation cannot play a late voice response',async()=>{
+  let calls=0;
+  const f=progressiveFixture({maxAheadSections:2,prepare:async()=>{calls++;return {duration:10};}});
+  const done=f.playback.play(Array.from({length:20},(_,id)=>({id})));await flush();assert.equal(calls,2);assert.equal(f.starts.length,2);
+  f.playback.stop();await assert.rejects(done,error=>error.cancelled===true);await flush();assert.equal(calls,2);assert.equal(f.stops.length,2);
+  let release;const g=progressiveFixture({prepare:()=>new Promise(resolve=>{release=resolve;})});
+  const pending=g.playback.play([{id:1}]);g.playback.stop();release({duration:4});await assert.rejects(pending,error=>error.cancelled===true);await flush();assert.equal(g.starts.length,0);
+});
+test('a transient preparation failure retries once while existing audio continues; quota failures wait for user recovery',async()=>{
+  let attempts=0;
+  const f=progressiveFixture({prepare:async entry=>{if(entry.id===2&&++attempts===1)throw Object.assign(Error('Temporary provider failure'),{status:503});return {duration:2};}});
+  const done=f.playback.play([{id:1},{id:2}]);await flush();assert.equal(attempts,2);assert.equal(f.starts.length,2);assert.equal(f.stops.length,0);
+  f.audio.currentTime=5;f.playback.tick();await done;
+  let quotaCalls=0;
+  const g=progressiveFixture({prepare:async entry=>{if(entry.id===2){quotaCalls++;throw Object.assign(Error('Project quota reached'),{status:429});}return {duration:2};}});
+  const pending=g.playback.play([{id:1},{id:2}]);const rejected=assert.rejects(pending,error=>error.status===429);await flush();
+  assert.equal(quotaCalls,1);assert.equal(g.stops.length,0);assert.equal(g.playback.finished,false,'already prepared speech can finish');
+  g.audio.currentTime=3;g.playback.tick();await rejected;
+});
+test('stopping Live voice cancels playback and capture together without an old capture closing a new session',async()=>{
+  const voice=new LiveAudio({});let rejectCapture,stops=0,resets=0;
+  voice.narrate=()=>new Promise((resolve,reject)=>{rejectCapture=reject;});
+  voice.resetConnection=()=>{resets++;};voice.sequence={stop(){stops++;}};
+  const pending=voice.prepareCue({},'First explanation','one');voice.stop();
+  voice.preparing=Symbol('new preparation');rejectCapture(cancelledError());
+  await assert.rejects(pending,error=>error.cancelled===true);assert.equal(stops,1);assert.equal(resets,1);
+});
+function cancelledError(){return Object.assign(Error('Voice session cancelled.'),{cancelled:true});}

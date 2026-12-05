@@ -209,7 +209,7 @@
     }
     function update(){
       if(closed)return;const ready=frames.length>0;
-      for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record');
+      for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record' && !(name==='preview'&&audioPrep));
       q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
@@ -218,6 +218,7 @@
       q('cancelPrepare').hidden=!preparation;q('language').disabled=busy;D.sync(overlay);
       q('image').hidden=q('paidLabel').hidden=student||!/bio|botany|zoology/i.test(context.subject) || !frames[index]?.stage.illustrationPrompt;
       q('hint').hidden=(ready&&!audioPrep) || voiceQuestion;q('hint').textContent=emptyNote;
+      q('shell').classList.toggle('tm-buffering',audioPrep);
       q('seek').disabled=!ready || busy || voiceQuestion;
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
     }
@@ -252,57 +253,53 @@
         if(closed || own!==ticket)return false;
         endPreparation();load(value,wanted);
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
-        if(own!==ticket || closed)return false;status(student?'Class ready. Press Play class for the full spoken explanation and worked examples.':'Lesson ready. Press Play class to prepare continuous narration. The class begins after audio preparation.');return true;
+        if(own!==ticket || closed)return false;status(student?'Class ready. Press Play class for the full spoken explanation and worked examples.':'Lesson ready. Press Play class. Teaching starts with the first voice section while the rest prepares in the background.');return true;
       }catch(error){if(closed || own!==ticket)return false;endPreparation();busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
     }
     async function playTeacher(own,{single,skipIntro,singleStep}){
       const alive=()=>!closed&&own===epoch;
-      const prepared=[],startIndex=index,startSeconds=seconds;
+      const startIndex=index,startSeconds=seconds;
       const introKey=C.key(scope);
       const addIntro=!skipIntro&&!introduced.has(introKey);
-      const greeting=addIntro?[{text:[q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.'].join(' '),frameIndex:-1,offset:0}]:[];
-      const requested=[...greeting];
-      for(let i=startIndex;i<frames.length;i++){
-        if(single&&frames[i].step!==singleStep)break;
-        if(frames[i].narration)requested.push({text:frames[i].narration,frameIndex:i,offset:i===startIndex?startSeconds:0});
-        else timeline.measure(i,.001);
-      }
+      const sections=P.teacherSections(frames),firstSection=sections.findIndex(s=>s.parts.some(p=>p.index===startIndex));
+      const greeting=addIntro?[{text:[q('greeting').textContent,'Class: '+context.className+'.','Subject: '+context.subject+'.','Chapter: '+context.chapter+'.','Subtopic: '+selected+'.'].join(' '),intro:true,offset:0}]:[];
+      const requested=[...greeting,...sections.slice(Math.max(0,firstSection)).filter(s=>!single||s.step===singleStep).map(s=>({...s,offset:0}))];
       audioPrep=true;update();setCaption('');
-      const prepStarted=Date.now();let completed=0;
-      const progressNote=()=>{if(!alive()||!audioPrep)return;const message='Preparing voice · '+completed+' of '+requested.length+' sections · '+P.clock((Date.now()-prepStarted)/1000)+' elapsed';q('hint').hidden=false;q('hint').textContent=message;status(message);};
+      let completed=0,started=false,waitingSince=Date.now(),activeFrame=-2;
+      const progressNote=()=>{if(!alive()||!audioPrep)return;const message=(started?'Preparing the next spoken explanation':'Preparing the first spoken explanation')+' · '+P.clock((Date.now()-waitingSince)/1000)+' elapsed';q('hint').hidden=false;q('hint').textContent=message;status(message+' · '+completed+' of '+requested.length+' voice sections ready.');};
       const progressTimer=setInterval(progressNote,1000);progressNote();
-      try{for(let i=0;i<requested.length;i++){
-        if(!alive())return false;
-        const entry=requested[i],key=await S.audioKey(scope,'cue-v1|'+entry.text);
-        if(!alive())return false;
-        let buffer=teacherBuffers.get(key);
-        if(!buffer){
-          progressNote();
-          buffer=await live.prepareCue(scope,entry.text,key);
-          if(!alive())return false;
-          const bytes=buffer.length*buffer.numberOfChannels*4;
-          if(teacherBufferBytes+bytes>128*1024*1024){const needed=new Set(prepared.map(p=>p.key));for(const [oldKey,oldBuffer] of teacherBuffers){if(!needed.has(oldKey)){teacherBuffers.delete(oldKey);teacherBufferBytes-=oldBuffer.length*oldBuffer.numberOfChannels*4;}if(teacherBufferBytes+bytes<=128*1024*1024)break;}}
-          if(teacherBufferBytes+bytes>128*1024*1024)throw Error('This lesson exceeds the device audio memory limit. Play one teaching step at a time.');
-          teacherBuffers.set(key,buffer);teacherBufferBytes+=bytes;
+      try{await live.playProgressive(requested,{
+        prepare:async entry=>{
+          const key=await S.audioKey(scope,'cue-v1|'+entry.text);if(!alive())throw Object.assign(Error('Voice session cancelled.'),{cancelled:true});
+          let buffer=teacherBuffers.get(key);
+          if(!buffer){
+            buffer=await live.prepareCue(scope,entry.text,key);if(!alive())throw Object.assign(Error('Voice session cancelled.'),{cancelled:true});
+            const bytes=buffer.length*buffer.numberOfChannels*4;
+            for(const [oldKey,oldBuffer] of teacherBuffers){if(teacherBufferBytes+bytes<=64*1024*1024)break;teacherBuffers.delete(oldKey);teacherBufferBytes-=oldBuffer.length*oldBuffer.numberOfChannels*4;}
+            if(bytes<=64*1024*1024){teacherBuffers.set(key,buffer);teacherBufferBytes+=bytes;}
+          }
+          entry.captions=P.captionCues(entry.text);
+          if(!entry.intro){
+            entry.timings=P.sectionTiming(entry,buffer.duration);
+            for(const timing of entry.timings)timeline.measure(timing.index,timing.duration);
+            const resume=entry.timings.find(t=>t.index===startIndex);if(resume)entry.offset=resume.start+Math.min(startSeconds,resume.duration);
+          }
+          return buffer;
+        },
+        onPrepared:()=>{if(!alive())return;completed++;syncPosition();progressNote();},
+        onRetry:()=>{if(alive())status('Reconnecting the teacher voice. Prepared sections are kept.');},
+        onBuffering:waiting=>{if(!alive())return;audioPrep=waiting;if(waiting){waitingSince=Date.now();setCaption('');}update();if(waiting)progressNote();else status('Teaching · upcoming voice prepares in the background.');},
+        onProgress:(entry,progress)=>{
+          if(!alive())return;if(progress.audible){started=true;if(addIntro)introduced.add(introKey);}
+          if(entry.intro){setCaption(progress.audible?P.captionAt(entry.captions,progress.seconds,progress.duration):'');return;}
+          const timing=entry.timings.find(t=>progress.seconds<t.end)||entry.timings.at(-1);
+          if(activeFrame!==timing.index){index=timing.index;seconds=Math.max(0,progress.seconds-timing.start);activeFrame=index;showFrame(false);}
+          seconds=Math.min(timing.duration,Math.max(0,progress.seconds-timing.start));renderFrame(frames[index],seconds,timing.duration);setCaption(progress.audible?P.captionAt(entry.captions,progress.seconds,progress.duration):'');syncPosition();
         }
-        if(entry.frameIndex>=0)timeline.measure(entry.frameIndex,buffer.duration);
-        prepared.push({...entry,buffer,key,captions:P.captionCues(entry.text)});completed++;syncPosition();progressNote();
-      }}finally{clearInterval(progressTimer);}
+      });}finally{clearInterval(progressTimer);}
       if(!alive())return false;
-      audioPrep=false;update();status('Teaching · continuous audio ready.');
-      let activeFrame=-2;
-      await live.playSequence(prepared,(entry,progress)=>{
-        if(!alive())return;
-        if(entry.frameIndex<0){setCaption(progress.audible?P.captionAt(entry.captions,progress.seconds,progress.duration):'');return;}
-        if(addIntro)introduced.add(introKey);
-        if(activeFrame!==entry.frameIndex){index=entry.frameIndex;seconds=entry.offset||0;activeFrame=index;showFrame(false);}
-        seconds=progress.seconds;renderFrame(frames[index],seconds,progress.duration);setCaption(progress.audible?P.captionAt(entry.captions,seconds,progress.duration):'');syncPosition();
-      });
-      if(!alive())return false;
+      audioPrep=false;
       if(addIntro)introduced.add(introKey);
-      if(prepared.some(p=>p.frameIndex>=0)){
-        index=prepared.filter(p=>p.frameIndex>=0).at(-1).frameIndex;seconds=timeline.durations[index];showFrame(true);
-      }
       setCaption('');syncPosition();return true;
     }
     async function play({single=false,skipIntro=false}={}){

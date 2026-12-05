@@ -1,6 +1,7 @@
 /* Gemini Live PCM audio. Permanent credentials stay in the backend. */
 (function(global){
   'use strict';
+  function bounded(promise,ms,fallback){let timer;return Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]).finally(()=>clearTimeout(timer));}
   const bytes64=bytes=>{let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value);};
   function wav(chunks,rate){
     const length=chunks.reduce((n,c)=>n+c.length,0),buffer=new ArrayBuffer(44+length),view=new DataView(buffer),out=new Uint8Array(buffer);
@@ -8,11 +9,74 @@
     text(0,'RIFF');view.setUint32(4,36+length,true);text(8,'WAVEfmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);text(36,'data');view.setUint32(40,length,true);
     let at=44;for(const c of chunks){out.set(c,at);at+=c.length;}return new Blob([buffer],{type:'audio/wav'});
   }
+  const cancelled=()=>Object.assign(Error('Voice session cancelled.'),{cancelled:true});
+  const retryable=error=>!error?.cancelled&&([408,500,502,503,504].includes(error?.status)||(!error?.status&&/timed out|connection|interrupted|did not respond/i.test(error?.message||'')));
+  // Playback owns separate sources from the Live socket's capture turn. Preparing
+  // the next section must never cancel voice that is already playing.
+  class ProgressivePlayback {
+    constructor(options){this.o=options;this.pending=[];this.sources=new Set();this.end=0;this.finished=false;this.produced=false;this.error=null;this.waiting=null;this.buffering=null;this.duration=0;this.suspendedAt=0;}
+    hasSpace(){return this.pending.length<(this.o.maxAheadSections||4)&&this.end-this.o.audio.currentTime<(this.o.maxAheadSeconds||30);}
+    wake(){if(this.waiting&&(this.finished||this.hasSpace())){const wake=this.waiting;this.waiting=null;wake();}}
+    setBuffering(value){if(this.buffering!==value){this.buffering=value;this.o.onBuffering?.(value);}}
+    release(segment){this.sources.delete(segment.source);try{segment.source.disconnect();}catch(_){};segment.source=null;}
+    tick(){
+      if(this.finished)return;
+      try{
+        if(this.o.audio.state==='suspended'){if(!this.suspendedAt)this.suspendedAt=Date.now();if(Date.now()-this.suspendedAt>15000)this.finish(Error('The browser suspended audio. Tap Play class to resume.'));return;}this.suspendedAt=0;
+        const now=this.o.audio.currentTime;
+        while(this.pending.length&&now>=this.pending[0].end){
+          const segment=this.pending.shift();this.release(segment);this.o.onProgress?.(segment.entry,{seconds:segment.duration,duration:segment.duration,known:true,audible:false});
+          if(this.finished)return;
+        }
+        this.wake();
+        const segment=this.pending[0];
+        if(segment&&now>=segment.begin){this.setBuffering(false);this.o.onProgress?.(segment.entry,{seconds:Math.min(segment.duration,segment.offset+now-segment.begin),duration:segment.duration,known:true,audible:true});}
+        else if(!segment){
+          if(this.produced){this.finish(this.error);return;}
+          this.setBuffering(true);
+        }
+      }catch(error){this.finish(error);}
+    }
+    async produce(entries){
+      try{
+        for(const entry of entries){
+          while(!this.finished&&!this.hasSpace())await new Promise(resolve=>{this.waiting=resolve;});
+          if(this.finished)return;
+          let buffer;
+          for(let attempt=0;attempt<2;attempt++){
+            try{buffer=await this.o.prepare(entry);break;}
+            catch(error){if(this.finished)return;if(attempt||!retryable(error))throw error;this.o.onRetry?.(entry);}
+          }
+          if(this.finished)return;
+          if(!buffer||!Number.isFinite(buffer.duration)||buffer.duration<=0)throw Error('Gemini returned empty narration.');
+          this.o.onPrepared?.(entry,buffer);
+          if(this.finished)return;
+          const duration=buffer.duration,offset=Math.min(duration,Math.max(0,Number(entry.offset)||0));
+          if(offset>=duration)continue;
+          const audio=this.o.audio,source=audio.createBufferSource();source.buffer=buffer;source.connect(audio.destination);if(this.o.destination)source.connect(this.o.destination);
+          const begin=Math.max(audio.currentTime+.06,this.end),end=begin+duration-offset;
+          const segment={entry,source,begin,end,offset,duration};this.sources.add(source);this.pending.push(segment);
+          try{source.start(begin,offset);}catch(error){this.pending.pop();this.release(segment);throw error;}
+          this.end=end;this.duration+=duration-offset;this.tick();
+        }
+      }catch(error){this.error=error;}
+      this.produced=true;this.tick();
+    }
+    play(entries){
+      return new Promise((resolve,reject)=>{this.resolve=resolve;this.reject=reject;this.timer=setInterval(()=>this.tick(),25);this.tick();if(!this.finished)this.produce(entries);});
+    }
+    finish(error){
+      if(this.finished)return;this.finished=true;clearInterval(this.timer);this.wake();
+      for(const source of this.sources){try{source.stop();source.disconnect();}catch(_){}}this.sources.clear();this.pending=[];
+      if(error)this.reject(error);else this.resolve({duration:this.duration});
+    }
+    stop(){this.finish(cancelled());}
+  }
   class LiveAudio {
     constructor(options){this.o=options;this.sources=new Set();this.epoch=0;this.turnTicket=0;this.ws=null;this.audio=null;this.turn=null;this.microphone=null;this.end=0;this.opening=null;this.cueCache=new Map();}
     async unlock(){
       if(!this.audio || this.audio.state==='closed'){const Audio=global.AudioContext || global.webkitAudioContext;if(!Audio)throw Error('This browser cannot play live audio. Use a current browser.');this.audio=new Audio();this.recordingDestination=this.audio.createMediaStreamDestination();}
-      if(this.audio.state==='suspended')await this.audio.resume();
+      if(this.audio.state==='suspended'){const resumed=await bounded(this.audio.resume().then(()=>true),8000,false);if(!resumed||this.audio.state==='suspended')throw Error('The browser has not enabled audio. Tap Play class again.');}
     }
     async open(scope){
       await this.unlock();
@@ -40,11 +104,12 @@
     }
     send(value){if(this.ws?.readyState!==1)throw Error('The live voice session is not connected.');this.ws.send(JSON.stringify(value));}
     async message(value){
-      if(value.error)throw Error('Gemini Live could not complete this request. Check your project quota and try again.');
+      if(value.error){const status=Number(value.error.code)||0;throw Object.assign(Error(status===429?'The Gemini voice project quota or rate limit was reached. Try again later.':[401,403].includes(status)?'Reconnect your Gemini project to use the teacher voice.':'Gemini Live could not complete this voice section. Press Play class to retry.'),{status});}
       if(value.toolCall?.functionCalls){
         for(const call of value.toolCall.functionCalls){
           let response;
           try{
+            if(this.turn?.captureOnly)throw Error('Narration only.');
             if(call.name==='select_subtopic'){
               if(!Number.isInteger(call.args?.number) || call.args.number<1 || !this.o.onSelectTopic)throw Error('Invalid subtopic.');
               response={result:'switching'};setTimeout(()=>this.o.onSelectTopic(call.args.number),0);
@@ -120,11 +185,11 @@
     async narrate(scope,words,{key,onStart,onProgress,offsetSeconds=0,expectedDuration,buffered=false,captureOnly=false}={}){
       const startingTicket=this.turnTicket;await this.unlock();if(startingTicket!==this.turnTicket){const error=Error('Voice session cancelled.');error.cancelled=true;throw error;}
       const sessionKey=global.SciMentraMentorContract.key(scope)+'|'+(this.o.getOwner?.() || '');
-      if(this.ws && (this.ws.readyState!==1 || this.scopeKey!==sessionKey))this.stop();
+      if(this.ws && (this.ws.readyState!==1 || this.scopeKey!==sessionKey))this.resetConnection();
       this.cancelTurn();
       const ticket=this.turnTicket,check=()=>{if(ticket!==this.turnTicket){const error=Error('Voice session cancelled.');error.cancelled=true;throw error;}};
       const owner=this.o.getOwner?.();
-      let saved=key?this.cueCache.get(String(owner||'')+'|'+key):null;try{if(!saved&&key&&this.o.store&&(!this.o.getOwner||this.o.store.owner===owner))saved=await this.o.store.getAudio(key);}catch(_){}
+      let saved=key?this.cueCache.get(String(owner||'')+'|'+key):null;try{if(!saved&&key&&this.o.store&&(!this.o.getOwner||this.o.store.owner===owner))saved=await bounded(this.o.store.getAudio(key),2500,null);}catch(_){}
       check();const offset=Math.max(0,Math.min(3600,Number(offsetSeconds)||0));
       if(this.o.getOwner && owner!==this.o.getOwner())throw Error('Your teacher account changed. Play starts a fresh voice session.');
       if(saved){
@@ -141,11 +206,12 @@
         try{this.send({clientContent:{turns:[{role:'user',parts:[{text:'NARRATE: '+words}]}],turnComplete:true}});}catch(error){this.fail(error);}
       });
     }
-    // Capture all required narration before starting the board clock.
+    // Capture one bounded narration while the previous section plays independently.
     // Decode the PCM WAV at its native sample rate, avoiding resampling and excess memory.
     async prepareCue(scope,words,key){
+      const preparing=Symbol();this.preparing=preparing;
       let timeout;const deadline=new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Gemini voice did not respond in time. Press Play class to continue preparing the remaining sections.')),50000);});
-      let result;try{result=await Promise.race([this.narrate(scope,words,{key,buffered:true,captureOnly:true}),deadline]);}catch(error){this.stop();throw error;}finally{clearTimeout(timeout);}
+      let result;try{result=await Promise.race([this.narrate(scope,words,{key,buffered:true,captureOnly:true}),deadline]);}catch(error){if(this.preparing===preparing&&!error.cancelled)this.resetConnection();throw error;}finally{clearTimeout(timeout);if(this.preparing===preparing)this.preparing=null;}
       const bytes=await result.blob.arrayBuffer(),view=new DataView(bytes);
       if(bytes.byteLength<46||view.getUint32(0,false)!==0x52494646||view.getUint32(8,false)!==0x57415645||view.getUint32(12,false)!==0x666d7420||view.getUint32(16,true)!==16||view.getUint16(20,true)!==1||view.getUint16(22,true)!==1||view.getUint16(34,true)!==16||view.getUint32(36,false)!==0x64617461)throw Error('Saved teacher voice is invalid. Prepare the class again.');
       const rate=view.getUint32(24,true),length=view.getUint32(40,true);
@@ -153,6 +219,12 @@
       const buffer=this.audio.createBuffer(1,length/2,rate),samples=buffer.getChannelData(0);
       for(let i=0;i<samples.length;i++)samples[i]=view.getInt16(44+i*2,true)/32768;
       return buffer;
+    }
+    async playProgressive(entries,options){
+      const ticket=this.turnTicket;await this.unlock();if(ticket!==this.turnTicket)throw cancelled();
+      this.sequence?.stop();
+      const sequence=new ProgressivePlayback({...options,audio:this.audio,destination:this.recordingDestination});this.sequence=sequence;
+      try{return await sequence.play(entries);}finally{if(this.sequence===sequence){this.sequence=null;this.resetConnection();}}
     }
     // Schedule the complete prepared sequence against ONE Web Audio clock.
     // No API calls, decoding, timers between cues or socket dependencies during playback.
@@ -212,8 +284,9 @@
     cancelTurn(){this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);const error=Error('Voice session cancelled.');error.cancelled=true;turn.reject(error);}this.clearAudio();}
     fail(error){this.cancelTurnWithError(error);this.o.onError?.(error);}
     cancelTurnWithError(error){this.turnTicket++;if(this.turn){const turn=this.turn;this.turn=null;clearTimeout(turn.timeout);clearTimeout(turn.finishTimer);clearInterval(turn.progressTimer);turn.reject(error);}this.clearAudio();}
-    stop(){this.stopListening();this.epoch++;this.cancelTurn();if(this.ws){this.ws.onclose=this.ws.onerror=this.ws.onmessage=null;this.ws.close();this.ws=null;}this.opening=null;}
+    resetConnection(){this.stopListening();this.epoch++;this.cancelTurn();if(this.ws){this.ws.onclose=this.ws.onerror=this.ws.onmessage=null;this.ws.close();this.ws=null;}this.opening=null;}
+    stop(){this.sequence?.stop();this.sequence=null;this.preparing=null;this.resetConnection();}
     async close(){this.stop();if(this.audio && this.audio.state!=='closed')await this.audio.close();}
   }
-  global.SciMentraLiveAudio=Object.freeze({LiveAudio,wav});
+  global.SciMentraLiveAudio=Object.freeze({LiveAudio,ProgressivePlayback,wav});
 })(typeof window!=='undefined'?window:globalThis);
