@@ -220,41 +220,86 @@ test('teacher preparation exposes cancellation and elapsed time and bounds the w
   assert.match(connection,/310000/);
 });
 
-test('rolling teacher voice begins before the last cue is generated and schedules adjacent cues',async()=>{
-  const voice=new LiveAudio({}),starts=[],states=[],progress=[],pending=[];
-  voice.unlock=async()=>{};voice.recordingDestination={};
-  voice.audio={currentTime:1,state:'running',destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(at,offset){starts.push([at,offset]);},stop(){}})};
-  const entries=['a','b','c'].map((text,i)=>({text,offset:i===0?.5:0}));
-  const wait=()=>new Promise(r=>setTimeout(r,35));
-  const run=voice.playRolling({},entries,(capture,entry)=>new Promise(resolve=>pending.push({capture,entry,resolve})),{onProgress:(entry,p)=>progress.push([entry.text,p.seconds]),onState:s=>states.push(s.state)});
-  await wait();assert.equal(pending.length,1);
-  pending[0].resolve({duration:4});await wait();assert.equal(starts.length,0);
-  pending[1].resolve({duration:4});await wait();assert.equal(starts.length,2);assert.equal(pending.length,3);
-  assert.notEqual(pending[0].capture,voice);assert.equal(starts[0][1],.5);
-  assert.ok(Math.abs(starts[1][0]-starts[0][0]-3.5)<1e-8);
-  voice.audio.currentTime=2;await wait();assert.ok(states.includes('Teaching'));
-  pending[2].resolve({duration:4});await wait();
-  assert.equal(starts.length,3);assert.ok(Math.abs(starts[2][0]-starts[1][0]-4)<1e-8);
-  voice.audio.currentTime=20;await run;assert.deepEqual(progress.at(-1),['c',4]);assert.equal(voice.rollingCapture,null);
+test('teacher voice uses fewer requests without crossing explicit board action boundaries',()=>{
+  const P=globalThis.SciMentraLessonPlayer;
+  const stage={board:'First line\nSecond line',diagram:[],narration:'First we explain this concept carefully with a clear example for the teacher. Then we write another line and explain why the operation is valid.',actions:[{narration:'First we explain this concept carefully with a clear example for the teacher.',diagram:[],lines:[0]},{narration:'Then we write another line and explain why the operation is valid.',diagram:[],lines:[1]}]};
+  const groups=P.teacherFrames(stage);
+  assert.equal(groups.length,2);assert.ok(P.teachingFrames(stage).length>groups.length);
+  assert.deepEqual(groups.map(g=>g.targets),[['l:0'],['l:1']]);
+  assert.deepEqual(groups[1].completed,['l:0']);
+  assert.equal(groups.map(g=>g.narration).join(' '),stage.narration);
+  assert.equal(groups[0].to,1);assert.equal(groups[1].from,0);
 });
-test('rolling voice cancellation stops both scheduled playback and pending capture',async()=>{
-  const voice=new LiveAudio({});let stopped=0,captureRef,resolveCue;
-  voice.unlock=async()=>{};voice.recordingDestination={};
-  voice.audio={currentTime:1,state:'running',destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(){},stop(){stopped++;}})};
-  const run=voice.playRolling({},[{offset:0},{offset:0}],(capture)=>{captureRef=capture;return new Promise(resolve=>{resolveCue=resolve;});});
-  await new Promise(r=>setImmediate(r));resolveCue({duration:9});
-  await new Promise(r=>setImmediate(r));const before=captureRef.epoch;voice.stop();
-  await assert.rejects(run,e=>e.cancelled===true);assert.ok(captureRef.epoch>before);assert.equal(stopped,1);assert.equal(voice.sources.size,0);
-  resolveCue({duration:4});
+test('teacher voice groups legacy captions by page without changing student caption frames',()=>{
+  const P=globalThis.SciMentraLessonPlayer;
+  const stage={board:'A',diagram:[],narration:'We begin with a simple example and understand how each quantity behaves. Next we consider a different value and compare the two results.'};
+  const groups=P.teacherFrames(stage,1);
+  assert.equal(groups.length,1);assert.equal(groups[0].narration,stage.narration);
+  assert.ok(P.teachingFrames(stage,1).length>1);
 });
-test('rolling voice reports rebuffering and resumes without skipping a teaching cue',async()=>{
-  const voice=new LiveAudio({}),states=[],pending=[],heard=[];
-  voice.unlock=async()=>{};voice.recordingDestination={};
-  voice.audio={currentTime:1,state:'running',destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(){},stop(){}})};
-  const wait=()=>new Promise(r=>setTimeout(r,35));
-  const run=voice.playRolling({},[{text:'one',offset:0},{text:'two',offset:0},{text:'three',offset:0}],(_,entry)=>new Promise(r=>pending.push(r)),{onState:s=>states.push(s.state),onProgress:(e,p)=>{if(p.seconds===p.duration)heard.push(e.text);}});
-  await wait();pending[0]({duration:9});await wait();
-  voice.audio.currentTime=12;await wait();assert.ok(states.includes('Buffering next explanation'));assert.deepEqual(heard,['one']);
-  pending[1]({duration:3});await wait();pending[2]({duration:3});await wait();
-  voice.audio.currentTime=22;await run;assert.deepEqual(heard,['one','two','three']);
+
+test('board voice sections preserve every teaching action, page boundary and seek position',()=>{
+  const P=globalThis.SciMentraLessonPlayer,stage={};
+  const frames=[{stage,page:0,step:0,narration:'First we write x.'},{stage,page:0,step:0,narration:'Then we add seven.'},{stage,page:1,step:1,narration:'Check the answer.'}];
+  const sections=P.teacherSections(frames);
+  assert.equal(sections.length,2);assert.equal(sections[0].text,'First we write x. Then we add seven.');
+  assert.equal(sections.map(s=>s.text).join(' '),frames.map(f=>f.narration).join(' '));
+  assert.deepEqual(P.sectionTiming(sections[0],8),[{index:0,start:0,end:4,duration:4},{index:1,start:4,end:8,duration:4}]);
+  assert.deepEqual(P.teacherSections(frames,4).map(s=>s.parts.map(p=>p.index)),[[0],[1],[2]]);
 });
+
+const {ProgressivePlayback}=globalThis.SciMentraLiveAudio;
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+function progressiveFixture(options={}){
+  const starts=[],stops=[],progress=[],buffering=[];
+  const audio={currentTime:0,destination:{},createBufferSource:()=>({connect(){},disconnect(){},start(at,offset){starts.push({at,offset});},stop(){stops.push(true);}})};
+  const playback=new ProgressivePlayback({audio,prepare:async()=>({duration:2}),onProgress:(entry,value)=>progress.push([entry.id,value]),onBuffering:value=>buffering.push(value),...options});
+  return {audio,playback,starts,stops,progress,buffering};
+}
+test('teaching starts before a slow later voice section is ready and buffered sections remain adjacent',async()=>{
+  let release;
+  const later=new Promise(resolve=>{release=resolve;});
+  const f=progressiveFixture({prepare:entry=>entry.id===2?later:Promise.resolve({duration:4})});
+  const done=f.playback.play([{id:1},{id:2}]);await flush();
+  assert.equal(f.starts.length,1,'first section is scheduled without waiting for the rest');
+  f.audio.currentTime=1;f.playback.tick();assert.equal(f.progress.at(-1)[0],1);assert.equal(f.progress.at(-1)[1].audible,true);
+  release({duration:3});await flush();assert.equal(f.starts.length,2);assert.equal(f.starts[1].at,f.starts[0].at+4);
+  f.audio.currentTime=8;f.playback.tick();await done;assert.equal(f.progress.at(-1)[0],2);assert.equal(f.playback.sources.size,0);
+});
+test('a real buffer underrun preserves the finished board and resumes from the prepared audio offset',async()=>{
+  let release;const later=new Promise(resolve=>{release=resolve;});
+  const f=progressiveFixture({prepare:entry=>entry.id===2?later:Promise.resolve({duration:2})});
+  const done=f.playback.play([{id:1},{id:2,offset:1}]);await flush();
+  f.audio.currentTime=3;f.playback.tick();assert.equal(f.buffering.at(-1),true);assert.equal(f.progress.at(-1)[1].seconds,2);
+  release({duration:4});await flush();assert.equal(f.starts[1].offset,1);assert.ok(f.starts[1].at>=3);
+  f.audio.currentTime=4;f.playback.tick();assert.equal(f.buffering.at(-1),false);assert.ok(f.progress.at(-1)[1].seconds>1);
+  f.audio.currentTime=7;f.playback.tick();await done;
+});
+test('background preparation stays bounded and cancellation cannot play a late voice response',async()=>{
+  let calls=0;
+  const f=progressiveFixture({maxAheadSections:2,prepare:async()=>{calls++;return {duration:10};}});
+  const done=f.playback.play(Array.from({length:20},(_,id)=>({id})));await flush();assert.equal(calls,2);assert.equal(f.starts.length,2);
+  f.playback.stop();await assert.rejects(done,error=>error.cancelled===true);await flush();assert.equal(calls,2);assert.equal(f.stops.length,2);
+  let release;const g=progressiveFixture({prepare:()=>new Promise(resolve=>{release=resolve;})});
+  const pending=g.playback.play([{id:1}]);g.playback.stop();release({duration:4});await assert.rejects(pending,error=>error.cancelled===true);await flush();assert.equal(g.starts.length,0);
+});
+test('a transient preparation failure retries once while existing audio continues; quota failures wait for user recovery',async()=>{
+  let attempts=0;
+  const f=progressiveFixture({prepare:async entry=>{if(entry.id===2&&++attempts===1)throw Object.assign(Error('Temporary provider failure'),{status:503});return {duration:2};}});
+  const done=f.playback.play([{id:1},{id:2}]);await flush();assert.equal(attempts,2);assert.equal(f.starts.length,2);assert.equal(f.stops.length,0);
+  f.audio.currentTime=5;f.playback.tick();await done;
+  let quotaCalls=0;
+  const g=progressiveFixture({prepare:async entry=>{if(entry.id===2){quotaCalls++;throw Object.assign(Error('Project quota reached'),{status:429});}return {duration:2};}});
+  const pending=g.playback.play([{id:1},{id:2}]);const rejected=assert.rejects(pending,error=>error.status===429);await flush();
+  assert.equal(quotaCalls,1);assert.equal(g.stops.length,0);assert.equal(g.playback.finished,false,'already prepared speech can finish');
+  g.audio.currentTime=3;g.playback.tick();await rejected;
+});
+test('stopping Live voice cancels playback and capture together without an old capture closing a new session',async()=>{
+  const voice=new LiveAudio({});let rejectCapture,stops=0,resets=0;
+  voice.narrate=()=>new Promise((resolve,reject)=>{rejectCapture=reject;});
+  voice.resetConnection=()=>{resets++;};voice.sequence={stop(){stops++;}};
+  const pending=voice.prepareCue({},'First explanation','one');voice.stop();
+  voice.preparing=Symbol('new preparation');rejectCapture(cancelledError());
+  await assert.rejects(pending,error=>error.cancelled===true);assert.equal(stops,1);assert.equal(resets,1);
+});
+function cancelledError(){return Object.assign(Error('Voice session cancelled.'),{cancelled:true});}
