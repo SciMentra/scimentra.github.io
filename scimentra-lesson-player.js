@@ -94,12 +94,13 @@
     async close(){this.stop();}
     async narrate(scope,words,{offsetSeconds=0,onProgress}={}){
       await this.unlock();this.stop();
-      const duration=Math.max(1.5,String(words).trim().split(/\s+/).length/2.3),offset=this.enabled?0:clamp(offsetSeconds,0,duration),host=this.host;
+      const tokens=String(words).trim().split(/\s+/),duration=Math.max(1.5,tokens.length/2.3),offset=clamp(offsetSeconds,0,duration),host=this.host;
+      if(this.enabled&&offset>=duration){onProgress?.({seconds:duration,duration,known:true,audible:false});return {duration};}
       return new Promise((resolve,reject)=>{
         const active=this.active={reject,timer:null,utterance:null},start=performance.now();let spokenStart=start;
         const tick=()=>{if(this.active!==active)return;const seconds=Math.min(duration,offset+(performance.now()-spokenStart)/1000);onProgress?.({seconds,duration,known:!active.utterance,audible:true});if(!active.utterance&&seconds>=duration)finish(duration);};
         const finish=actual=>{if(this.active!==active)return;this.active=null;clearInterval(active.timer);onProgress?.({seconds:actual,duration:actual,known:true,audible:false});resolve({duration:actual});};
-        if(this.enabled){const u=active.utterance=new host.SpeechSynthesisUtterance(words);u.voice=this.localVoice();u.lang=u.voice.lang;u.rate=.95;u.onstart=()=>{if(this.active!==active)return;spokenStart=performance.now();active.timer=setInterval(tick,33);tick();};u.onend=()=>finish(Math.max(.1,(performance.now()-spokenStart)/1000));u.onerror=()=>{if(this.active!==active)return;this.active=null;clearInterval(active.timer);reject(Error('Device voice could not play. Turn it off for the visual preview.'));};host.speechSynthesis.speak(u);}
+        if(this.enabled){const first=Math.floor(offset/duration*tokens.length),remaining=first?tokens.slice(first).join(' '):words,u=active.utterance=new host.SpeechSynthesisUtterance(remaining);u.voice=this.localVoice();u.lang=u.voice.lang;u.rate=.95;u.onstart=()=>{if(this.active!==active)return;spokenStart=performance.now();active.timer=setInterval(tick,33);tick();};u.onend=()=>finish(offset+Math.max(.1,(performance.now()-spokenStart)/1000));u.onerror=()=>{if(this.active!==active)return;this.active=null;clearInterval(active.timer);reject(Error('Device voice could not play. Turn it off for the visual preview.'));};host.speechSynthesis.speak(u);}
         else{active.timer=setInterval(tick,33);tick();}
       });
     }

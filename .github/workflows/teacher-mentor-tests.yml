@@ -14,6 +14,7 @@ on:
       - 'scimentra-prepared-science.js'
       - 'scimentra-select.js'
       - 'scimentra-lesson-player.js'
+      - 'scimentra-personal-player.js'
       - 'scimentra-saved-videos.js'
       - 'scimentra-video-*'
       - 'teacher-mentor-v2/**'

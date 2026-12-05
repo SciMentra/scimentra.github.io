@@ -130,9 +130,15 @@ test('student preview uses only its chosen local voice and never starts a microp
   const voiceItem={name:'Offline',lang:'en-IN',localService:true};let spoken;
   const host={speechSynthesis:{getVoices:()=>[voiceItem],speak:u=>{spoken=u;u.onstart();u.onend();},cancel(){}},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}};
   const voice=new globalThis.SciMentraLessonPlayer.StudentPreviewVoice(host);voice.enabled=true;
-  const result=await voice.narrate({},'Draw a line',{offsetSeconds:0.8});
+  const result=await voice.narrate({},'Draw a line',{offsetSeconds:0});
   assert.equal(spoken.voice,voiceItem);assert.equal(spoken.text,'Draw a line');assert.ok(result.duration>0);
   assert.equal(voice.listen,undefined);assert.equal(voice.requestToken,undefined);
+});
+test('student device voice resumes near the selected word instead of rereading the cue from the start',async()=>{
+  const local={name:'Offline',lang:'en-IN',localService:true};let spoken;const progress=[];
+  const voice=new globalThis.SciMentraLessonPlayer.StudentPreviewVoice({speechSynthesis:{getVoices:()=>[local],speak:u=>{spoken=u;u.onstart();u.onend();},cancel(){}},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}});voice.enabled=true;
+  const result=await voice.narrate({},'First we subtract five from both sides and check equality.',{offsetSeconds:5/2.3,onProgress:p=>progress.push(p)});
+  assert.equal(spoken.text,'both sides and check equality.');assert.ok(progress[0].seconds>=5/2.3);assert.ok(result.duration>=5/2.3);assert.equal(spoken.voice,local);
 });
 test('student tutor entry is internal and isolated from teacher API and identity',async()=>{
   const {readFile}=await import('node:fs/promises');
