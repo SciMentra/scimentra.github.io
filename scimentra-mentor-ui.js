@@ -240,7 +240,7 @@
     function load(value,wanted){clearTeacherBuffers();scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
     async function prepare(force=false,question='',pilotMode='lesson'){
       if(!selected)return false;
-      if(studentPlayer)studentPlayer.help.hidden=true;
+      if(studentPlayer)studentPlayer.popup.hide();
       endPreparation();const previous=lesson?snapshot():null;pause('');const own=++ticket;
       if(question && !mainLesson && previous)mainLesson=previous;else if(!question)mainLesson=null;
       q('resume').hidden=!mainLesson;frames=[];lesson=null;index=0;seconds=0;timeline=new P.Timeline();busy=true;clearBoard();
@@ -309,7 +309,7 @@
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
-      if(studentPlayer)studentPlayer.help.hidden=true;
+      if(studentPlayer)studentPlayer.popup.hide();
       const singleStep=frames[index].step;
       const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
@@ -357,8 +357,8 @@
       q('play').onclick=()=>{if(playing)pause();else{if(voiceQuestion||mainLesson)q('resume').click();safePlay();}};
       const skip=delta=>{if(!frames.length||busy)return;const at=Math.max(0,Math.min(timeline.total,timeline.position(index,seconds)+delta)),resume=playing;pause('');introduced.add(C.key(scope));const target=timeline.locate(at);index=target.index;seconds=target.seconds;showFrame(false);update();revealControls();if(resume&&at<timeline.total-.01)safePlay({skipIntro:true});};
       studentPlayer.rewind.onclick=()=>skip(-10);studentPlayer.forward.onclick=()=>skip(10);
-      studentPlayer.helpButton.onclick=()=>{pause('');studentPlayer.help.hidden=false;studentPlayer.moveHelp(shell.classList.contains('tm-theater'));update();revealControls();studentPlayer.helpClose.focus();};
-      studentPlayer.helpClose.onclick=()=>{studentPlayer.help.hidden=true;update();studentPlayer.helpButton.focus();};
+      studentPlayer.helpButton.onclick=()=>{pause('');studentPlayer.popup.show();studentPlayer.moveHelp();update();revealControls();};
+      studentPlayer.helpClose.onclick=()=>{studentPlayer.popup.hide();update();studentPlayer.helpButton.focus();};
     }
     q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(false);setCaption('');update();};
     q('repeat').onclick=()=>{pause('');index=stepStart(frames[index].step);seconds=0;safePlay({single:true,skipIntro:true});};
@@ -389,10 +389,10 @@
     q('video').onclick=()=>recorder.save((lesson?.title || 'SciMentra_class').replace(/[^a-z0-9]+/gi,'_'));
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' classes prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved classes opened. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     const outside=e=>{if(!q('topicPicker').contains(e.target))hideTopics();};document.addEventListener('pointerdown',outside);
-    function key(event){if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(q('shell').classList.contains('tm-theater'))exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const root=student&&shell.classList.contains('tm-theater')?shell:overlay,controls=Array.from(root.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;unmount();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function key(event){if(studentPlayer?.popup.visible)return;if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(q('shell').classList.contains('tm-theater'))exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const root=student&&shell.classList.contains('tm-theater')?shell:overlay,controls=Array.from(root.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;unmount();studentPlayer?.popup.destroy();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();exitFull();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);document.removeEventListener('fullscreenchange',restoreTimeline);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
-    navigation=new P.ModalHistory(global,()=>{if(q('shell').classList.contains('tm-theater')){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
+    navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){studentPlayer.popup.hide();update();navigation.rearm();}else if(q('shell').classList.contains('tm-theater')){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
     current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);status(student?'':'Choose a subtopic to begin the class.');update();q('topic').focus();return true;
   }

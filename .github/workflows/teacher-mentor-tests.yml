@@ -16,6 +16,7 @@ on:
       - 'scimentra-lesson-player.js'
       - 'scimentra-personal-player.js'
       - 'scimentra-saved-videos.js'
+      - 'scimentra-explanation-popup.js'
       - 'scimentra-video-*'
       - 'teacher-mentor-v2/**'
       - 'scripts/**'

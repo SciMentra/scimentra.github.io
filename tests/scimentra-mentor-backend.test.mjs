@@ -254,6 +254,15 @@ test('live token enforces school and teacher access and never returns the perman
   const response=await handle(req,f.env,{},(url,init)=>{if(/identitytoolkit|firestore/.test(url))return f.fetcher(url,init);tokenRequest=JSON.parse(init.body);return Response.json({name:'auth_tokens/temporary-only'});});
   assert.equal(response.status,200);const result=await response.json();assert.equal(result.token,'auth_tokens/temporary-only');assert.equal(tokenRequest.uses,1);assert.equal(tokenRequest.bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,'Charon');assert.equal(tokenRequest.bidiGenerateContentSetup.tools[0].functionDeclarations[0].behavior,'BLOCKING');assert.doesNotMatch(JSON.stringify(result),/test-only-placeholder/);
 });
+test('clarification waits for the full voice question and keeps bounded follow-up context separate from the latest question',async()=>{
+  const f=await fixture(),previous={question:'Why do we subtract five?',answer:'We undo the addition while preserving equality.'};let setup;
+  const headers={Origin:'https://scimentra.github.io','Content-Type':'application/json',Authorization:'Bearer '+token(),'X-Teacher-Token':token(true)};
+  const call=body=>handle(new Request('https://mentor.test/live-token',{method:'POST',headers,body:JSON.stringify({...scope,...body})}),f.env,{},(url,init)=>{if(/identitytoolkit|firestore/.test(url))return f.fetcher(url,init);setup=JSON.parse(init.body).bidiGenerateContentSetup;return Response.json({name:'auth_tokens/clarification'});});
+  assert.equal((await call({previousClarification:previous})).status,200);assert.equal(setup.realtimeInputConfig.automaticActivityDetection.disabled,true);
+  const instruction=setup.systemInstruction.parts[0].text;assert.match(instruction,/latest complete question first/);assert.match(instruction,/previous completed clarification/);assert.match(instruction,/not permission to navigate away/);assert.match(instruction,/Why do we subtract five/);assert.match(instruction,/instead of guessing/);
+  assert.equal((await call({previousClarification:{question:'x',answer:'x'.repeat(6001)}})).status,400);
+  assert.equal((await call({videoContext:{id:'a'.repeat(32),seconds:'not-a-position'}})).status,400);
+});
 test('non-admins cannot use owner preview or change teaching settings',async()=>{
   const f=await fixture();f.env.MENTOR_ADMIN_EMAILS='owner@example.com';
   const req=new Request('https://mentor.test/lesson',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Teacher-Token':token(true),'X-Mentor-Preview':'1'},body:JSON.stringify(scope)});
