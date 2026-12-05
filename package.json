@@ -3,6 +3,12 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/mentor-preview.mjs",
-    "test": "node scripts/check-mentor.mjs && node --test tests/*.test.*"
+    "test": "node scripts/check-mentor.mjs && node --test tests/*.test.*",
+    "build:video": "node scripts/build-video.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "2.0.1",
+    "esbuild": "0.28.2",
+    "mediabunny": "1.66.5"
   }
 }

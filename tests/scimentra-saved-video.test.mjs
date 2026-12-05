@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import '../scimentra-handwriting-engine.js';
+import '../scimentra-math-engine.js';
+import '../scimentra-mentor-contract.js';
+import '../scimentra-lesson-player.js';
+import '../scimentra-chalk-board.js';
+import '../scimentra-video-contract.js';
+import {VideoJobCore,normalizeSpeech} from '../backend/teacher-mentor/video-jobs.mjs';
+
+const V=globalThis.SciMentraVideoContract;
+const scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Introduction to Algebra',subtopic:'Simple Equations',language:'English'};
+const lesson={title:'Simple Equations',subtopic:'Simple Equations',stages:[
+  {heading:'What an equation means',kind:'concept',board:'x + 5 = 12',narration:'An equation states that two quantities are equal.',diagram:[],actions:[{narration:'An equation states that two quantities are equal.',diagram:[],lines:[0]}]},
+  {heading:'Worked example',kind:'worked-example',board:'x + 5 - 5 = 12 - 5\nx = 7',narration:'We subtract five from both sides to preserve equality. Therefore x is seven.',diagram:[],actions:[{narration:'We subtract five from both sides to preserve equality.',diagram:[],lines:[0]},{narration:'Therefore x is seven.',diagram:[],lines:[1]}]}
+]};
+function encodedPCM(count=24000){const a=new Int16Array(count);for(let i=0;i<count;i++)a[i]=Math.round(Math.sin(i*.05)*1000);return Buffer.from(a.buffer).toString('base64');}
+function fixture(services={}){
+  const records=new Map(),values=new Map(),assets=new Map();let alarm=null;
+  const storage={async get(k){return values.has(k)?structuredClone(values.get(k)):undefined;},async put(k,v){values.set(k,structuredClone(v));},async setAlarm(n){alarm=n;},async deleteAlarm(){alarm=null;}};
+  const database={async exec(){},prepare(sql){let args;return {bind(...values){args=values;return this;},async run(){if(sql.startsWith('INSERT INTO mentor_videos')){const keys=['id','uid','scopeKey','scope','title','status','progress','duration','bytes','message','createdAt','updatedAt'];records.set(args[0],Object.fromEntries(keys.map((k,i)=>[k,args[i]])));}return {};},async first(){return null;},async all(){return {results:[]};}};}};
+  const env={TEACHER_DB:database,LESSONS:{async put(k,v){assets.set(k,v instanceof Uint8Array?v.slice():v);},async get(k,type){const value=assets.get(k);return value instanceof Uint8Array&&type==='arrayBuffer'?value.buffer.slice(value.byteOffset,value.byteOffset+value.byteLength):value??null;}}};
+  const calls=[];
+  const handlers={lesson:async()=>structuredClone(lesson),speech:async(e,uid,text)=>{calls.push(text);return normalizeSpeech(encodedPCM(),'audio/pcm;rate=24000');},render:async(job,secret,cb)=>{await cb.progress('rendering',1,1);await cb.chunk(0,Buffer.from([0x1a,0x45,0xdf,0xa3,1,2,3]).toString('base64'));await cb.chunk(1,Buffer.from([4,5,6,7,8]).toString('base64'));await cb.progress('saving',1,1);},...services};
+  let core=new VideoJobCore({storage},env,handlers);
+  const id='a'.repeat(32),uid='teacher-one',job={id,uid,scope,scopeKey:'scope',title:lesson.title,status:'queued',progress:0,createdAt:'2026-12-05T00:00:00Z',updatedAt:'2026-12-05T00:00:00Z'};
+  const request=(path,owner=uid,data)=>core.fetch(new Request('https://video.internal'+path,{method:data?'POST':'GET',headers:{'X-Video-Owner':owner,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})}));
+  return {storage,env,assets,calls,id,uid,job,request,get core(){return core;},restart(){core=new VideoJobCore({storage},env,handlers);},get alarm(){return alarm;}};
+}
+test('a saved video requires every narration section and retains precise board context',()=>{
+  const plan=V.plan(lesson,scope);assert.equal(plan.sections.length,2);assert.equal(plan.sections.map(s=>s.text).join(' '),lesson.stages.map(s=>s.narration).join(' '));
+  assert.throws(()=>V.timeline(plan,[2]),/Every spoken section/);
+  const timeline=V.timeline(plan,[2,6]),context=V.context(timeline,4);
+  assert.equal(timeline.duration,8);assert.equal(context.heading,'Worked example');assert.match(context.board,/x = 7/);assert.equal(context.seconds,4);
+  assert.equal(V.progress('voice',2,2),70);assert.equal(V.progress('saving',1,1),99);assert.equal(V.progress('ready'),100);
+});
+test('irrelevant illustration prompts never reserve half of a mathematics board',()=>{
+  const value=structuredClone(lesson);value.stages[0].illustrationPrompt='No illustration needed';
+  const clean=V.cleanLesson(value,scope);assert.equal(clean.stages[0].illustrationPrompt,undefined);
+  const measure=()=>20;
+  assert.deepEqual(globalThis.SciMentraChalkBoard.pages(value.stages[0],measure),globalThis.SciMentraChalkBoard.pages(clean.stages[0],measure));
+});
+test('speech validation rejects silent, truncated and unsupported media',()=>{
+  assert.throws(()=>normalizeSpeech(Buffer.from(new Int16Array(100).buffer).toString('base64')),/silent/);
+  assert.throws(()=>normalizeSpeech('AQ=='),/incomplete/);
+  assert.throws(()=>normalizeSpeech(encodedPCM(20),'audio/mpeg'),/unsupported/);
+  const voice=normalizeSpeech(encodedPCM(24000));assert.equal(voice.duration,1);assert.equal(voice.data.length,48044);
+  const again=normalizeSpeech(Buffer.from(voice.data).toString('base64'),'audio/wav');assert.equal(again.duration,1);
+});
+test('creation persists through a server restart, saves before 100%, and isolates each teacher',async()=>{
+  let releaseRender;
+  const f=fixture({render:async(job,secret,cb)=>{await cb.chunk(0,Buffer.from([0x1a,0x45,0xdf,0xa3,1,2,3]).toString('base64'));await new Promise(resolve=>{releaseRender=resolve;});await cb.progress('saving',1,1);}});
+  assert.equal((await f.request('/create',f.uid,f.job)).status,200);assert.ok(f.alarm);
+  await f.core.alarm();assert.equal((await (await f.request('/status')).json()).progress,5);
+  await f.core.alarm();f.restart();await f.core.alarm();assert.equal(f.calls.length,2);
+  const rendering=f.core.alarm();while(!releaseRender)await new Promise(resolve=>setImmediate(resolve));
+  assert.ok((await (await f.request('/status')).json()).progress<100);releaseRender();await rendering;
+  const result=await (await f.request('/status')).json();assert.equal(result.status,'ready');assert.equal(result.progress,100);assert.equal(result.bytes,7);
+  assert.equal((await f.request('/manifest','another-teacher')).status,404);assert.equal((await f.request('/play','another-teacher',{})).status,404);
+  const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,2);assert.equal(saved.manifest.lesson.title,lesson.title);
+});
+test('a provider quota failure preserves completed sections and retry resumes only the missing narration',async()=>{
+  let attempted=0,allow=false;
+  const f=fixture({speech:async()=>{attempted++;if(attempted>1&&!allow)throw Object.assign(Error('Speech quota reached'),{status:429});return normalizeSpeech(encodedPCM());}});
+  await f.request('/create',f.uid,f.job);await f.core.alarm();await f.core.alarm();await f.core.alarm();
+  let status=await (await f.request('/status')).json();assert.equal(status.status,'failed');assert.ok(status.progress>5&&status.progress<100);
+  allow=true;await f.request('/retry',f.uid,{});await f.core.alarm();await f.core.alarm();status=await (await f.request('/status')).json();assert.equal(status.status,'ready');assert.equal(attempted,3);
+});
+test('cancelling an in-flight voice request aborts it and cannot publish a ready video',async()=>{
+  let release,signal;
+  const f=fixture({speech:async(e,u,t,fetcher,s)=>{signal=s;await new Promise(resolve=>{release=resolve;});return normalizeSpeech(encodedPCM());}});
+  await f.request('/create',f.uid,f.job);await f.core.alarm();const pending=f.core.alarm();while(!release)await new Promise(resolve=>setImmediate(resolve));
+  await f.request('/cancel',f.uid,{});assert.equal(signal.aborted,true);release();await pending;
+  assert.equal((await (await f.request('/status')).json()).status,'cancelled');assert.equal(f.alarm,null);
+});
+test('signed video playback supports byte ranges across stored chunks and rejects expired permits',async()=>{
+  const f=fixture();await f.request('/create',f.uid,f.job);for(let i=0;i<4;i++)await f.core.alarm();
+  const permit=await (await f.request('/play',f.uid,{})).json();
+  const response=await f.core.fetch(new Request('https://video.internal/media?token='+permit.token,{headers:{Range:'bytes=5-9'}}));
+  assert.equal(response.status,206);assert.equal(response.headers.get('Content-Range'),'bytes 5-9/12');assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[2,3,4,5,6]);
+  assert.equal((await f.core.fetch(new Request('https://video.internal/media?token=wrong'))).status,403);
+  const permits=await f.storage.get('permits');permits[0].expires=0;await f.storage.put('permits',permits);
+  assert.equal((await f.core.fetch(new Request('https://video.internal/media?token='+permit.token))).status,403);
+});
+test('the teacher UI uses an inline progress ring and saved video; student preview remains separate',async()=>{
+  const ui=await readFile(new URL('../scimentra-saved-videos.js',import.meta.url),'utf8'),entry=await readFile(new URL('../scimentra-teacher-mentor.js',import.meta.url),'utf8');
+  assert.match(ui,/role="progressbar"/);assert.match(ui,/data-v="percent"/);assert.match(ui,/<video/);
+  assert.match(ui,/bookmark=media.currentTime/);assert.match(ui,/media.currentTime=bookmark/);assert.match(ui,/videoContext:\{id:active.id,seconds:bookmark\}/);assert.match(ui,/live.listen\(manifest.scope\)/);
+  assert.match(entry,/SciMentraSavedVideoUI.open/);assert.match(entry,/SciMentraPersonalTutor/);assert.doesNotMatch(ui,/speechSynthesis|MediaRecorder|recording|alert\(/);
+});
