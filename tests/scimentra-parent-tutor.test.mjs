@@ -15,11 +15,11 @@ function fixture(){
   };
   const fetcher=async(url,init)=>{calls.push({url,init});assert.equal(init.headers.Authorization,'Bearer '+creds.apiToken);assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);assert.equal(init.redirect,'manual');
     const body=JSON.parse(init.body);if(url.includes('aura-2-en')){assert.equal(body.speaker,'orion');return new Response(new Uint8Array([73,68,51,...new Uint8Array(93)]),{headers:{'Content-Type':'audio/mpeg'}});}if(url.includes('whisper'))return Response.json({result:{text:'Why subtract five?'}});
-    const probe=body.max_tokens===128,question=body.max_tokens===1800;return Response.json({success:true,result:{response:JSON.stringify(probe?{ok:true}:question?{answer:'Subtract five from both sides to preserve equality.'}:lesson)}});
+    const probe=body.max_tokens===128,question=body.max_tokens===1800,review=JSON.parse(body.messages[1].content).task==='accuracy-review';return Response.json({success:true,result:{response:JSON.stringify(probe?{ok:true}:question?{answer:'Subtract five from both sides to preserve equality.'}:review?{corrections:[]}:{...lesson,stages:lesson.stages.map(({narration,...stage})=>stage)})}});
   };
   const manage=(path,input,extra={})=>parentTutorManage({env,uid,path,input,fetcher,...extra});
-  async function start(){await saveParentKey(env,uid,'cloudflare-workers-ai-pilot',JSON.stringify(creds));const ticket=await manage('/parent/tutor/session',{...scope,subtopics:[scope.subtopic],...consent});const session=await tutorIdentity(new Request('https://tutor.test',{headers:{'X-Tutor-Token':ticket.token}}),env);return {ticket,session,run:(path,input)=>tutorRun({env,session,path:'/student/tutor/'+path,input,fetcher})};}
-  return {env,rows,kv,calls,counts,manage,start,set allowed(value){allowed=value;}};
+  async function start(){await saveParentKey(env,uid,'cloudflare-workers-ai-pilot',JSON.stringify(creds));const ticket=await manage('/parent/tutor/session',{...scope,subtopics:[scope.subtopic],...consent});const session=await tutorIdentity(new Request('https://tutor.test',{headers:{'X-Tutor-Token':ticket.token}}),env);return {ticket,session,run:(path,input,overrides={})=>tutorRun({env,session,path:'/student/tutor/'+path,input,fetcher,...overrides})};}
+  return {env,rows,kv,calls,counts,manage,start,fetcher,set allowed(value){allowed=value;}};
 }
 test('parent grants a chapter-only teaching session using its existing encrypted connection; no credential reaches the child',async()=>{
   const f=fixture(),s=await f.start();assert.match(s.ticket.token,/^[a-f0-9]{64}$/);assert.doesNotMatch(JSON.stringify(s.ticket),new RegExp(creds.apiToken));assert.equal(f.calls.length,0);
@@ -33,6 +33,18 @@ test('parent consent, approved roles, token expiration and key revocation are en
   f.allowed=false;await assert.rejects(tutorIdentity(request,f.env),e=>e.status===403);f.allowed=true;
   const key=[...f.kv.keys()].find(k=>k.startsWith('tutor-session:')),session=JSON.parse(f.kv.get(key));f.kv.set(key,JSON.stringify({...session,expires:0}));await assert.rejects(tutorIdentity(request,f.env),/expired/);
   f.kv.set(key,JSON.stringify(session));f.rows.delete(uid);await assert.rejects(tutorIdentity(request,f.env),/connection changed/);assert.equal(f.calls.length,0);
+});
+test('lesson generation writes narration once and reuses its draft after an accuracy-review timeout',async()=>{
+  const f=fixture(),s=await f.start();let drafts=0,reviews=0;
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='accuracy-review'){reviews++;assert.equal(body.reasoning_effort,'medium');assert.equal(data.draft.stages[0].narration,undefined);if(reviews===1)throw Object.assign(new Error('Timed out'),{name:'TimeoutError'});}else{drafts++;assert.equal(body.chat_template_kwargs.enable_thinking,false);assert.match(body.messages[0].content,/at most 500 characters/);}return f.fetcher(url,init);};
+  await assert.rejects(s.run('lesson',scope,{fetcher}),e=>e.status===504);assert.equal(drafts,1);assert.equal(reviews,1);assert.ok([...f.kv.keys()].some(k=>k.startsWith('tutor-draft:')));
+  const saved=await s.run('lesson',scope,{fetcher});assert.equal(drafts,1);assert.equal(reviews,2);assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);
+});
+test('accuracy review applies validated stage corrections and refuses out-of-range corrections',async()=>{
+  const f=fixture(),s=await f.start();let invalid=true;
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='accuracy-review'){const {narration,...stage}=lesson.stages[1];return Response.json({success:true,result:{response:JSON.stringify({corrections:[{index:invalid?999:1,stage:{...stage,board:'x = 7; check: 7 + 5 = 12'}}]})}});}return f.fetcher(url,init);};
+  await assert.rejects(s.run('lesson',scope,{fetcher}),e=>e.status===502);invalid=false;
+  const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[1].board,'x = 7; check: 7 + 5 = 12');assert.equal(saved.lesson.stages[1].narration,lesson.stages[1].narration);
 });
 test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
   const f=fixture(),result=await f.manage('/parent/tutor/connect',{...creds,...consent});
