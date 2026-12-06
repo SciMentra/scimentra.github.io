@@ -29,7 +29,7 @@
     async function api(path,data,signal){
       if(!endpoint||!session||session.expires<=Date.now())throw Error('Ask the parent to reconnect Personal Tutor.');
       const token=session.token,timeout=path==='lesson'?240000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
-      if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();const value=await response.json();if(!response.ok){if(response.status===401)clearSession();throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
+      if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();const value=await response.json();if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
     }
     async function parentRequest(path='',data,method='POST'){
       if(!auth?.currentUser)throw Error('Sign in with the parent account.');
