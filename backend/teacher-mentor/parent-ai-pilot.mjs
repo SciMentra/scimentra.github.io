@@ -30,7 +30,8 @@ function credentials(input){
 }
 function url(c,model){return 'https://api.cloudflare.com/client/v4/accounts/'+c.accountId+'/ai/run/'+model;}
 async function invoke(c,model,payload,fetcher){
-  const response=await fetcher(url(c,model),{method:'POST',headers:{Authorization:'Bearer '+c.apiToken,'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(60000)});
+  const response=await fetcher(url(c,model),{method:'POST',headers:{Authorization:'Bearer '+c.apiToken,'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'manual',signal:AbortSignal.timeout(60000)});
+  if(response.status>=300&&response.status<400)reject(502,'Workers AI returned an unexpected redirect. Please retry later.');
   if(!response.ok)reject(response.status===429?429:response.status>=500?503:400,'Workers AI request failed (HTTP '+response.status+'). Check your own account access and quota.');
   return response;
 }

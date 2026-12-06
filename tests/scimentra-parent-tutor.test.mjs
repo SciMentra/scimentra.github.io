@@ -13,7 +13,7 @@ function fixture(){
     LESSONS:{async put(k,v){kv.set(k,typeof v==='string'?v:v.slice(0));},async get(k,type){const v=kv.get(k);if(v===undefined)return null;return type==='json'?JSON.parse(v):type==='arrayBuffer'?v.slice(0):v;},async list({prefix}){return {keys:[...kv.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}},
     TEACHER_DB:{prepare(sql){return {bind(...args){return {async first(){if(sql.includes('mentor_account_roles'))return {parent_allowed:Number(allowed),teacher_allowed:0};if(sql.includes('parent_api_credentials'))return rows.get(args[0])||null;if(sql.includes('mentor_usage')){const event=sql.match(/RETURNING (\w+)/)[1],key=args[0]+event,n=(counts.get(key)||0);if(n>=args[3])return null;counts.set(key,n+1);return {[event]:n+1};}throw Error('Unexpected query '+sql);},async run(){rows.set(args[0],{provider:args[1],iv:args[2],ciphertext:args[3],updated_at:args[4]});}};}};}}
   };
-  const fetcher=async(url,init)=>{calls.push({url,init});assert.equal(init.headers.Authorization,'Bearer '+creds.apiToken);assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);assert.equal(init.redirect,'error');
+  const fetcher=async(url,init)=>{calls.push({url,init});assert.equal(init.headers.Authorization,'Bearer '+creds.apiToken);assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);assert.equal(init.redirect,'manual');
     const body=JSON.parse(init.body);if(url.includes('aura-2-en')){assert.equal(body.speaker,'orion');return new Response(new Uint8Array([73,68,51,...new Uint8Array(93)]),{headers:{'Content-Type':'audio/mpeg'}});}if(url.includes('whisper'))return Response.json({result:{text:'Why subtract five?'}});
     const probe=body.max_tokens===128,question=body.max_tokens===1800;return Response.json({success:true,result:{response:JSON.stringify(probe?{ok:true}:question?{answer:'Subtract five from both sides to preserve equality.'}:lesson)}});
   };
@@ -33,6 +33,21 @@ test('parent consent, approved roles, token expiration and key revocation are en
   f.allowed=false;await assert.rejects(tutorIdentity(request,f.env),e=>e.status===403);f.allowed=true;
   const key=[...f.kv.keys()].find(k=>k.startsWith('tutor-session:')),session=JSON.parse(f.kv.get(key));f.kv.set(key,JSON.stringify({...session,expires:0}));await assert.rejects(tutorIdentity(request,f.env),/expired/);
   f.kv.set(key,JSON.stringify(session));f.rows.delete(uid);await assert.rejects(tutorIdentity(request,f.env),/connection changed/);assert.equal(f.calls.length,0);
+});
+test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
+  const f=fixture(),result=await f.manage('/parent/tutor/connect',{...creds,...consent});
+  assert.equal(result.connected,true);assert.equal(f.calls.length,2);assert.equal(f.rows.get(uid).provider,'cloudflare-workers-ai');
+  assert.doesNotMatch(JSON.stringify(f.rows.get(uid)),new RegExp(creds.apiToken));
+});
+test('connection rejects redirects without forwarding credentials and reports safe transport failures without saving the key',async()=>{
+  const f=fixture(),calls=[];
+  for(const status of [301,302,303,307,308]){
+    await assert.rejects(f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher:async(url,init)=>{calls.push(url);assert.equal(init.redirect,'manual');return new Response(null,{status,headers:{Location:'https://untrusted.invalid/collect'}});}}),e=>e.status===502&&/unexpected redirect/.test(e.message));
+  }
+  assert.equal(calls.length,5);assert.ok(calls.every(url=>url.startsWith('https://api.cloudflare.com/')));assert.equal(f.rows.size,0);
+  await assert.rejects(f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher:async()=>{throw new TypeError('Transport error '+creds.apiToken);}}),e=>e.status===503&&!e.message.includes(creds.apiToken)&&/could not be reached/.test(e.message));
+  await assert.rejects(f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher:async()=>{throw Object.assign(new Error('Timeout'),{name:'TimeoutError'});}}),e=>e.status===504&&/did not respond in time/.test(e.message));
+  assert.equal(f.rows.size,0);
 });
 test('questions use the authorised paused lesson and bounded previous clarification; narration and replies use the same cached male voice',async()=>{
   const f=fixture(),s=await f.start(),saved=await s.run('lesson',scope);

@@ -44,7 +44,8 @@
       if(destroyed)return;el('signin').hidden=!!user;el('signout').hidden=!user;el('register').hidden=el('setup').hidden=el('change').hidden=el('revoke').hidden=true;
       if(!user){if(!session)state('A parent can sign in to connect or manage the AI account.');return;}
       try{parentMeta=await parentRequest('',null,'GET');if(destroyed)return;el('register').hidden=!parentMeta.registrationAvailable;el('setup').hidden=!parentMeta.tutorAvailable;el('fields').hidden=!!parentMeta.tutorConnected;el('start').hidden=!parentMeta.tutorConnected;el('change').hidden=!parentMeta.tutorConnected;el('revoke').hidden=!parentMeta.connected;
-        state(parentMeta.tutorAvailable?parentMeta.tutorConnected?'Saved parent connection found. Authorise this chapter to continue.':'Enter the parent’s Workers AI account details below.':parentMeta.registrationAvailable?'Register the parent account first.':parentMeta.registered?'Parent registration is saved. Administrator approval is required before connecting AI.':'Parent access is awaiting administrator approval.');
+        summary.textContent=parentMeta.tutorConnected?'Parent AI connected':'Parent AI connection';
+        state(parentMeta.tutorAvailable?parentMeta.tutorConnected?'Workers AI connected. Select Use for this chapter to start tutoring.':'Enter the parent’s Workers AI account details below.':parentMeta.registrationAvailable?'Register the parent account first.':parentMeta.registered?'Parent registration is saved. Administrator approval is required before connecting AI.':'Parent access is awaiting administrator approval.');
       }catch(e){state(e.message);}
     }
     el('signin').onclick=()=>manage(async()=>{await auth.signInWithPopup(provider());});
