@@ -146,9 +146,9 @@
       emptyNote=question?'Preparing your worked explanation…':'Preparing the class for '+selected+'…';update();status(emptyNote);
       const wanted=currentScope();
       if(student&&parentTutor?.ready)studentPlayer.progress(0);
-      if(!student||parentTutor?.ready){const controller=new AbortController(),started=Date.now();const tick=()=>{if(closed||own!==ticket||!busy)return;const elapsed=Math.floor((Date.now()-started)/1000);emptyNote='Preparing '+selected+'…\nElapsed: '+P.clock(elapsed)+(student?' · Preparing the parent-owned class':' · Awaiting Gemini response');q('hint').textContent=emptyNote;status('Preparing and reviewing the lesson. Elapsed: '+P.clock(elapsed)+'. You can cancel preparation.');};preparation={controller,timer:setInterval(tick,1000)};tick();update();}
+      if(!student||parentTutor?.ready){const controller=new AbortController(),started=Date.now();const tick=()=>{if(closed||own!==ticket||!busy)return;const elapsed=Math.floor((Date.now()-started)/1000);emptyNote=(preparation?.phase||'Preparing '+selected+'…')+'\nElapsed: '+P.clock(elapsed)+(student?'':' · Awaiting Gemini response');q('hint').textContent=emptyNote;status(emptyNote);};preparation={controller,timer:setInterval(tick,1000)};tick();update();}
       try{
-        let value;if(student&&parentTutor?.ready){value=await parentTutor.prepare(wanted,{regenerate:force,signal:preparation?.controller.signal});}
+        let value;if(student&&parentTutor?.ready){value=await parentTutor.prepare(wanted,{regenerate:force,signal:preparation?.controller.signal,onProgress:(message,percent)=>{if(closed||own!==ticket)return;if(preparation)preparation.phase=message;emptyNote=message;status(message);studentPlayer.progress(percent);}});}
 
         else if(student&&!force && !question && wanted.language==='English')value=global.SciMentraPreparedScience?.patternLesson(wanted)||global.SciMentraPreparedMentor?.prepared(wanted);
         if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved?.teachingRevision===3 && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
@@ -157,7 +157,7 @@
         if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})},'POST',preparation?.controller.signal);value=C.validate(result.lesson,wanted);}
         if(closed || own!==ticket)return false;
         load(value,wanted);
-        if(student&&parentTutor?.ready){busy=true;update();const durations=await parentTutor.prepareVoice(frames,{signal:preparation?.controller.signal,onProgress:(message,percent)=>{if(closed||own!==ticket)return;emptyNote=message+' '+percent+'%';status(emptyNote);studentPlayer.progress(percent);}});if(closed||own!==ticket)return false;for(const [i,duration] of durations.entries())timeline.measure(i,duration);busy=false;studentPlayer.progress(null);update();}
+        if(student&&parentTutor?.ready){busy=true;update();const durations=await parentTutor.prepareVoice(frames,{signal:preparation?.controller.signal,onProgress:(message,percent)=>{if(closed||own!==ticket)return;emptyNote=message+' '+percent+'%';if(preparation)preparation.phase=emptyNote;status(emptyNote);studentPlayer.progress(40+Math.round(percent*.6));}});if(closed||own!==ticket)return false;for(const [i,duration] of durations.entries())timeline.measure(i,duration);busy=false;studentPlayer.progress(null);update();}
         endPreparation();update();
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
         if(own!==ticket || closed)return false;status(student?'':'Lesson ready. Press Play class. Teaching starts with the first voice section while the rest prepares in the background.');return true;

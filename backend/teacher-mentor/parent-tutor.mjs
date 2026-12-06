@@ -74,6 +74,29 @@ function classroomLesson(raw,scope){
 }
 function compactLesson(lesson){return {...lesson,stages:lesson.stages.map(({narration,...stage})=>stage)};}
 function draftSchema(){const schema=structuredClone(C().schema),stage=schema.properties.stages.items;delete stage.properties.narration;delete stage.properties.illustrationPrompt;stage.required=stage.required.filter(name=>name!=='narration');stage.required.push('actions');stage.properties.board.maxLength=1200;stage.properties.actions.minItems=1;stage.properties.actions.maxItems=24;stage.properties.actions.items.properties.narration.maxLength=500;for(const name of ['diagram','lines'])stage.properties.actions.items.properties[name].items.minimum=0;return schema;}
+const parts=[
+  {name:'Concepts and visual demonstration',minWords:250,task:'Teach the meaning, essential rules and WHY they work, with a visual demonstration. Write 300 to 400 spoken words in 2 or 3 concept stages. Do not include the later worked examples or recap.'},
+  {name:'Introductory worked examples',minWords:200,task:'Teach two DISTINCT basic worked examples in 2 worked-example stages. Write 240 to 320 spoken words in total. Show each question, every intermediate step, final answer and verification or interpretation. Explain WHY each operation or step is justified.'},
+  {name:'Graded worked applications',minWords:250,task:'Teach two further, distinct worked applications in 2 worked-example stages. For IIT/NEET Foundation label the headings Main-level Foundation and Advanced-level Foundation; use age-appropriate direct application followed by deeper reasoning within this subtopic. For other boards use two progressively challenging class-appropriate applications. Write 300 to 400 spoken words total, showing all steps, answers and checks.'},
+  {name:'Common mistakes and recap',minWords:140,task:'Teach an incorrect approach and its correction in one misconception stage, followed by a recap stage connecting the essential ideas. Write 200 to 260 spoken words total. Do not add another worked-example stage or introduce a new subtopic.'}
+];
+function validatePart(raw,scope,index){
+  try{
+    if(C().norm(raw.subtopic)!==C().norm(scope.subtopic)||!Array.isArray(raw.stages)||raw.stages.length<2||raw.stages.length>3)throw Error('Return 2 or 3 stages for the selected subtopic.');
+    const stages=raw.stages.map(stage=>C().validateStage(normaliseStage(stage)));
+    if(stages.some(s=>!s.actions?.length||s.image||s.illustrationPrompt))throw Error('Use synchronised actions and diagram primitives only.');
+    const words=stages.reduce((n,s)=>n+s.narration.split(/\s+/).length,0);
+    if(words<parts[index].minWords)throw Error('This section needs at least '+parts[index].minWords+' spoken words of teaching, not short captions.');
+    if(index===0&&stages.some(s=>s.kind!=='concept'))throw Error('Use concept stages for the concept section.');
+    if(index===1||index===2){if(stages.length!==2||stages.some(s=>s.kind!=='worked-example'||s.narration.split(/\s+/).length<80||s.board.split('\n').filter(line=>line.trim()).length<2))throw Error('Return two fully solved worked examples with at least 80 spoken words each and multiple board steps.');if(index===2&&/foundation|iit|neet/i.test(scope.board)&&(!stages.some(s=>/\bmain\b/i.test(s.heading))||!stages.some(s=>/\badvanced\b/i.test(s.heading))))throw Error('Label and fully solve the Main-level and Advanced-level Foundation applications.');}
+    if(index===3&&(!stages.some(s=>s.kind==='misconception')||!stages.some(s=>s.kind==='recap')))throw Error('Include a misconception stage and a recap stage.');
+    return {title:scope.subtopic,subtopic:scope.subtopic,stages};
+  }catch(error){const failed=new ParentError(502,'This teaching section needs correction. Retry preparation to continue from the saved sections.');failed.formatReason=String(error.message).slice(0,500);throw failed;}
+}
+function partPrompt(index){
+  const schema=draftSchema();schema.properties.stages.minItems=2;schema.properties.stages.maxItems=3;
+  return guidance+'Prepare ONLY section '+(index+1)+' of a complete classroom lesson. Earlier sections are supplied as reference; do not repeat their introduction or examples. '+parts[index].task+' Use we and connected, patient teaching. No filler or questions that withhold the solution. Put all narration in actions, never at stage level. Each action narration must be at most 500 characters, and all actions in a stage together at most 2000 characters. Split the explanation across several actions. Board lines are short, with at most 1200 characters per stage. Targets are ZERO-BASED: lines:[0] is the first board.split("\\n") line; diagram:[0] is the first primitive. Each nonempty board line and diagram element must be targeted exactly once across actions. Other actions can use empty target arrays. Draw appropriate visual demonstrations with supported primitives, x=0..360 and y=0..240. Do not use image or illustrationPrompt. Return compact JSON matching this schema: '+JSON.stringify(schema);
+}
 function reviewedLesson(draft,review,scope){
   if(!Array.isArray(review?.corrections)||review.corrections.length>draft.stages.length)reject(502,'The class accuracy check could not finish. Retry preparation to continue.');
   const value=compactLesson(draft),seen=new Set();for(const correction of review.corrections){const i=correction?.index;if(!Number.isInteger(i)||i<0||i>=value.stages.length||seen.has(i)||!correction.stage||typeof correction.stage!=='object')reject(502,'The class accuracy check returned an invalid correction. Retry preparation.');seen.add(i);value.stages[i]=correction.stage;}
@@ -117,19 +140,24 @@ export async function tutorRun({env,session,path,input,fetcher}){
     return {lessons};
   }
   if(path==='/student/tutor/lesson'){
-    const scope=authorizedScope(session,input),id=await hash('classroom-v2|'+C().key(scope));
-    if(!input.regenerate){const saved=await env.LESSONS.get(lessonKey(uid,id),'json');if(saved)return saved;}
-    await reserve(env,uid,'generatedLessons',12);const c=(await connection(env,uid)).credentials;
-    const draftKey='tutor-draft:'+uid+':'+id;let draft;
-    if(!input.regenerate){const checkpoint=await env.LESSONS.get(draftKey,'json');if(checkpoint)draft=classroomLesson(checkpoint,scope);}
-    if(!draft){
-      const system=guidance+'Prepare a full classroom explanation, not a revision summary or a list of slides. Write 1000 to 1500 spoken words across 10 to 16 stages, or more within the schema if the topic needs it. Never pad with repeated statements or introductory filler. The narration must teach the meaning and WHY each worked step is valid; do not merely read the board or name LHS and RHS. Include concepts and a visual demonstration, two or three distinct introductory worked examples, common mistakes and a recap. For IIT/NEET Foundation ALSO include a fully solved Main-level Foundation application and a fully solved Advanced-level Foundation application, clearly labelled in their headings. These are age-appropriate applications of the selected subtopic, not senior-secondary entrance questions. For other boards include at least three progressive solved examples. Use kind worked-example for solved examples. Every example must show its question, intermediate steps, final answer and verification or interpretation on the board, with at least 45 spoken words explaining the reasoning. Aim for 80 to 140 spoken words per stage, divided into several short actions. Use kind misconception for an explained incorrect approach and its correction; finish with kind recap. Do not ask the student to answer before teaching the solution. Board lines must be short, at most 1200 characters per stage. Action targets are ZERO-BASED: lines:[0] means the first line of board.split("\\n"), diagram:[0] means the first diagram element. Every nonempty board line and diagram index must appear exactly once across actions, never repeat a target. Each action narration must be at most 500 characters; total narration per stage at most 2000 characters. Write narration only inside actions, never repeat it at stage level. Diagram coordinates must fit x=0..360 and y=0..240; labels are short and must fit within this area. Use no image or illustrationPrompt. JSON schema: '+JSON.stringify(draftSchema());
-      // The fast model supports native JSON objects. Constrained JSON mode
-      // prevents a long, otherwise valid teaching script from ending mid-JSON.
-      const candidate=await generate(c,system,{scope},fetcher,10000,{timeout:90000});
-      try{draft=classroomLesson(candidate,scope);}catch(error){if(!error.formatReason)throw error;const corrected=await generate(c,system+' Correct the supplied candidate to fix every validation issue. Retain accurate teaching and add any missing explanation, complete worked solutions or challenge levels. Repair structural errors and target indices as needed. Return the complete corrected compact lesson.',{scope,task:'format-repair',validationError:error.formatReason,candidate},fetcher,10000,{timeout:65000});draft=classroomLesson(corrected,scope);}
-      await env.LESSONS.put(draftKey,JSON.stringify(draft),{expirationTtl:86400});
+    const scope=authorizedScope(session,input),id=await hash('classroom-v3|'+C().key(scope));
+    if(input.preparationId!==undefined&&!idOK(input.preparationId))reject(400,'Invalid class preparation.');
+    if(!input.regenerate&&!input.preparationId){const saved=await env.LESSONS.get(lessonKey(uid,id),'json');if(saved)return saved;}
+    if(input.preparationVersion!==3)reject(409,'Refresh the page to use the updated class preparation.');
+    const draftKey='tutor-draft:'+uid+':'+id;let job=!input.regenerate&&await env.LESSONS.get(draftKey,'json');
+    if(input.preparationId&&job?.id!==input.preparationId)reject(409,'This class preparation changed or expired. Retry preparation to continue.');
+    if(!job||job.revision!==3){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:3,parts:[]};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
+    if(input.startOnly===true)return {preparing:true,preparationId:job.id,completed:job.parts.length,total:5,progress:job.parts.length*8,message:job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'};
+    const c=(await connection(env,uid)).credentials;
+    if(job.parts.length<parts.length){
+      const index=job.parts.length,system=partPrompt(index),data={scope,task:'lesson-part',part:{index,name:parts[index].name},earlierBoards:job.parts.flatMap(p=>p.stages.map(s=>({heading:s.heading,board:s.board})))};
+      await reserve(env,uid,'questions',100);const candidate=await generate(c,system,data,fetcher,3500,{timeout:60000});let part;
+      try{part=validatePart(candidate,scope,index);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);part=validatePart(await generate(c,system+' Fix the supplied section completely, retaining accurate content and expanding short explanations. Return only this corrected section.',{...data,task:'format-repair',validationError:error.formatReason,candidate},fetcher,3500,{timeout:60000}),scope,index);}
+      job.parts.push(part);await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
+      return {preparing:true,preparationId:job.id,completed:job.parts.length,total:5,progress:job.parts.length*8,message:parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…')};
     }
+    const draft=classroomLesson({title:scope.subtopic,subtopic:scope.subtopic,stages:job.parts.flatMap(p=>p.stages)},scope);
+    await reserve(env,uid,'questions',100);
     const review=await generate(c,guidance+'Audit every definition, calculation, example, diagram label and teaching action. Check the complete worked solutions and their verifications, explanation of WHY each step is valid, consistency of narration with the board, and the class-appropriate basic, Main-level and Advanced-level Foundation applications. Return {"corrections":[]} when accurate. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,4500);
     const lesson=reviewedLesson(draft,review,scope);
     const saved={id,scope,lesson,createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;

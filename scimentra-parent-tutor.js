@@ -104,7 +104,16 @@
       }catch(e){if(!capture)permissionStream?.getTracks().forEach(t=>t.stop());if(serial===micSerial){stopMic();status.textContent=e.name==='NotAllowedError'?'Allow microphone access, or type your question below.':e.name==='NotFoundError'?'No microphone was found. Type your question below.':e.message;}}
     }
     send.onclick=()=>{const text=input.value;input.value='';ask(text);};mic.onclick=microphone;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send.click();}};
-    async function prepare(scope,{regenerate=false,signal,onProgress=()=>{}}={}){audioReady=false;stopPlayback();dismiss();onProgress('Preparing and checking the class…',0);const value=await api('lesson',{...scope,regenerate},signal);lessonId=value.id;previous=null;live.setRemote((text,s)=>api('voice',{id:lessonId,text},s));return value.lesson;}
+    async function prepare(scope,{regenerate=false,signal,onProgress=()=>{}}={}){
+      audioReady=false;stopPlayback();dismiss();onProgress('Preparing concepts and visual demonstration…',0);
+      let preparationId;
+      for(let step=0;step<7;step++){
+        if(signal?.aborted)throw cancelled();const value=await api('lesson',{...scope,regenerate:step===0&&regenerate,startOnly:step===0,preparationVersion:3,preparationId},signal);
+        if(value.preparing){preparationId=value.preparationId;onProgress(value.message,value.progress);continue;}
+        lessonId=value.id;previous=null;live.setRemote((text,s)=>api('voice',{id:lessonId,text},s));onProgress('Class checked. Preparing the male teacher voice…',40);return value.lesson;
+      }
+      throw Error('Class preparation is incomplete. Retry to continue from the saved sections.');
+    }
     async function prepareVoice(frames,{signal,onProgress=()=>{}}={}){
       const token=session?.token;const Audio=global.AudioContext||global.webkitAudioContext;live.context=live.context||new Audio();const entries=[...new Set(frames.map(f=>f.narration).filter(Boolean))];let cursor=0,completed=0;
       await Promise.all(Array.from({length:Math.min(3,entries.length)},async()=>{for(;;){const i=cursor++;if(i>=entries.length)return;if(signal?.aborted)throw cancelled();const text=entries[i],bytes=await api('voice',{id:lessonId,text},signal);if(signal?.aborted)throw cancelled();const buffer=await live.context.decodeAudioData(bytes);if(signal?.aborted||session?.token!==token)throw cancelled();live.buffers.set(text,buffer);completed++;onProgress('Preparing the male teacher voice…',Math.round(completed/entries.length*100));}}));
