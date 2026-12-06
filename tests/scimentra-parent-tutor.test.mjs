@@ -143,7 +143,7 @@ test('native JSON-mode objects support both the connection probe and the exact c
 });
 test('a short summary is expanded once and cannot be saved as the complete class',async()=>{
   const f=fixture(),s=await f.start(),short={...lesson,stages:lesson.stages.slice(0,2).map(stage=>({...stage,actions:[{narration:'We keep both sides equal.',lines:stage.board.split('\n').map((_,i)=>i),diagram:[]}]}))};let repaired=0;
-  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='format-repair'){repaired++;assert.match(data.validationError,/250 spoken words/);}if(data.task==='lesson-part'&&data.part.index===0)return Response.json({result:{response:short}});return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='format-repair'){repaired++;assert.match(data.validationError,/at least 250 spoken words/);}if(data.task==='lesson-part'&&data.part.index===0)return Response.json({result:{response:short}});return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(repaired,1);assert.equal(saved.lesson.stages.length,8);assert.ok(saved.lesson.stages.filter(stage=>stage.kind==='worked-example').length>=4);
   const f2=fixture(),s2=await f2.start();let calls=0;await assert.rejects(s2.run('lesson',scope,{fetcher:async()=>{calls++;return Response.json({result:{response:short}});}}),/needs correction/);assert.equal(calls,2);assert.ok(![...f2.kv.keys()].some(key=>key.startsWith('tutor-lesson:')));
 });
