@@ -46,6 +46,17 @@ test('accuracy review applies validated stage corrections and refuses out-of-ran
   await assert.rejects(s.run('lesson',scope,{fetcher}),e=>e.status===502);invalid=false;
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[1].board,'x = 7; check: 7 + 5 = 12');assert.equal(saved.lesson.stages[1].narration,lesson.stages[1].narration);
 });
+test('long classes accept bounded streamed content across split UTF-8 chunks without storing reasoning text',async()=>{
+  const f=fixture(),s=await f.start();
+  const fetcher=async(url,init)=>{
+    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);assert.equal(body.stream,true);assert.equal(body.response_format,undefined);
+    const answer=JSON.stringify(data.task==='accuracy-review'?{corrections:[]}:{...lesson,title:'Simple Equations — balance',stages:lesson.stages.map(({narration,...stage})=>stage)});
+    let wire='data: '+JSON.stringify({choices:[{delta:{reasoning_content:'Private reasoning must not be saved.'}}]})+'\n\n';
+    for(let i=0;i<answer.length;i+=13)wire+='data: '+JSON.stringify({choices:[{delta:{content:answer.slice(i,i+13)}}]})+'\n\n';wire+='data: [DONE]\n\n';
+    const bytes=new TextEncoder().encode(wire);let at=0;return new Response(new ReadableStream({pull(controller){if(at>=bytes.length){controller.close();return;}controller.enqueue(bytes.slice(at,at+7));at+=7;}}),{headers:{'Content-Type':'text/event-stream; charset=utf-8'}});
+  };
+  const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.title,'Simple Equations — balance');assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.doesNotMatch(JSON.stringify([...f.kv.values()]),/Private reasoning/);
+});
 test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
   const f=fixture(),result=await f.manage('/parent/tutor/connect',{...creds,...consent});
   assert.equal(result.connected,true);assert.equal(f.calls.length,2);assert.equal(f.rows.get(uid).provider,'cloudflare-workers-ai');
