@@ -119,13 +119,18 @@ test('long classes accept bounded streamed content across split UTF-8 chunks wit
 });
 test('an invalid board target receives one scoped format correction before the accuracy review',async()=>{
   const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].actions[0].lines=[99];let drafts=0,repairs=0,reviews=0;
-  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='format-repair'){repairs++;assert.match(data.validationError,/teaching action target/);assert.equal(data.scope.subtopic,scope.subtopic);assert.match(body.messages[0].content,/ZERO-BASED/);}else if(data.task==='accuracy-review')reviews++;else if(data.task==='lesson-part'){drafts++;return Response.json({result:{response:JSON.stringify(partOf(data,bad))}});}return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='format-repair'){repairs++;assert.match(data.validationError,/Invalid lines board reference/);assert.equal(data.scope.subtopic,scope.subtopic);assert.match(body.messages[0].content,/ZERO-BASED/);}else if(data.task==='accuracy-review')reviews++;else if(data.task==='lesson-part'){drafts++;return Response.json({result:{response:JSON.stringify(partOf(data,bad))}});}return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.deepEqual(saved.lesson.stages[0].actions.flatMap(a=>a.lines),[0,1]);assert.deepEqual([drafts,repairs,reviews],[4,1,1]);
 });
 test('complete one-based board numbering is normalised without another model call',async()=>{
   const f=fixture(),s=await f.start(),oneBased=structuredClone(lesson);for(const stage of oneBased.stages)stage.actions[0].lines=stage.board.split('\n').map((_,i)=>i+1);let drafts=0;
   const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){drafts++;return Response.json({result:{response:JSON.stringify(partOf(data,oneBased))}});}assert.ok(['accuracy-review','narration'].includes(data.task));return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(drafts,4);assert.ok(saved.lesson.stages.every(stage=>stage.actions[0].lines[0]===0));
+});
+test('later explanations can refer back to the same board items without redrawing or dropping spoken teaching',async()=>{
+  const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].diagram=[{kind:'line',x1:20,y1:100,x2:200,y2:100,color:'white'}];source.stages[0].actions[0].diagram=[0];
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data,source);for(const stage of plan.stages){const lines=stage.board.split('\n').map((_,i)=>i+1),diagram=stage.diagram.map((_,i)=>i+1);for(const action of stage.actions){action.lines=[...lines];action.diagram=[...diagram];}}return Response.json({result:{response:plan}});}assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher}),stage=saved.lesson.stages[0];assert.deepEqual(stage.actions.flatMap(a=>a.lines),[0,1]);assert.deepEqual(stage.actions.flatMap(a=>a.diagram),[0]);assert.equal(stage.narration,lesson.stages[0].narration);assert.equal(stage.actions[1].lines.length,0);
 });
 test('long spoken actions are split without losing explanation or repeating a board target',async()=>{
   const f=fixture(),s=await f.start(),long=structuredClone(lesson),words='We apply the same operation to each side to keep equality. '.repeat(14).trim();long.stages[0].actions[0].narration=words;long.stages[0].narration=words;
