@@ -56,11 +56,7 @@
     if(seenD.size!==diagram.length||board.split('\n').some((line,i)=>line.trim()&&!seenL.has(i)))throw Error('Teaching actions must cover every board line and diagram element.');
     return actions;
   }
-  function validate(value, expected) {
-    if (!value || typeof value !== "object" || !Array.isArray(value.stages) || value.stages.length < 2 || value.stages.length > 40) throw new Error("The lesson must contain 2 to 40 teaching stages.");
-    const title = string(value.title, "lesson title", 240), subtopic = string(value.subtopic, "lesson subtopic", 240);
-    if (expected && norm(subtopic) !== norm(expected.subtopic)) throw new Error("The lesson does not match the selected subtopic.");
-    const stages = value.stages.map(stage => {
+  function validateStage(stage) {
       const heading = string(stage.heading, "stage heading", 160), board = string(stage.board, "board content", 1200), narration = string(stage.narration, "explanation", 2000);
       if (!kinds.includes(stage.kind) || !Array.isArray(stage.diagram) || stage.diagram.length > 60) throw new Error("Invalid teaching stage.");
       const diagram = stage.diagram.map(shape);
@@ -70,7 +66,12 @@
       const actions=teachingActions(stage.actions,board,diagram);
       if(actions && actions.map(a=>a.narration).join(' ').replace(/\s+/g,' ')!==narration.replace(/\s+/g,' '))throw Error('Teaching actions must reproduce the full stage narration in order.');
       return { heading, board, narration, kind: stage.kind, diagram, ...(actions?{actions}:{}), ...(illustrationPrompt?{illustrationPrompt}:{}),...(image?{image}:{}) };
-    });
+  }
+  function validate(value, expected) {
+    if (!value || typeof value !== "object" || !Array.isArray(value.stages) || value.stages.length < 2 || value.stages.length > 40) throw new Error("The lesson must contain 2 to 40 teaching stages.");
+    const title = string(value.title, "lesson title", 240), subtopic = string(value.subtopic, "lesson subtopic", 240);
+    if (expected && norm(subtopic) !== norm(expected.subtopic)) throw new Error("The lesson does not match the selected subtopic.");
+    const stages = value.stages.map(validateStage);
     if (!stages.some(s => s.kind === "worked-example")) throw new Error("The lesson needs a complete worked example.");
     return { version: 1, title, subtopic, stages };
   }
@@ -89,5 +90,5 @@
   // Keep the Live tool contract, but give text generation five small shape variants.
   const variant = (names, fields) => ({ type:'object', properties:{kind:{type:'string',enum:names},color:diagramSchema.properties.color,...Object.fromEntries(fields.map(name=>[name,diagramSchema.properties[name]]))},required:['kind','color',...fields] });
   const generationSchema={...schema,properties:{...schema.properties,stages:{type:'array',items:{...schema.properties.stages.items,properties:{...schema.properties.stages.items.properties,diagram:{type:'array',items:{anyOf:[variant(['path'],['d']),variant(['line','arrow'],['x1','y1','x2','y2']),variant(['circle','dot'],['cx','cy','r']),variant(['ellipse'],['cx','cy','rx','ry']),variant(['label'],['x','y','text'])]}}}}}}};
-  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, shape, teachingActions, schema, generationSchema });
+  global.SciMentraMentorContract = Object.freeze({ norm, scope, key, validate, validateStage, shape, teachingActions, schema, generationSchema });
 })(typeof window !== "undefined" ? window : globalThis);
