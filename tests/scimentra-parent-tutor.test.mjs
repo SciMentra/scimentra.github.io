@@ -20,7 +20,7 @@ const lesson={title:'Simple Equations',subtopic:scope.subtopic,stages:[
 const selectStages=(data,source=lesson)=>[[0,5],[1,2],[3,4],[6,7]][data.part.index].map(i=>source.stages[i]);
 const spoken=text=>String(text).trim().replace(/\s+/g,' ');
 function scriptOf(data,source=lesson){return selectStages(data,source).flatMap(stage=>stage.actions.map(a=>a.narration)).join('\n\n');}
-function partOf(data,source=lesson){return {...source,stages:selectStages(data,source).map(stage=>{const {narration,...out}=stage,seen=new Set();out.actions=[];for(const p of data.paragraphs){const i=stage.actions.findIndex(a=>spoken(a.narration).includes(p.text));if(i<0)continue;const first=!seen.has(i);seen.add(i);out.actions.push({paragraph:p.index,lines:first?stage.actions[i].lines:[],diagram:first?stage.actions[i].diagram:[]});}return out;})};}
+function partOf(data,source=lesson){return {...source,stages:selectStages(data,source).map(stage=>{const {narration,board,...out}=stage,seen=new Set();out.boardLines=board.split('\n');out.actions=[];for(const p of data.paragraphs){const i=stage.actions.findIndex(a=>spoken(a.narration).includes(p.text));if(i<0)continue;const first=!seen.has(i);seen.add(i);out.actions.push({paragraph:p.index,lines:first?stage.actions[i].lines:[],diagram:first?stage.actions[i].diagram:[]});}return out;})};}
 
 function fixture(){
   const rows=new Map(),kv=new Map(),counts=new Map(),calls=[];let allowed=true;
@@ -82,7 +82,7 @@ test('uneven, missing or repeated paragraph hints cannot move teaching between e
   const saved=await s.run('lesson',scope,{fetcher});for(const stage of saved.lesson.stages)assert.equal(stage.narration,lesson.stages.find(source=>source.heading===stage.heading).narration);assert.equal(saved.lesson.stages.filter(stage=>stage.kind==='worked-example').length,4);
 });
 test('escaped board separators become visible lines while mathematical n commands stay intact',async()=>{
-  const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].board='x \\neq 0\\nUse x\\nx \\ne 1';
+  const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].board='x \\neq 0\\nUse x\nx \\ne 1';
   const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part')return Response.json({result:{response:partOf(data,source)}});assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[0].board,'x \\neq 0\nUse x\nx \\ne 1');assert.deepEqual(saved.lesson.stages[0].actions.flatMap(a=>a.lines).sort(),[0,1,2]);
 });
@@ -138,7 +138,7 @@ test('complete one-based board numbering is normalised without another model cal
 });
 test('later explanations can refer back to the same board items without redrawing or dropping spoken teaching',async()=>{
   const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].diagram=[{kind:'line',x1:20,y1:100,x2:200,y2:100,color:'white'}];source.stages[0].actions[0].diagram=[0];
-  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data,source);for(const stage of plan.stages){const lines=stage.board.split('\n').map((_,i)=>i+1),diagram=stage.diagram.map((_,i)=>i+1);for(const action of stage.actions){action.lines=[...lines];action.diagram=[...diagram];}}return Response.json({result:{response:plan}});}assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data,source);for(const stage of plan.stages){const lines=stage.boardLines.map((_,i)=>i+1),diagram=stage.diagram.map((_,i)=>i+1);for(const action of stage.actions){action.lines=[...lines];action.diagram=[...diagram];}}return Response.json({result:{response:plan}});}assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher}),stage=saved.lesson.stages[0];assert.deepEqual(stage.actions.flatMap(a=>a.lines),[0,1]);assert.deepEqual(stage.actions.flatMap(a=>a.diagram),[0]);assert.equal(stage.narration,lesson.stages[0].narration);assert.equal(stage.actions[1].lines.length,0);
 });
 test('invalid animation hints are replaced with every actual board item without another provider call or lost speech',async()=>{
