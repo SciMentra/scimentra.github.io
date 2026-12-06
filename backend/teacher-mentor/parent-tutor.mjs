@@ -30,12 +30,20 @@ async function invoke(c,model,input,fetcher,timeout=65000){
   if(r.status>=300&&r.status<400)reject(502,'The parent AI service returned an unexpected redirect. Please retry later.');
   if(!r.ok)reject(r.status===429?429:r.status>=500?503:400,'The parent AI service could not complete this request (HTTP '+r.status+'). Check the parent account’s access and quota.');return r;
 }
-async function generate(c,system,data,fetcher,max_tokens=7000,{reasoning='low',thinking=true,timeout=65000}={}){
-  const r=await invoke(c,TEXT,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,reasoning_effort:reasoning,...(!thinking?{chat_template_kwargs:{enable_thinking:false}}:{}),response_format:{type:'json_object'},store:false,stream:false},fetcher,timeout);
-  const raw=await r.text();if(raw.length>180000)reject(502,'The tutoring response was too large.');let parsed;
-  try{parsed=JSON.parse(raw);}catch(_){reject(502,'The parent AI service returned invalid data.');}
-  const output=parsed.result?.response??parsed.result?.choices?.[0]?.message?.content??parsed.choices?.[0]?.message?.content;
-  if(typeof output!=='string'||parsed.success===false)reject(502,'The parent AI service returned no explanation.');
+async function streamedText(response){
+  const reader=response.body?.getReader();if(!reader)reject(502,'The parent AI service returned no explanation.');
+  const decoder=new TextDecoder();let pending='',output='',received=0,finished=false;
+  function line(value){if(!value.startsWith('data:'))return;const data=value.slice(5).trim();if(data==='[DONE]'){finished=true;return;}if(!data)return;let event;try{event=JSON.parse(data);}catch(_){reject(502,'The parent AI service returned an incomplete response.');}if(event.error||event.success===false)reject(502,'The parent AI service could not finish this class.');const choice=event.choices?.[0],part=choice?.delta?.content??event.response;if(typeof part==='string')output+=part;if(choice?.finish_reason==='length')reject(502,'The class response was incomplete. Please retry preparation.');if(output.length>180000)reject(502,'The tutoring response was too large.');}
+  try{while(!finished){const {value,done}=await reader.read();if(done)break;received+=value.byteLength;if(received>2000000)reject(502,'The tutoring response was too large.');pending+=decoder.decode(value,{stream:true});let at;while((at=pending.indexOf('\n'))!==-1){line(pending.slice(0,at).replace(/\r$/,''));pending=pending.slice(at+1);if(finished)break;}if(pending.length>180000)reject(502,'The tutoring response was too large.');}pending+=decoder.decode();if(!finished&&pending.trim())line(pending.trim());return output;}
+  finally{await reader.cancel().catch(()=>{});}
+}
+async function generate(c,system,data,fetcher,max_tokens=7000,{reasoning='low',thinking=true,timeout=65000,stream=false}={}){
+  const r=await invoke(c,TEXT,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,reasoning_effort:reasoning,...(!thinking?{chat_template_kwargs:{enable_thinking:false}}:{}),...(!stream?{response_format:{type:'json_object'}}:{}),store:false,stream},fetcher,timeout);
+  let output;try{
+    if(stream&&/^text\/event-stream\b/i.test(r.headers.get('Content-Type')||''))output=await streamedText(r);
+    else{const raw=await r.text();if(raw.length>180000)reject(502,'The tutoring response was too large.');let parsed;try{parsed=JSON.parse(raw);}catch(_){reject(502,'The parent AI service returned invalid data.');}output=parsed.result?.response??parsed.result?.choices?.[0]?.message?.content??parsed.choices?.[0]?.message?.content;if(parsed.success===false)reject(502,'The parent AI service returned no explanation.');}
+  }catch(e){if(e instanceof ParentError)throw e;reject(e.name==='AbortError'||e.name==='TimeoutError'?504:502,e.name==='AbortError'||e.name==='TimeoutError'?'The parent AI service did not respond in time. Please retry.':'The parent AI response was interrupted. Please retry preparation.');}
+  if(typeof output!=='string'||!output.trim())reject(502,'The parent AI service returned no explanation.');
   try{return JSON.parse(output.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}catch(_){reject(502,'The explanation format was incomplete. Please retry.');}
 }
 async function speech(c,text,fetcher){const r=await invoke(c,SPEECH,{text,speaker:'orion',encoding:'mp3'},fetcher);if(!/^audio\/(mpeg|mp3)(?:;|$)/i.test(r.headers.get('Content-Type')||''))reject(502,'The parent voice service returned an unexpected format.');const bytes=await r.arrayBuffer();const b=new Uint8Array(bytes);if(bytes.byteLength<32||bytes.byteLength>2500000||!(b[0]===73&&b[1]===68&&b[2]===51||b[0]===255&&(b[1]&224)===224))reject(502,'The parent voice response was empty or too large.');return bytes;}
@@ -93,10 +101,10 @@ export async function tutorRun({env,session,path,input,fetcher}){
     if(!input.regenerate){const checkpoint=await env.LESSONS.get(draftKey,'json');if(checkpoint)draft=validateLesson(checkpoint,scope);}
     if(!draft){
       const system=guidance+'Prepare a complete classroom lesson, as long as needed to explain fully. Cover the concept, visual demonstration, basic examples, graded Foundation applications, common mistakes and recap. Use 4 to 18 board stages. Board lines must be short, at most 1200 characters per stage. Every board line and diagram index must appear exactly once in actions. Each action narration must be at most 500 characters; total narration per stage at most 2000 characters. Write narration only inside actions, never repeat it at stage level. Diagram coordinates must fit x=0..360 and y=0..240. JSON schema: '+JSON.stringify(draftSchema());
-      draft=validateLesson(await generate(c,system,{scope},fetcher,7000,{thinking:false,timeout:110000}),scope);
+      draft=validateLesson(await generate(c,system,{scope},fetcher,7000,{thinking:false,timeout:150000,stream:true}),scope);
       await env.LESSONS.put(draftKey,JSON.stringify(draft),{expirationTtl:86400});
     }
-    const review=await generate(c,guidance+'Audit every definition, calculation, example, diagram label and teaching action. Return {"corrections":[]} when accurate. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,2200,{reasoning:'medium'});
+    const review=await generate(c,guidance+'Audit every definition, calculation, example, diagram label and teaching action. Return {"corrections":[]} when accurate. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,2200,{reasoning:'medium',stream:true});
     const lesson=reviewedLesson(draft,review,scope);
     const saved={id,scope,lesson,createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
   }
