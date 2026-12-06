@@ -30,7 +30,7 @@
     const studentPlayer=student?global.SciMentraPersonalPlayer.mount(overlay,q):null;
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
-    let preparation=null;
+    let preparation=null,parentTutor=null,parentReady=false;
     function endPreparation(){if(!preparation)return;clearInterval(preparation.timer);preparation.controller.abort();preparation=null;}
     const shell=q('shell');let controlsTimer=0;
     const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell,onChange:()=>{if(!closed){restoreTimeline();update();revealControls();}}});
@@ -40,7 +40,7 @@
     const board=global.SciMentraChalkBoard.create(q('svg'));
     const status=message=>{if(!closed){q('status').textContent=message;if(student)q('status').hidden=!message;}};
     const call=(path,data,method='POST',signal)=>{if(student)throw Error('Live student AI is not enabled. A student-eligible service must be configured.');return G.call(path,data,profile,method,signal);};
-    const pilot={active:false,available:false,connected:false,id:null,api:null};
+
     const introduced=new Set();
     const teacherBuffers=new Map();let teacherBufferBytes=0,audioPrep=false;
     function clearTeacherBuffers(){teacherBuffers.clear();teacherBufferBytes=0;}
@@ -74,115 +74,12 @@
     let parentUnmount=()=>{};
     const unmount=student?()=>parentUnmount():G.mount(q('connection'));
     if(student){
-      const details=q('connectionDetails');details.hidden=false;details.open=false;
-      const summary=details.querySelector('summary');summary.textContent='Parent API Connection · Not connected';
-      const parentPanel=document.createElement('section');parentPanel.className='tm-gemini';parentPanel.setAttribute('aria-label','Parent-owned API connection');
-      const owner=document.createElement('strong');owner.textContent='Connect Parent AI';
-      const description=document.createElement('p');description.textContent='Sign in with your Google account to manage your connection.';
-      const parentState=document.createElement('p');parentState.setAttribute('role','status');parentState.textContent='Student AI provider setup is pending.';
-      const privacy=document.createElement('p');privacy.textContent='Your API key is encrypted on the server.';privacy.hidden=true;
-      const controls=document.createElement('div');controls.className='tm-gemini-controls';
-      const button=(title)=>{const b=document.createElement('button');b.type='button';b.textContent=title;b.hidden=true;controls.append(b);return b;};
-      const signIn=button('Sign in with Google'),signOut=button('Sign out'),change=button('Change Key'),revoke=button('Disconnect');
-      const registerBox=document.createElement('section');registerBox.hidden=true;registerBox.setAttribute('aria-label','Register parent account');
-      const registerLabel=document.createElement('label'),registerCheck=document.createElement('input');registerCheck.type='checkbox';
-      registerLabel.append(registerCheck,document.createTextNode(' I confirm that I am a parent or legal guardian registering for Personal Tutor.'));
-      const registerButton=document.createElement('button');registerButton.type='button';registerButton.textContent='Register Parent Account';registerButton.disabled=true;
-      registerCheck.onchange=()=>{registerButton.disabled=!registerCheck.checked;};registerBox.append(registerLabel,registerButton);
-      const pilotBox=document.createElement('section');pilotBox.hidden=true;pilotBox.setAttribute('aria-label','Adult-only AI provider evaluation');
-      const pilotTitle=document.createElement('strong');pilotTitle.textContent='Connect Workers AI';
-      const pilotInfo=document.createElement('p');pilotInfo.textContent='Approved administrator test only. Not available to students.';
-      const consent=(text)=>{const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label.append(check,document.createTextNode(' '+text));pilotBox.append(label);return check;};
-      pilotBox.append(pilotTitle,pilotInfo);
-      const consentCheck=consent('I confirm I will test this myself as an adult and accept any API usage charges on my account.');
-      let changing=false;
-      const getKey=document.createElement('a');getKey.href='https://developers.cloudflare.com/workers-ai/get-started/rest-api/';getKey.target='_blank';getKey.rel='noopener noreferrer';getKey.textContent='Get API Key';
-      const fields=document.createElement('div');fields.hidden=true;
-      const input=(name,kind)=>{const label=document.createElement('label'),field=document.createElement('input');field.type=kind;field.autocomplete='off';field.spellcheck=false;field.autocapitalize='off';label.append(document.createTextNode(name),field);fields.append(label);return field;};
-      fields.append(getKey);
-      const account=input('Account ID','text'),tokenField=input('API Key (Workers AI token)','password');account.placeholder='Paste Account ID';tokenField.placeholder='Paste API key';account.maxLength=32;tokenField.maxLength=512;
-      const testSave=document.createElement('button');testSave.type='button';testSave.textContent='Test Connection & Save';fields.append(testSave);
-      const startPilot=document.createElement('button');startPilot.type='button';startPilot.textContent='Continue';startPilot.hidden=true;
-      const simpler=document.createElement('button');simpler.type='button';simpler.textContent='Explain more simply';simpler.hidden=true;simpler.onclick=async()=>{if(pilot.active&&await prepare(true,'','simpler'))safePlay({skipIntro:true});};q('example').after(simpler);
-      const stopPilot=document.createElement('button');stopPilot.type='button';stopPilot.textContent='End test';stopPilot.hidden=true;
-      pilotBox.append(fields,startPilot,stopPilot);
-      function resetPilot(message){
-        const wasActive=pilot.active;pilot.active=false;pilot.id=null;live.setRemote(null);consentCheck.checked=false;changing=false;tokenField.value='';account.value='';startPilot.hidden=true;stopPilot.hidden=true;fields.hidden=true;simpler.hidden=true;
-        notice.textContent='Prepared lessons · Live questions are not available yet.';q('regenerate').hidden=true;label.hidden=false;q('example').textContent='Go to worked example';
-        if(wasActive){ticket++;pause(message||'Adult test ended.');lesson=null;frames=[];scope=null;index=0;seconds=0;busy=false;timeline=new P.Timeline();clearBoard();update();}
-      }
-      function renderPilot(){pilotBox.hidden=!pilot.available;const permitted=pilot.available&&consentCheck.checked;fields.hidden=!pilot.available||(pilot.connected&&!changing)||pilot.active;testSave.disabled=!permitted;startPilot.hidden=!pilot.available||!pilot.connected||pilot.active||changing;startPilot.disabled=!permitted;stopPilot.hidden=!pilot.active;simpler.hidden=!pilot.active;change.hidden=!pilot.available||!pilot.connected||changing;}
-      consentCheck.onchange=()=>{if(pilot.active&&!consentCheck.checked)resetPilot('Test ended.');renderPilot();};
-      change.onclick=()=>{resetPilot('Connection settings opened.');changing=true;details.open=true;renderPilot();};
-      startPilot.onclick=()=>{if(!pilot.available||!pilot.connected||!consentCheck.checked)return;pilot.active=true;notice.textContent='ADULT-ONLY TEST · Not for student use. Requests use your own Workers AI quota.';q('regenerate').hidden=false;label.hidden=true;q('example').textContent='Another example';details.open=false;renderPilot();if(selected)prepare(true);};
-      stopPilot.onclick=()=>{resetPilot('Adult test ended.');renderPilot();};
-      parentPanel.append(owner,description,parentState,privacy,controls,registerBox,pilotBox);q('connection').replaceChildren(parentPanel);
-      let parentAuth=null,unsubscribeParent=()=>{},parentVersion=0;
-      parentUnmount=()=>{parentVersion++;unsubscribeParent();tokenField.value='';if(parentAuth)parentAuth.signOut().catch(()=>{});};
-      const configuredParentEndpoint=global.SciMentraMentorConfig?.endpoint;
-      if(configuredParentEndpoint)try{
-        const endpoint=new URL(configuredParentEndpoint);
-        if(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/'){
-          async function parentRequest(method='GET',path='/parent/connection',payload,signal){
-            if(!parentAuth?.currentUser)throw Error('Sign in with the parent account.');
-            const response=await fetch(endpoint.origin+path,{method,credentials:'omit',cache:'no-store',headers:{'X-Parent-Token':await parentAuth.currentUser.getIdToken(true),...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),signal:signal||AbortSignal.timeout(path.endsWith('/lesson')?140000:130000)});
-            if(response.ok&&path.endsWith('/voice'))return response.arrayBuffer();
-            const data=await response.json();if(!response.ok)throw Error(data.message||'Parent connection unavailable.');return data;
-          }
-          pilot.api=(path,data,signal)=>{if(!pilot.available||!consentCheck.checked)throw Error('Adult test consent is required.');return parentRequest('POST',path,{...data,adultOnly:true,costConsent:true},signal);};
-          async function manage(fn){signIn.disabled=signOut.disabled=revoke.disabled=change.disabled=true;try{await fn();}catch(e){if(!closed)parentState.textContent=e.message||'Parent connection unavailable.';}finally{if(!closed)signIn.disabled=signOut.disabled=revoke.disabled=change.disabled=false;}}
-          async function refreshParent(user){
-            const own=++parentVersion;if(closed)return;
-            signIn.hidden=!!user;signOut.hidden=!user;revoke.hidden=true;registerBox.hidden=true;registerCheck.checked=false;registerButton.disabled=true;
-            description.hidden=!!user;
-            summary.textContent='Parent API Connection · Not connected';
-            if(!user){pilot.available=pilot.connected=false;privacy.hidden=true;resetPilot();renderPilot();parentState.textContent='Sign in to register your parent account.';return;}
-            try{const data=await parentRequest();if(closed||own!==parentVersion)return;
-              summary.textContent=data.adultPilotConnected?'Parent API Connection · Connected (test)':data.registered?'Parent API Connection · Registered':'Parent API Connection · Signed in';
-              parentState.textContent=data.adultPilotConnected?'Connected.':data.adultPilotAvailable?'Get your API key and paste it below.':data.registered?'Parent account registered. Prepared lessons are available. Live AI is not enabled yet.':data.registrationAvailable?'Complete your one-time parent registration.':data.existingTeacherConnection?'This account is connected to Teacher Mentor. Use a separate parent account or request dual-role access.':'Parent registration is not available for this account.';
-              registerBox.hidden=data.registrationAvailable!==true;
-              if(data.registered&&!data.adultPilotAvailable)details.open=false;
-              pilot.available=data.adultPilotAvailable===true;pilot.connected=data.adultPilotConnected===true;if(!pilot.available||!pilot.connected&&pilot.active)resetPilot();privacy.hidden=!pilot.available;renderPilot();
-              revoke.hidden=!data.connected;if(data.connected&&data.ready)details.open=false;
-            }catch(e){if(!closed&&own===parentVersion)parentState.textContent=e.message;}
-          }
-          fetch(endpoint.origin+'/parent/connection-status',{method:'GET',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)})
-            .then(r=>r.ok?r.json():null).then(async result=>{
-              if(closed||!result||result.ownership!=='parent')return;
-              parentState.textContent=result.message||'Student AI provider setup is pending.';
-              const config=global.SciMentraMentorConfig?.teacherFirebase,sharedProject=result.firebase?.projectId;
-              if(!result.authReady||!config?.projectId||config.projectId!==sharedProject||!global.firebase)return;
-              const app=global.firebase.apps.find(a=>a.name==='scimentraParent')||global.firebase.initializeApp(config,'scimentraParent');
-              if(app.options.projectId!==config.projectId)throw Error('Parent authentication configuration changed. Refresh the page.');
-              parentAuth=app.auth();await parentAuth.setPersistence(global.firebase.auth.Auth.Persistence.NONE);
-              if(closed)return;
-              const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
-              signIn.onclick=()=>manage(async()=>{await parentAuth.signInWithPopup(provider());if(closed)await parentAuth.signOut();});
-              signOut.onclick=()=>manage(async()=>{resetPilot();await parentAuth.signOut();});
-              registerButton.onclick=()=>manage(async()=>{
-                if(registerBox.hidden||!registerCheck.checked||!parentAuth.currentUser)return;
-                registerButton.disabled=true;const uid=parentAuth.currentUser.uid;
-                try{
-                  const tokenInfo=await parentAuth.currentUser.getIdTokenResult();
-                  if(!tokenInfo.authTime||Date.now()-Date.parse(tokenInfo.authTime)>240000)await parentAuth.currentUser.reauthenticateWithPopup(provider());
-                  if(closed||parentAuth.currentUser?.uid!==uid||!registerCheck.checked)return;
-                  await parentRequest('POST','/parent/register',{guardianDeclaration:true,consentVersion:'parent-preview-v1'});
-                  if(!closed&&parentAuth.currentUser?.uid===uid)await refreshParent(parentAuth.currentUser);
-                }finally{if(!closed)registerButton.disabled=!registerCheck.checked||registerBox.hidden;}
-              });
-              testSave.onclick=()=>manage(async()=>{if(!pilot.available||!consentCheck.checked||!parentAuth.currentUser)return;const accountId=account.value.trim(),apiToken=tokenField.value.trim();if(!accountId||!apiToken)throw Error('Enter Account ID and API Key.');tokenField.value='';testSave.disabled=true;parentState.textContent='Testing connection…';try{await parentAuth.currentUser.reauthenticateWithPopup(provider());await pilot.api('/parent/pilot/connect',{accountId,apiToken,adultOnly:true,costConsent:true});changing=false;account.value='';await refreshParent(parentAuth.currentUser);if(pilot.connected&&consentCheck.checked){parentState.textContent='Connected.';startPilot.click();}}finally{renderPilot();}});
-              revoke.onclick=()=>manage(async()=>{if(!parentAuth.currentUser)return;resetPilot();await parentAuth.currentUser.reauthenticateWithPopup(provider());await parentRequest('DELETE');await refreshParent(parentAuth.currentUser);});
-              unsubscribeParent=parentAuth.onAuthStateChanged(refreshParent,e=>{if(!closed)parentState.textContent=e.message;});
-            }).catch(()=>{if(!closed)parentState.textContent='Parent connection is not available yet.';});
-        }
-      }catch(_){};
-      const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Prepared lessons · Live questions are not available yet.';
-      q('workspace').prepend(notice);
-      const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Device voice'));q('language').closest('.tm-settings').append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;if(selected)showFrame(false);update();};
-      studentPlayer.options.append(label);q('language').value='English';q('language').closest('label').hidden=false;q('regenerate').hidden=true;
-      q('question').closest('section').hidden=true;q('shared').hidden=true;q('record').hidden=true;q('video').hidden=true;q('clearAudio').hidden=true;q('usage').hidden=true;q('usageText').hidden=true;q('image').hidden=true;q('paidLabel').hidden=true;q('admin').hidden=true;
-      q('example').textContent='Go to worked example';q('download').textContent='Download lesson notes';
-      q('saved').hidden=true;q('savedList').hidden=true;
+      q('connectionDetails').open=false;
+      const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Connect the parent AI account for complete classes and questions, or preview a prepared lesson.';q('workspace').prepend(notice);
+      const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Device voice'));studentPlayer.options.append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;update();};
+      q('language').value='English';q('regenerate').hidden=true;q('question').closest('section').hidden=true;q('shared').hidden=true;q('record').hidden=true;q('video').hidden=true;q('clearAudio').hidden=true;q('usage').hidden=true;q('usageText').hidden=true;q('image').hidden=true;q('paidLabel').hidden=true;q('admin').hidden=true;q('saved').hidden=true;q('savedList').hidden=true;
+      if(global.SciMentraParentTutor)parentTutor=global.SciMentraParentTutor.mount({overlay,q,player:studentPlayer,live,context,headings,onPause:()=>pause(''),getContext:()=>({stage:lesson?.stages.indexOf(frames[index]?.stage)??0}),onSelect:select,onChange:ready=>{if(closed)return;const changed=parentReady!==ready;parentReady=ready;label.hidden=ready;q('regenerate').hidden=!ready;notice.textContent=ready?'Parent AI connected · Saved classes and live questions':'Connect the parent AI account for complete classes and questions.';update();if(changed){ticket++;endPreparation();busy=false;pause('');if(ready&&selected)prepare();}}});
+      parentUnmount=()=>parentTutor?.destroy();
     }
     function currentScope(){return C.scope({...context,subtopic:selected,language:q('language').value,duration:'complete'});}
     let preparedStage=null,preparedPage=-1,preparedImage=null;
@@ -190,7 +87,7 @@
       let step=0;
       return value.stages.flatMap(stage=>{
         const count=board.pages(stage),first=step;step+=count;
-        return (student?P.teachingFrames(stage,count):P.teacherFrames(stage,count)).map(frame=>({...frame,step:first+frame.page}));
+        return (student&&!parentTutor?.ready?P.teachingFrames(stage,count):P.teacherFrames(stage,count)).map(frame=>({...frame,step:first+frame.page}));
       });
     }
     function stepTotal(){return (frames.at(-1)?.step??-1)+1;}
@@ -211,7 +108,7 @@
       studentPlayer?.timeline(at,total,timeline.exact);
     }
     function update(){
-      if(closed)return;const ready=frames.length>0;
+      if(closed)return;const ready=frames.length>0&&(!student||!parentTutor?.ready||parentTutor.audioReady);
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record' && !(name==='preview'&&audioPrep));
       q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
@@ -224,7 +121,8 @@
       q('shell').classList.toggle('tm-buffering',audioPrep);
       q('seek').disabled=!ready || busy || voiceQuestion;
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
-      studentPlayer?.update({ready,busy,playing,selected,emptyNote,voiceEnabled:pilot.active||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||''});
+      parentTutor?.update();
+      studentPlayer?.update({ready,busy,playing,selected,emptyNote,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:!!parentTutor?.listening});
     }
     function clearBoard(){preparedStage=null;board.clear();q('heading').textContent=selected.length>62?selected.slice(0,59)+'…':selected;q('count').textContent='';q('caption').textContent='';q('fullcaption').textContent='';}
     function showFrame(full=false){
@@ -235,31 +133,35 @@
       if(full)board.finish();else renderFrame(frame,seconds,timeline.durations[index]||1);syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
-      epoch++;playing=false;audioPrep=false;live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
+      epoch++;playing=false;audioPrep=false;parentTutor?.stopPlayback();live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
     function load(value,wanted){clearTeacherBuffers();scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
-    async function prepare(force=false,question='',pilotMode='lesson'){
+    async function prepare(force=false,question=''){
       if(!selected)return false;
-      if(studentPlayer)studentPlayer.popup.hide();
+      if(studentPlayer){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();}
       endPreparation();const previous=lesson?snapshot():null;pause('');const own=++ticket;
       if(question && !mainLesson && previous)mainLesson=previous;else if(!question)mainLesson=null;
       q('resume').hidden=!mainLesson;frames=[];lesson=null;index=0;seconds=0;timeline=new P.Timeline();busy=true;clearBoard();
       emptyNote=question?'Preparing your worked explanation…':'Preparing the class for '+selected+'…';update();status(emptyNote);
       const wanted=currentScope();
-      if(!student){const controller=new AbortController(),started=Date.now();const tick=()=>{if(closed||own!==ticket||!busy)return;const elapsed=Math.floor((Date.now()-started)/1000);emptyNote='Preparing '+selected+'…\nElapsed: '+P.clock(elapsed)+' · Awaiting Gemini response';q('hint').textContent=emptyNote;status('Preparing and reviewing the lesson. Elapsed: '+P.clock(elapsed)+'. You can cancel preparation.');};preparation={controller,timer:setInterval(tick,1000)};tick();update();}
+      if(student&&parentTutor?.ready)studentPlayer.progress(0);
+      if(!student||parentTutor?.ready){const controller=new AbortController(),started=Date.now();const tick=()=>{if(closed||own!==ticket||!busy)return;const elapsed=Math.floor((Date.now()-started)/1000);emptyNote='Preparing '+selected+'…\nElapsed: '+P.clock(elapsed)+(student?' · Preparing the parent-owned class':' · Awaiting Gemini response');q('hint').textContent=emptyNote;status('Preparing and reviewing the lesson. Elapsed: '+P.clock(elapsed)+'. You can cancel preparation.');};preparation={controller,timer:setInterval(tick,1000)};tick();update();}
       try{
-        let value;if(student&&pilot.active){const result=await pilot.api('/parent/pilot/lesson',{...wanted,mode:pilotMode});if(closed||own!==ticket||!pilot.active)return false;value=C.validate(result.lesson,wanted);pilot.id=result.id;live.setRemote((words,signal)=>pilot.api('/parent/pilot/voice',{id:pilot.id,text:words},signal));}
+        let value;if(student&&parentTutor?.ready){value=await parentTutor.prepare(wanted,{regenerate:force,signal:preparation?.controller.signal});}
+
         else if(student&&!force && !question && wanted.language==='English')value=global.SciMentraPreparedScience?.patternLesson(wanted)||global.SciMentraPreparedMentor?.prepared(wanted);
         if(!student && !value && !force && !question){try{const saved=await store.get('lesson:'+C.key(wanted));if(saved?.teachingRevision===3 && Date.now()-saved.at<30*86400000)value=C.validate(saved.lesson,wanted);}catch(_){}}
         if(closed || own!==ticket)return false;
-        if(student&&!value)throw Error('A prepared lesson is not available for this subtopic yet. Live student lesson generation is not configured.');
+        if(student&&!value)throw Error('Connect the parent AI account to prepare a complete class for this subtopic.');
         if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})},'POST',preparation?.controller.signal);value=C.validate(result.lesson,wanted);}
         if(closed || own!==ticket)return false;
-        endPreparation();load(value,wanted);
+        load(value,wanted);
+        if(student&&parentTutor?.ready){busy=true;update();const durations=await parentTutor.prepareVoice(frames,{signal:preparation?.controller.signal,onProgress:(message,percent)=>{if(closed||own!==ticket)return;emptyNote=message+' '+percent+'%';status(emptyNote);studentPlayer.progress(percent);}});if(closed||own!==ticket)return false;for(const [i,duration] of durations.entries())timeline.measure(i,duration);busy=false;studentPlayer.progress(null);update();}
+        endPreparation();update();
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
         if(own!==ticket || closed)return false;status(student?'':'Lesson ready. Press Play class. Teaching starts with the first voice section while the rest prepares in the background.');return true;
-      }catch(error){if(closed || own!==ticket)return false;endPreparation();busy=false;emptyNote=student&&!pilot.active?'This subtopic does not have a prepared lesson yet. Choose another subtopic.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
+      }catch(error){if(closed || own!==ticket)return false;endPreparation();studentPlayer?.progress(null);busy=false;emptyNote=student&&!parentTutor?.ready?'Connect the parent AI account, or choose a prepared preview lesson.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
     }
     async function playTeacher(own,{single,skipIntro,singleStep}){
       const alive=()=>!closed&&own===epoch;
@@ -310,7 +212,7 @@
     async function play({single=false,skipIntro=false}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
-      if(studentPlayer)studentPlayer.popup.hide();
+      if(studentPlayer){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();}
       const singleStep=frames[index].step;
       const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
       try{
@@ -319,6 +221,7 @@
           if(!await playTeacher(own,{single,skipIntro,singleStep}))return;
           playing=false;audioPrep=false;update();status(single?'Explanation complete. Play continues from this position.':'Class complete. Replay any part, ask a question or choose the next subtopic.');return;
         }
+        if(parentTutor?.ready){await parentTutor.playFrames(frames,index,seconds,{single,onProgress:(at,elapsed,duration)=>{if(closed||own!==epoch)return;if(index!==at){index=at;showFrame(false);}seconds=elapsed;renderFrame(frames[index],elapsed,duration);setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();}});if(closed||own!==epoch)return;playing=false;setCaption('');update();status('Class complete. Replay any part or ask a question.');return;}
         // The greeting and class details are already visible above the player.
         // Start the first teaching cue immediately so the timeline starts too.
         introduced.add(C.key(scope));
@@ -351,15 +254,15 @@
     q('topicSearch').oninput=filter;
     q('topicMenu').onkeydown=event=>{const options=Array.from(q('topicOptions').children).filter(b=>!b.hidden),at=options.indexOf(document.activeElement);if(event.key==='Escape'){event.stopPropagation();hideTopics();q('topic').focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)&&options.length){event.preventDefault();options[(at+(event.key==='ArrowDown'?1:-1)+options.length)%options.length].focus();}else if(event.key==='Enter'&&document.activeElement===q('topicSearch')&&options[0]){event.preventDefault();select(options[0].value);}};
     q('language').onchange=()=>{if(selected)prepare();};
-    q('cancelPrepare').onclick=()=>{ticket++;endPreparation();busy=false;emptyNote='Preparation cancelled. Select Prepare lesson to try again.';update();status(emptyNote);};
+    q('cancelPrepare').onclick=()=>{studentPlayer?.progress(null);ticket++;endPreparation();busy=false;emptyNote='Preparation cancelled. Select Prepare lesson to try again.';update();status(emptyNote);};
     q('prepare').onclick=()=>prepare();q('regenerate').onclick=()=>prepare(true);
     q('play').onclick=q('fsplay').onclick=()=>safePlay();q('pause').onclick=q('fspause').onclick=()=>pause();
     if(student){
       q('play').onclick=()=>{if(playing)pause();else{if(voiceQuestion||mainLesson)q('resume').click();safePlay();}};
       const skip=delta=>{if(!frames.length||busy)return;const at=Math.max(0,Math.min(timeline.total,timeline.position(index,seconds)+delta)),resume=playing;pause('');introduced.add(C.key(scope));const target=timeline.locate(at);index=target.index;seconds=target.seconds;showFrame(false);update();revealControls();if(resume&&at<timeline.total-.01)safePlay({skipIntro:true});};
       studentPlayer.rewind.onclick=()=>skip(-10);studentPlayer.forward.onclick=()=>skip(10);
-      studentPlayer.helpButton.onclick=()=>{pause('');studentPlayer.popup.show();studentPlayer.moveHelp();update();revealControls();};
-      studentPlayer.helpClose.onclick=()=>{studentPlayer.popup.hide();update();studentPlayer.helpButton.focus();};
+      studentPlayer.helpButton.onclick=()=>{if(parentTutor?.lessonReady){parentTutor.openChat();return;}pause('');studentPlayer.popup.show();studentPlayer.moveHelp();update();revealControls();};
+      studentPlayer.helpClose.onclick=()=>{if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();studentPlayer.helpButton.focus();};
     }
     q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(false);setCaption('');update();};
     q('repeat').onclick=()=>{pause('');index=stepStart(frames[index].step);seconds=0;safePlay({single:true,skipIntro:true});};
@@ -371,10 +274,10 @@
     q('seek').onchange=()=>{if(!scrubbing)return;scrubbing=false;update();revealControls();if(resumeAfterSeek&&(!student||timeline.position(index,seconds)<timeline.total-.01))safePlay({skipIntro:true});else status('Position selected. Press Play class to continue.');};
     q('seek').onpointercancel=()=>{if(!scrubbing)return;scrubbing=false;syncPosition();revealControls();if(resumeAfterSeek)safePlay({skipIntro:true});};
     q('nexttopic').onclick=()=>{const next=headings[headings.indexOf(selected)+1];if(next)select(next);};
-    q('example').onclick=async()=>{if(student&&pilot.active){if(await prepare(true,'','another-example'))safePlay({skipIntro:true});return;}if(student){const examples=frames.map((f,i)=>({f,i})).filter(({f,i})=>f.stage.kind==='worked-example'&&(i===0||frames[i-1].stage!==f.stage));if(!examples.length){status('No worked example is available for this prepared lesson.');return;}const next=examples.find(({i})=>i>index)||examples[0];pause('');index=next.i;seconds=0;showFrame(false);safePlay({skipIntro:true});return;}if(await prepare(false,'Explain another different worked example in full. State the question, show every solution step on the board, explain why each step is valid and check the answer.'))safePlay({skipIntro:true});};
+    q('example').onclick=async()=>{if(student){const examples=frames.map((f,i)=>({f,i})).filter(({f,i})=>f.stage.kind==='worked-example'&&(i===0||frames[i-1].stage!==f.stage));if(!examples.length){status('No worked example is available for this prepared lesson.');return;}const next=examples.find(({i})=>i>index)||examples[0];pause('');index=next.i;seconds=0;showFrame(false);safePlay({skipIntro:true});return;}if(await prepare(false,'Explain another different worked example in full. State the question, show every solution step on the board, explain why each step is valid and check the answer.'))safePlay({skipIntro:true});};
     q('ask').onclick=async()=>{const question=q('question').value.trim();if(!question){status('Enter a question about this subtopic.');return;}q('question').value='';if(await prepare(false,question))safePlay({skipIntro:true});};
     q('resume').onclick=()=>{pause('');if(mainLesson){({lesson,frames,index,seconds,scope,timeline}=mainLesson);mainLesson=null;}voiceQuestion=false;q('resume').hidden=true;preparedStage=null;showFrame(false);update();status('Ready to continue the class.');};
-    q('microphone').onclick=async()=>{if(student){status('Voice questions are not available yet. Use Lesson help to replay an explanation or open a worked example.');return;}if(live.microphone){live.stop();q('microphone').textContent='Ask by voice';return;}pause('');voiceQuestion=true;q('heard').textContent='';q('caption').textContent='';q('resume').hidden=false;update();try{await live.listen(scope || currentScope());q('microphone').textContent='End voice chat';}catch(error){status(error.message);q('microphone').textContent='Ask by voice';}};
+    q('microphone').onclick=async()=>{if(student){parentTutor?.microphone();return;}if(live.microphone){live.stop();q('microphone').textContent='Ask by voice';return;}pause('');voiceQuestion=true;q('heard').textContent='';q('caption').textContent='';q('resume').hidden=false;update();try{await live.listen(scope || currentScope());q('microphone').textContent='End voice chat';}catch(error){status(error.message);q('microphone').textContent='Ask by voice';}};
     q('image').onclick=async()=>{if(!q('paidConsent').checked){status('Approve use of your paid image quota before generating this illustration.');return;}busy=true;update();status('Preparing the Biology illustration…');try{const frame=frames[index],stage=lesson.stages.indexOf(frame.stage);const result=await call('/illustration',{...scope,stage,paidConsent:true});frame.stage.image='data:'+result.mimeType+';base64,'+result.data;await store.saveLesson(scope,lesson);showFrame(true);status('Illustration ready.');}catch(error){status(error.message);}finally{busy=false;update();}};
     function restoreTimeline(){if(studentPlayer){studentPlayer.moveHelp(fullscreen.active);return;}if(fullscreen.active)shell.appendChild(q('timeline'));else shell.after(q('timeline'));}
     function exitFull(){return fullscreen.exit();}
@@ -393,7 +296,7 @@
     function key(event){if(studentPlayer?.popup.visible)return;if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(fullscreen.active)exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const root=fullscreen.active?shell:overlay,controls=Array.from(root.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
     function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;unmount();studentPlayer?.popup.destroy();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();fullscreen.destroy();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
-    navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
+    navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
     current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);status(student?'':'Choose a subtopic to begin the class.');update();q('topic').focus();return true;
   }

@@ -6,6 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 keep_vars = true
 
 [vars]
+PARENT_TUTOR_ENABLED = "1"
 ALLOWED_ORIGINS = "https://scimentra.github.io"
 FIREBASE_PROJECT_ID = "stpatricks-questionbank"
 TEACHER_FIREBASE_PROJECT_ID = "scimentra-teacher-mentor"
@@ -69,3 +70,8 @@ database_id = "67484351-7029-41eb-9a38-47fe1a7f284e"
 
 # Adult-only provider evaluation is OFF by default. Do not enable for students.
 # Only after approval, use PARENT_AI_ADULT_PILOT=1 and a single verified adult PARENT_AI_PILOT_UID.
+
+[[ratelimits]]
+name = "TUTOR_REQUEST_LIMIT"
+namespace_id = "3404"
+simple = { limit = 120, period = 60 }

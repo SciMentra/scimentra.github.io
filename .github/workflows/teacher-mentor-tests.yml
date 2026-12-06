@@ -15,6 +15,7 @@ on:
       - 'scimentra-select.js'
       - 'scimentra-lesson-player.js'
       - 'scimentra-personal-player.js'
+      - 'scimentra-parent-tutor.js'
       - 'scimentra-saved-videos.js'
       - 'scimentra-explanation-popup.js'
       - 'scimentra-video-*'
