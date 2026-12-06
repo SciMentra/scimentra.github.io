@@ -60,7 +60,7 @@ test('accuracy review applies validated stage corrections and refuses out-of-ran
 test('long classes accept bounded streamed content across split UTF-8 chunks without storing reasoning text',async()=>{
   const f=fixture(),s=await f.start();
   const fetcher=async(url,init)=>{
-    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);assert.equal(body.stream,true);assert.equal(body.response_format,undefined);
+    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);assert.equal(body.stream,false);assert.deepEqual(body.response_format,{type:'json_object'});
     const answer=JSON.stringify(data.task==='accuracy-review'?{corrections:[]}:{...lesson,title:'Simple Equations — balance',stages:lesson.stages.map(({narration,...stage})=>stage)});
     let wire='data: '+JSON.stringify({choices:[{delta:{reasoning_content:'Private reasoning must not be saved.'}}]})+'\n\n';
     for(let i=0;i<answer.length;i+=13)wire+='data: '+JSON.stringify(i%26?{choices:[{delta:{content:answer.slice(i,i+13)}}]}:{response:answer.slice(i,i+13)})+'\n\n';wire+='data: [DONE]\n\n';
