@@ -67,15 +67,24 @@ test('a failed section resumes after the last saved section without regenerating
   await assert.rejects(s.run('lesson',scope,{fetcher}),e=>e.status===504);assert.deepEqual(seen,[0,1,2]);
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages.length,8);assert.deepEqual(seen,[0,1,2,2,3]);assert.equal(f.counts.get('parent-tutor:'+uid+'generatedLessons'),1);
 });
-test('a board retry reuses its saved narration and every supplied paragraph must appear once in order',async()=>{
+test('a board retry reuses its saved narration without regenerating the teaching script',async()=>{
   const f=fixture(),s=await f.start();let scripts=0,bad=true;
-  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='narration')scripts++;if(bad&&(data.task==='lesson-part'||data.task==='format-repair')){const plan=partOf(data);plan.stages[0].actions[0].paragraph=99;return Response.json({result:{response:plan}});}return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='narration')scripts++;if(bad&&(data.task==='lesson-part'||data.task==='format-repair')){const plan=partOf(data);plan.stages.pop();return Response.json({result:{response:plan}});}return f.fetcher(url,init);};
   await assert.rejects(s.run('lesson',scope,{fetcher}),/board plan needs correction/);assert.equal(scripts,1);const checkpoint=JSON.parse([...f.kv].find(([key])=>key.startsWith('tutor-draft:'))[1]);assert.ok(checkpoint.pending.length>0);assert.equal(checkpoint.parts.length,0);
   bad=false;const saved=await s.run('lesson',scope,{fetcher});assert.equal(scripts,4);assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.equal(f.counts.get('parent-tutor:'+uid+'generatedLessons'),1);
 });
 test('the compact board plan cannot replace or shorten the saved teaching script',async()=>{
   const f=fixture(),s=await f.start(),fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data);for(const stage of plan.stages){stage.narration='A short replacement.';for(const action of stage.actions)action.narration='Dropped teaching.';}return Response.json({result:{response:plan}});}return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.doesNotMatch(JSON.stringify(saved),/Dropped teaching|short replacement/);
+});
+test('uneven, missing or repeated paragraph hints cannot move teaching between examples or omit it',async()=>{
+  const f=fixture(),s=await f.start(),fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data);assert.equal(data.stageGroups.length,2);for(const stage of plan.stages){stage.actions=[{paragraph:99,lines:[0],diagram:[]},{paragraph:0,lines:[],diagram:[]},{paragraph:0,lines:[],diagram:[]}];}return Response.json({result:{response:plan}});}assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher});for(const stage of saved.lesson.stages)assert.equal(stage.narration,lesson.stages.find(source=>source.heading===stage.heading).narration);assert.equal(saved.lesson.stages.filter(stage=>stage.kind==='worked-example').length,4);
+});
+test('escaped board separators become visible lines while mathematical n commands stay intact',async()=>{
+  const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].board='x \\neq 0\\nUse x\\nx \\ne 1';
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part')return Response.json({result:{response:partOf(data,source)}});assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[0].board,'x \\neq 0\nUse x\nx \\ne 1');assert.deepEqual(saved.lesson.stages[0].actions.flatMap(a=>a.lines).sort(),[0,1,2]);
 });
 test('a returned schema instead of a completed board plan receives an explicit correction with the compact response schema',async()=>{
   const f=fixture(),s=await f.start();let repaired=0;
