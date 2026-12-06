@@ -105,10 +105,16 @@ const parts=[
   {name:'Graded worked applications',minWords:250,task:'Teach two further, distinct worked applications in 2 worked-example stages. For IIT/NEET Foundation label the headings Main-level Foundation and Advanced-level Foundation; use age-appropriate direct application followed by deeper reasoning within this subtopic. For other boards use two progressively challenging class-appropriate applications. Write at least 350 spoken words total, showing all steps, answers and checks.'},
   {name:'Common mistakes and recap',minWords:140,task:'Teach an incorrect approach and its correction in one misconception stage, followed by a recap stage connecting the essential ideas. Write at least 200 spoken words total. Do not add another worked-example stage or introduce a new subtopic.'}
 ];
+function sectionHeading(heading,index,stage,scope){
+  if(index===1)return 'Basic worked example '+(stage+1);
+  if(index===2)return /foundation|iit|neet/i.test(scope.board)?(stage===0?'Main-level':'Advanced-level')+' Foundation application':'Worked application '+(stage+1);
+  if(index===3)return stage===0?'Common mistake and correction':'Recap';
+  return heading;
+}
 function validatePart(raw,scope,index){
   try{
     if(C().norm(raw.subtopic)!==C().norm(scope.subtopic)||!Array.isArray(raw.stages)||raw.stages.length<2||raw.stages.length>3)throw Error('Return 2 or 3 stages for the selected subtopic.');
-    const stages=raw.stages.map(stage=>C().validateStage(normaliseStage(stage)));
+    const stages=raw.stages.map((stage,i)=>C().validateStage(normaliseStage({...stage,heading:sectionHeading(stage.heading,index,i,scope)})));
     if(stages.some(s=>!s.actions?.length||s.image||s.illustrationPrompt))throw Error('Use synchronised actions and diagram primitives only.');
     const words=stages.reduce((n,s)=>n+s.narration.split(/\s+/).length,0);
     if(words<parts[index].minWords)throw Error('This section contains only '+words+' spoken words. Expand it to at least '+parts[index].minWords+' spoken words of teaching, not short captions.');
@@ -161,7 +167,7 @@ function attachNarration(raw,paragraphs,scope,index,groups){
 function preparationProgress(job,message){const completed=job.parts.length*2+(job.pending?1:0);return {preparing:true,preparationId:job.id,completed,total:9,progress:completed*4,message:message||(job.parts.length<4?(job.pending?'Preparing board steps for ':'Preparing the spoken script for ')+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…')};}
 function reviewedLesson(draft,review,scope){
   if(!Array.isArray(review?.corrections)||review.corrections.length>draft.stages.length)reject(502,'The class accuracy check could not finish. Retry preparation to continue.');
-  const value=compactLesson(draft),seen=new Set();for(const correction of review.corrections){const i=correction?.index;if(!Number.isInteger(i)||i<0||i>=value.stages.length||seen.has(i)||!correction.stage||typeof correction.stage!=='object')reject(502,'The class accuracy check returned an invalid correction. Retry preparation.');seen.add(i);value.stages[i]=correction.stage;}
+  const value=compactLesson(draft),seen=new Set();for(const correction of review.corrections){const i=correction?.index;if(!Number.isInteger(i)||i<0||i>=value.stages.length||seen.has(i)||!correction.stage||typeof correction.stage!=='object')reject(502,'The class accuracy check returned an invalid correction. Retry preparation.');seen.add(i);value.stages[i]={...correction.stage,heading:draft.stages[i].heading,kind:draft.stages[i].kind};}
   return classroomLesson(value,scope);
 }
 async function ready(env){if(!tutorEnabled(env))reject(503,'Parent-owned Personal Tutor is not configured.');}
@@ -223,7 +229,7 @@ export async function tutorRun({env,session,path,input,fetcher}){
       job.parts.push(part);delete job.pending;delete job.pendingGroups;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
       return preparationProgress(job,parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'));
     }
-    const draft=classroomLesson({title:scope.subtopic,subtopic:scope.subtopic,stages:job.parts.flatMap(p=>p.stages)},scope);
+    const draft=classroomLesson({title:scope.subtopic,subtopic:scope.subtopic,stages:job.parts.flatMap((p,index)=>p.stages.map((stage,i)=>({...stage,heading:sectionHeading(stage.heading,index,i,scope)})))},scope);
     await reserve(env,uid,'questions',100);
     const review=await generate(c,guidance+'Audit every definition, calculation, example, diagram label and teaching action. Check the complete worked solutions and their verifications, explanation of WHY each step is valid, consistency of narration with the board, and the class-appropriate basic, Main-level and Advanced-level Foundation applications. Return {"corrections":[]} when accurate. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,4500);
     const lesson=reviewedLesson(draft,review,scope);
