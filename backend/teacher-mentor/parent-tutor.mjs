@@ -23,7 +23,11 @@ async function reserve(env,uid,event,cap){
   if(!r)reject(429,'This parent account has reached today’s tutoring limit. Saved classes can still be replayed.');
 }
 async function invoke(c,model,input,fetcher){
-  const r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.accountId+'/ai/run/'+model,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+c.apiToken,'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(65000)});
+  // The deployed compatibility date does not support redirect:error. Manual
+  // mode rejects redirects below without forwarding the provider credential.
+  let r;try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.accountId+'/ai/run/'+model,{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+c.apiToken,'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(65000)});}
+  catch(e){reject(e.name==='TimeoutError'||e.name==='AbortError'?504:503,e.name==='TimeoutError'||e.name==='AbortError'?'The parent AI service did not respond in time. Please retry.':'The parent AI service could not be reached. Please retry.');}
+  if(r.status>=300&&r.status<400)reject(502,'The parent AI service returned an unexpected redirect. Please retry later.');
   if(!r.ok)reject(r.status===429?429:r.status>=500?503:400,'The parent AI service could not complete this request (HTTP '+r.status+'). Check the parent account’s access and quota.');return r;
 }
 async function generate(c,system,data,fetcher,max_tokens=7000){

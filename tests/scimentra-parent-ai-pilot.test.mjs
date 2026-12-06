@@ -17,7 +17,7 @@ function fixture(){
  if(sql.includes('parent_api_credentials'))return rows.get(args[0])||null;
  if(sql.includes('mentor_usage')){const key=args[0]+sql.match(/RETURNING (\w+)/)[1],count=counts.get(key)||0;if(count>=args[3])return null;counts.set(key,count+1);return {count:count+1};}throw Error('Unexpected query');
  },run:async()=>{if(sql.includes('parent_api_credentials'))rows.set(args[0],{provider:args[1],iv:args[2],ciphertext:args[3]});else throw Error('Unexpected write');}})})}};
- const fetcher=async(url,init)=>{calls.push({url,init});assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/'+accountId+'/ai/run/'));assert.equal(init.headers.Authorization,'Bearer '+apiToken);assert.equal(init.redirect,'error');
+ const fetcher=async(url,init)=>{calls.push({url,init});assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/'+accountId+'/ai/run/'));assert.equal(init.headers.Authorization,'Bearer '+apiToken);assert.equal(init.redirect,'manual');
  if(url.includes('aura-2-en'))return new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'audio/mpeg'}});
  const data=JSON.parse(init.body),probe=data.max_tokens===128;
  return Response.json({success:true,result:{response:JSON.stringify(probe?{ok:true}:lesson)}});
