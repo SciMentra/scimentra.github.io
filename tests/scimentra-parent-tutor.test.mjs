@@ -117,9 +117,9 @@ test('long classes accept bounded streamed content across split UTF-8 chunks wit
   };
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[0].heading,'Balance — balance');assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.doesNotMatch(JSON.stringify([...f.kv.values()]),/Private reasoning/);
 });
-test('an invalid board target receives one scoped format correction before the accuracy review',async()=>{
-  const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].actions[0].lines=[99];let drafts=0,repairs=0,reviews=0;
-  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='format-repair'){repairs++;assert.match(data.validationError,/Invalid lines board reference/);assert.equal(data.scope.subtopic,scope.subtopic);assert.match(body.messages[0].content,/ZERO-BASED/);}else if(data.task==='accuracy-review')reviews++;else if(data.task==='lesson-part'){drafts++;return Response.json({result:{response:JSON.stringify(partOf(data,bad))}});}return f.fetcher(url,init);};
+test('an invalid diagram coordinate receives one scoped format correction before the accuracy review',async()=>{
+  const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].diagram=[{kind:'line',x1:999,y1:100,x2:200,y2:100,color:'white'}];let drafts=0,repairs=0,reviews=0;
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='format-repair'){repairs++;assert.match(data.validationError,/Invalid diagram coordinate/);assert.equal(data.scope.subtopic,scope.subtopic);assert.match(body.messages[0].content,/ZERO-BASED/);}else if(data.task==='accuracy-review')reviews++;else if(data.task==='lesson-part'){drafts++;return Response.json({result:{response:JSON.stringify(partOf(data,bad))}});}return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.deepEqual(saved.lesson.stages[0].actions.flatMap(a=>a.lines),[0,1]);assert.deepEqual([drafts,repairs,reviews],[4,1,1]);
 });
 test('complete one-based board numbering is normalised without another model call',async()=>{
@@ -131,6 +131,11 @@ test('later explanations can refer back to the same board items without redrawin
   const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].diagram=[{kind:'line',x1:20,y1:100,x2:200,y2:100,color:'white'}];source.stages[0].actions[0].diagram=[0];
   const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data,source);for(const stage of plan.stages){const lines=stage.board.split('\n').map((_,i)=>i+1),diagram=stage.diagram.map((_,i)=>i+1);for(const action of stage.actions){action.lines=[...lines];action.diagram=[...diagram];}}return Response.json({result:{response:plan}});}assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher}),stage=saved.lesson.stages[0];assert.deepEqual(stage.actions.flatMap(a=>a.lines),[0,1]);assert.deepEqual(stage.actions.flatMap(a=>a.diagram),[0]);assert.equal(stage.narration,lesson.stages[0].narration);assert.equal(stage.actions[1].lines.length,0);
+});
+test('invalid animation hints are replaced with every actual board item without another provider call or lost speech',async()=>{
+  const f=fixture(),s=await f.start(),source=structuredClone(lesson);source.stages[0].diagram=[{kind:'line',x1:20,y1:100,x2:200,y2:100,color:'white'}];
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data,source);for(const stage of plan.stages)for(const action of stage.actions){action.lines=[99,-1,1.5,'0',0,0];action.diagram=[99,-1,1.5,'0'];}return Response.json({result:{response:plan}});}assert.notEqual(data.task,'format-repair');return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher});for(let i=0;i<saved.lesson.stages.length;i++){const stage=saved.lesson.stages[i];assert.equal(stage.narration,source.stages.find(original=>original.heading===stage.heading).narration);assert.deepEqual(stage.actions.flatMap(a=>a.lines).sort(),stage.board.split('\n').map((_,index)=>index));assert.deepEqual(stage.actions.flatMap(a=>a.diagram),stage.diagram.map((_,index)=>index));}assert.equal(f.calls.length,5);
 });
 test('long spoken actions are split without losing explanation or repeating a board target',async()=>{
   const f=fixture(),s=await f.start(),long=structuredClone(lesson),words='We apply the same operation to each side to keep equality. '.repeat(14).trim();long.stages[0].actions[0].narration=words;long.stages[0].narration=words;
@@ -144,7 +149,7 @@ test('omitted board lines and diagram targets are completed without changing exp
   const saved=await s.run('lesson',scope,{fetcher}),out=saved.lesson.stages[0];assert.deepEqual(out.actions.flatMap(a=>a.lines).sort(),[0,1,2]);assert.deepEqual(out.actions.flatMap(a=>a.diagram).sort(),[0,1]);assert.equal(out.actions[0].lines.includes(1),true);assert.equal(out.actions[0].diagram.includes(0),true);assert.equal(out.narration,first+' '+rest);
 });
 test('a failed format correction stops after one retry and never saves an invalid class',async()=>{
-  const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].actions[0].lines=[99];let attempts=0;
+  const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].diagram=[{kind:'line',x1:999,y1:100,x2:200,y2:100,color:'white'}];let attempts=0;
   await assert.rejects(s.run('lesson',scope,{fetcher:async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='narration')return f.fetcher(url,init);attempts++;return Response.json({result:{response:JSON.stringify(partOf(data,bad))}});}}),e=>e.status===502);
   assert.equal(attempts,2);assert.ok(![...f.kv.keys()].some(k=>k.startsWith('tutor-lesson:')));
 });
