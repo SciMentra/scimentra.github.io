@@ -12,6 +12,7 @@ import { settings, validateSettings, usage, ownUsage, lessonKey, savedLessons, f
 import { ParentError, parentStatus, parentIdentity, parentMetadata, revokeParentKey, requireParentRole, accountRoles, registrationState, registerParent } from './parent-connection.mjs';
 
 import { pilotAllowed, runPilot } from './parent-ai-pilot.mjs';
+import {tutorEnabled,tutorMetadata,parentTutorManage,tutorIdentity,tutorRun,tutorBody} from './parent-tutor.mjs';
 import {VideoJobCore,VideoError,videos,publicVideoMedia} from './video-jobs.mjs';
 import {renderSavedVideo} from './video-render.mjs';
 
@@ -202,7 +203,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   let origin=request.headers.get('Origin') || '';const allowed=String(env.ALLOWED_ORIGINS || '').split(',').map(x=>x.trim());
   if(!origin&&/^\/videos\/[a-f0-9]{32}\/media$/.test(path)&&['GET','HEAD'].includes(request.method))origin=allowed[0]||'';
   if (!origin || !allowed.includes(origin)) return json({message:'Origin is not allowed.'},403);
-  if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, HEAD, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview, X-Parent-Token, Range','Access-Control-Max-Age':'600',Vary:'Origin'}});
+  if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, HEAD, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview, X-Parent-Token, X-Tutor-Token, Range','Access-Control-Max-Age':'600',Vary:'Origin'}});
   if(/^\/videos\/[a-f0-9]{32}\/(media|audio\/\d+)$/.test(path)){
     try{return await publicVideoMedia(request,env,origin);}catch(error){return json({message:error instanceof VideoError?error.message:'Saved video is unavailable.'},error.status||503,origin);}
   }
@@ -226,7 +227,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   // provider eligibility, consent, account authentication and credential storage are implemented.
   if (path==='/parent/connection-status') {
     if(request.method!=='GET')return json({message:'Parent API registration is not enabled.'},405,origin);
-    return json(parentStatus(env),200,origin);
+    return json({...parentStatus(env),tutorEnabled:tutorEnabled(env)},200,origin);
   }
   if((path==='/parent/connection' && ['GET','DELETE'].includes(request.method))||(path==='/parent/register'&&request.method==='POST')){
     try{
@@ -247,8 +248,30 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
         }
       }else await requireParentRole(env,uid);
       const result=request.method==='DELETE'?await revokeParentKey(env,uid):await parentMetadata(env,uid);
-      return json({...result,registered:true,ownership:'parent',ready:false,adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
+      return json({...result,...await tutorMetadata(env,uid),registered:true,ownership:'parent',ready:tutorEnabled(env)&&['cloudflare-workers-ai','cloudflare-workers-ai-pilot'].includes(result.provider),adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Parent connection unavailable.'},known?e.status:503,origin);}
+  }
+  if(path==='/parent/tutor/connect'||path==='/parent/tutor/session'){
+    try{
+      if(request.method!=='POST')fail(405,'Use POST for parent tutoring setup.');
+      if(!env.IP_LIMIT||!env.REQUEST_LIMIT)fail(503,'Parent tutoring limits are not configured.');
+      if(!(await env.IP_LIMIT.limit({key:'parent-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown')})).success)fail(429,'Too many requests.');
+      const uid=await parentIdentity(request,env,fetcher,true);
+      if(!(await env.REQUEST_LIMIT.limit({key:'parent:'+uid})).success)fail(429,'Too many requests.');
+      return json(await parentTutorManage({env,uid,path,input:await body(request),fetcher}),200,origin);
+    }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Parent tutoring setup is temporarily unavailable.'},e.status||503,origin);}
+  }
+  if(path.startsWith('/student/tutor/')){
+    try{
+      if(request.method!=='POST')fail(405,'Use POST for Personal Tutor.');
+      if(!env.IP_LIMIT||!env.TUTOR_REQUEST_LIMIT)fail(503,'Tutoring limits are not configured.');
+      if(!(await env.IP_LIMIT.limit({key:'tutor-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown')})).success)fail(429,'Too many requests.');
+      const session=await tutorIdentity(request,env);
+      if(!(await env.TUTOR_REQUEST_LIMIT.limit({key:'tutor:'+session.uid})).success)fail(429,'Please wait a moment before asking again.');
+      const result=await tutorRun({env,session,path,input:await tutorBody(request),fetcher});
+      if(result.audio)return new Response(result.audio,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'private, max-age=0, no-store',Vary:'Origin','Access-Control-Allow-Origin':origin}});
+      return json(result,200,origin);
+    }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Personal Tutor is temporarily unavailable.'},e.status||503,origin);}
   }
   if(path.startsWith('/parent/pilot/')){
     try{

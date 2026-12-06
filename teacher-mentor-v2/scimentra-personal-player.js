@@ -18,6 +18,7 @@
     example:'<path d="M8 18h8m-7 3h6M8 15a6 6 0 1 1 8 0l-1 2H9Z"/>',
     board:'<path d="M3 3h18v14H3Zm9 14v5m-5 0 5-5 5 5M7 8h10m-10 4h6"/>',
     stop:'<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
+    send:'<path d="m3 3 19 9-19 9 4-9-4-9Zm4 9h15"/>',
     close:'<path d="m6 6 12 12M6 18 18 6"/>'
   };
   function icon(button,label,shape){
@@ -32,7 +33,9 @@
     const balance=element('span');balance.setAttribute('aria-hidden','true');header.replaceChildren(q('close'),title,balance);header.after(greeting);greeting.className='tm-video-greeting';icon(q('close'),'Back to Student AI Learning Tools','back');
     q('connectionDetails').className='tm-video-connection';overlay.querySelector('.tm-topic-label').textContent='Subtopic';q('language').closest('.tm-settings').classList.add('tm-student-settings');q('language').closest('label').firstChild.textContent='Explanation language ';q('language').setAttribute('aria-label','Explanation language');q('language').closest('label').querySelector('.sm-trigger').setAttribute('aria-label','Explanation language');
     const card=element('section','tm-video-card'),info=element('div','tm-video-card-info'),cardTitle=element('strong'),note=element('p'),creation=element('div','tm-video-creation');
-    info.append(cardTitle,note);card.append(info,creation);shell.before(card);creation.append(q('prepare'),q('regenerate'),q('cancelPrepare'),q('download'));q('prepare').classList.add('tm-create');
+    const ring=element('div','tm-parent-progress');ring.hidden=true;ring.setAttribute('role','progressbar');ring.setAttribute('aria-label','Class preparation progress');ring.innerHTML='<svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="33" fill="none" stroke="#e2ebe4" stroke-width="6"/><circle data-ring cx="40" cy="40" r="33" fill="none" stroke="#45996c" stroke-width="6" stroke-linecap="round" stroke-dasharray="207.35" transform="rotate(-90 40 40)"/></svg><span>0%</span>';
+    function progress(value){ring.hidden=value===null;if(value!==null){const n=Math.max(0,Math.min(100,value));ring.querySelector('span').textContent=n+'%';ring.setAttribute('aria-valuenow',String(n));ring.querySelector('[data-ring]').style.strokeDashoffset=207.35*(1-n/100);}}
+    info.append(cardTitle,note);card.append(info,ring,creation);shell.before(card);creation.append(q('prepare'),q('regenerate'),q('cancelPrepare'),q('download'));q('prepare').classList.add('tm-create');
     const hidden=element('div');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
     hidden.append(q('fsplay').parentElement,q('pause'),q('caption'),q('position'),q('clock'),q('seekHelp'));panel.append(hidden);
     const stage=element('div','tm-video-stage'),toolbar=element('div','tm-video-toolbar'),buttons=element('div','tm-video-buttons'),elapsed=element('span'),duration=element('span');
@@ -49,20 +52,21 @@
     for(const row of overlay.querySelectorAll('.tm-controls'))row.hidden=true;
     function moveHelp(){if(help.parentElement!==overlay)overlay.append(help);help.classList.remove('tm-video-floating-question');}
     function timeline(at,total,exact){elapsed.textContent=global.SciMentraLessonPlayer.clock(at);duration.textContent=(exact?'':'~')+global.SciMentraLessonPlayer.clock(total);}
-    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation}){
-      helpMessage.textContent=explanation||'Choose a subtopic to see its explanation here.';shell.hidden=!ready;card.classList.toggle('is-ready',ready);cardTitle.textContent=selected||'Choose a subtopic';note.textContent=busy?'Preparing your lesson…':ready?'Prepared lesson · '+(voiceEnabled?'Device voice on':'Visual playback'):selected?emptyNote:'Choose a subtopic to begin.';
+    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation,voiceReady=false,chatListening=false,parentConnected=false}){
+      helpMessage.textContent=explanation||'Choose a subtopic to see its explanation here.';shell.hidden=!ready;card.classList.toggle('is-ready',ready);cardTitle.textContent=selected||'Choose a subtopic';note.textContent=busy?'Preparing your lesson…':ready?(parentConnected?'Saved in the parent account · Male teacher voice':'Prepared lesson · '+(voiceEnabled?'Device voice on':'Visual playback')):selected?emptyNote:'Choose a subtopic to begin.';
       q('prepare').hidden=ready;q('download').hidden=!ready;icon(q('download'),'Download lesson notes','download');icon(q('regenerate'),'Prepare lesson again','refresh');
       q('play').disabled=!ready||busy;icon(q('play'),playing?'Pause class':'Play class',playing?'pause':'play');
       rewind.disabled=forward.disabled=helpButton.disabled=!ready||busy;q('full').disabled=!ready||busy;
       icon(q('nexttopic'),'Next subtopic','next');icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');
-      q('microphone').disabled=true;icon(q('microphone'),'Ask by voice','mic');q('microphone').title='Voice questions are not available yet';
+      q('microphone').disabled=!voiceReady||busy;icon(q('microphone'),chatListening?'End voice chat':'Ask by voice',chatListening?'stop':'mic');q('microphone').setAttribute('aria-pressed',String(chatListening));q('microphone').title=voiceReady?'Ask by voice':'Connect the parent AI account to ask by voice';icon(helpButton,voiceReady?'Ask a question':'Lesson help','chat');
       for(const [name,label,shape] of [['repeat','Explain again','refresh'],['example','Go to worked example','example'],['previous','Previous step','previous'],['next','Next step','next'],['preview','Show on board','board'],['stop','Stop class','stop'],['resume','Return to lesson','play']])icon(q(name),label,shape);
       q('repeat').disabled=q('example').disabled=!ready||busy;helpButton.setAttribute('aria-expanded',String(!help.hidden));
       q('status').hidden=!q('status').textContent;moveHelp(expanded);
     }
-    return {options,help,popup,helpButton,helpClose,rewind,forward,update,timeline,moveHelp};
+    return {options,help,popup,helpButton,helpClose,helpTitle,helpMessage,helpActions,helpNotice,helpBody,rewind,forward,update,timeline,moveHelp,progress};
   }
   const style=document.createElement('style');style.textContent=`
+    .tm-parent-progress{position:relative;flex:none;width:70px;height:70px}.tm-parent-progress svg{width:100%;height:100%}.tm-parent-progress>span{position:absolute;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#17644f}.tm-parent-connect{font:14px/1.5 system-ui}.tm-parent-connect p{color:#536d60}.tm-parent-connect label{display:block;margin:10px 0}.tm-parent-connect input:not([type=checkbox]){display:block;width:100%;margin-top:5px}.tm-parent-connect input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#17644f}.tm-parent-connect [data-parent=fields]{max-width:480px}
     .tm-student-panel .tm-video-header{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;gap:8px;margin:0 0 10px;padding:0;background:none;box-shadow:none}.tm-student-panel .tm-video-name{display:block;text-align:center}
     .tm-student-panel .tm-video-greeting,.tm-student-panel .tm-context,.tm-student-panel .tm-context p{text-align:left}.tm-student-panel .tm-video-greeting{margin:0 0 14px;font:14px/1.5 system-ui;color:#536d60}
     .tm-student-panel .tm-topic{margin:0 0 14px}.tm-student-panel .tm-topic-label{font:650 13px system-ui;color:#496452}.tm-student-panel .tm-topic-trigger{min-height:48px;border-radius:10px;padding:12px 14px;font:600 15px/1.4 system-ui;box-shadow:none}
@@ -76,5 +80,5 @@
     @media(max-width:600px){.tm-student-panel .tm-video-greeting{font-size:13px}.tm-student-shell.tm-theater .tm-fullcaption{bottom:102px}}
     @media(prefers-reduced-motion:reduce){.tm-student-shell.tm-theater>.tm-video-toolbar{transition:none}}
   `;document.head.appendChild(style);
-  global.SciMentraPersonalPlayer=Object.freeze({mount});
+  global.SciMentraPersonalPlayer=Object.freeze({mount,icon});
 })(window);
