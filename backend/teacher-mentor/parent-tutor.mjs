@@ -60,6 +60,20 @@ function normaliseStage(stage){
   // Correct only a complete, unambiguous 1..N numbering; partial or repeated
   // targets still fail the contract and go through the bounded repair pass.
   for(const [field,count] of [['lines',stage.board.trim().split('\n').length],['diagram',stage.diagram.length]]){const indices=actions.flatMap(a=>Array.isArray(a[field])?a[field]:[]);if(count>0&&indices.length===count&&new Set(indices).size===count&&indices.every(i=>Number.isInteger(i)&&i>=1&&i<=count))for(const action of actions)action[field]=action[field].map(i=>i-1);}
+  // Models sometimes omit a heading, board line or primitive from otherwise
+  // valid actions. Fill only missing targets in reading order. Preserve every
+  // explicit assignment; repeated or out-of-range targets still fail validation.
+  for(const [field,count] of [['lines',stage.board.trim().split('\n').length],['diagram',stage.diagram.length]]){
+    if(actions.some(a=>!Array.isArray(a[field])))continue;
+    const targets=actions.flatMap(a=>a[field]);if(new Set(targets).size!==targets.length||targets.some(i=>!Number.isInteger(i)||i<0||i>=count))continue;
+    const owner=new Map();actions.forEach((action,index)=>action[field].forEach(target=>owner.set(target,index)));
+    for(let target=0;target<count;target++)if(!owner.has(target)){
+      if(field==='lines'&&!stage.board.trim().split('\n')[target].trim())continue;
+      let before=target-1,after=target+1;while(before>=0&&!owner.has(before))before--;while(after<count&&!owner.has(after))after++;
+      const index=before>=0?owner.get(before):after<count?owner.get(after):Math.min(actions.length-1,Math.floor(target*actions.length/Math.max(1,count)));
+      const list=actions[index][field],at=list.findIndex(i=>i>target);list.splice(at<0?list.length:at,0,target);
+    }
+  }
   return {...stage,actions,narration:actions.map(a=>a.narration).join(' ')};
 }
 function validateLesson(raw,scope){let lesson;try{const value={...raw,stages:raw.stages.map(normaliseStage)};lesson=C().validate(value,scope);}catch(error){const failed=new ParentError(502,'The generated class did not pass the lesson format check.');failed.formatReason=String(error.message).slice(0,220);throw failed;}if(lesson.stages.some(s=>!s.actions?.length||s.image||s.illustrationPrompt)){const failed=new ParentError(502,'The class needs synchronised board actions. Try creating it again.');failed.formatReason='Use teaching actions and diagram primitives only; no image or illustrationPrompt.';throw failed;}return lesson;}

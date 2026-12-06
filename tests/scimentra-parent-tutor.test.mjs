@@ -113,6 +113,12 @@ test('long spoken actions are split without losing explanation or repeating a bo
   const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);return data.task==='lesson-part'?Response.json({result:{response:JSON.stringify(partOf(data,long))}}):f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher}),stage=saved.lesson.stages[0];assert.equal(stage.narration,words);assert.ok(stage.actions.every(a=>a.narration.length<=500));assert.deepEqual(stage.actions.flatMap(a=>a.lines),[0,1]);
 });
+test('omitted board lines and diagram targets are completed without changing explicit assignments or spoken teaching',async()=>{
+  const f=fixture(),s=await f.start(),source=structuredClone(lesson),stage=source.stages[0],sentences=stage.narration.split('. '),first=sentences.slice(0,4).join('. ')+'.',rest=sentences.slice(4).join('. ');
+  stage.board='Equation\nx + 5 = 12\nKeep both sides equal';stage.diagram=[{kind:'line',x1:20,y1:100,x2:200,y2:100,color:'white'},{kind:'label',x:20,y:80,text:'Balance',color:'yellow'}];stage.actions=[{narration:first,lines:[1],diagram:[0]},{narration:rest,lines:[],diagram:[]}];
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part')return Response.json({result:{response:partOf(data,source)}});assert.equal(data.task,'accuracy-review');return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher}),out=saved.lesson.stages[0];assert.deepEqual(out.actions.flatMap(a=>a.lines).sort(),[0,1,2]);assert.deepEqual(out.actions.flatMap(a=>a.diagram).sort(),[0,1]);assert.equal(out.actions[0].lines.includes(1),true);assert.equal(out.actions[0].diagram.includes(0),true);assert.equal(out.narration,first+' '+rest);
+});
 test('a failed format correction stops after one retry and never saves an invalid class',async()=>{
   const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].actions[0].lines=[99];let attempts=0;
   await assert.rejects(s.run('lesson',scope,{fetcher:async()=>{attempts++;return Response.json({result:{response:JSON.stringify(bad)}});}}),e=>e.status===502);
