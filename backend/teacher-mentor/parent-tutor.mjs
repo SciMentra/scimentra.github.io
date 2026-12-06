@@ -91,7 +91,7 @@ function validatePart(raw,scope,index){
     if(index===1||index===2){if(stages.length!==2||stages.some(s=>s.kind!=='worked-example'||s.narration.split(/\s+/).length<80||s.board.split('\n').filter(line=>line.trim()).length<2))throw Error('Return two fully solved worked examples with at least 80 spoken words each and multiple board steps.');if(index===2&&/foundation|iit|neet/i.test(scope.board)&&(!stages.some(s=>/\bmain\b/i.test(s.heading))||!stages.some(s=>/\badvanced\b/i.test(s.heading))))throw Error('Label and fully solve the Main-level and Advanced-level Foundation applications.');}
     if(index===3&&(!stages.some(s=>s.kind==='misconception')||!stages.some(s=>s.kind==='recap')))throw Error('Include a misconception stage and a recap stage.');
     return {title:scope.subtopic,subtopic:scope.subtopic,stages};
-  }catch(error){const failed=new ParentError(502,'This teaching section needs correction. Retry preparation to continue from the saved sections.');failed.formatReason=String(error.message).slice(0,500);throw failed;}
+  }catch(error){const failed=new ParentError(502,'This teaching section needs correction. Retry preparation to continue from the saved sections.');failed.formatReason=String(error.message).slice(0,500);console.warn('parent_tutor_section_check_failed',JSON.stringify({section:index+1,reason:failed.formatReason}));throw failed;}
 }
 function partPrompt(index){
   const schema=draftSchema();schema.properties.stages.minItems=2;schema.properties.stages.maxItems=3;
