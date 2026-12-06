@@ -5,7 +5,7 @@ import '../../scimentra-lesson-player.js';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const C=()=>globalThis.SciMentraMentorContract;
 const PROVIDER='cloudflare-workers-ai',LEGACY='cloudflare-workers-ai-pilot';
-const TEXT='@cf/qwen/qwen3.8-27b',SPEECH='@cf/deepgram/aura-2-en',ASR='@cf/openai/whisper-large-v3-turbo';
+const TEXT='@cf/meta/llama-3.3-70b-instruct-fp8-fast',SPEECH='@cf/deepgram/aura-2-en',ASR='@cf/openai/whisper-large-v3-turbo';
 const enc=new TextEncoder(),clean=s=>String(s||'').trim().replace(/\s+/g,' ');
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 export const tutorEnabled=env=>env.PARENT_TUTOR_ENABLED==='1'&&vaultReady(env)&&!!env.LESSONS;
@@ -37,8 +37,8 @@ async function streamedText(response){
   try{while(!finished){const {value,done}=await reader.read();if(done)break;received+=value.byteLength;if(received>2000000)reject(502,'The tutoring response was too large.');pending+=decoder.decode(value,{stream:true});let at;while((at=pending.indexOf('\n'))!==-1){line(pending.slice(0,at).replace(/\r$/,''));pending=pending.slice(at+1);if(finished)break;}if(pending.length>180000)reject(502,'The tutoring response was too large.');}pending+=decoder.decode();if(!finished&&pending.trim())line(pending.trim());return output;}
   finally{await reader.cancel().catch(()=>{});}
 }
-async function generate(c,system,data,fetcher,max_tokens=7000,{reasoning='low',thinking=true,timeout=65000,stream=false}={}){
-  const r=await invoke(c,TEXT,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,reasoning_effort:reasoning,...(!thinking?{chat_template_kwargs:{enable_thinking:false}}:{}),...(!stream?{response_format:{type:'json_object'}}:{}),store:false,stream},fetcher,timeout);
+async function generate(c,system,data,fetcher,max_tokens=7000,{timeout=65000,stream=false}={}){
+  const r=await invoke(c,TEXT,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,...(!stream?{response_format:{type:'json_object'}}:{}),stream},fetcher,timeout);
   let output;try{
     if(stream&&/^text\/event-stream\b/i.test(r.headers.get('Content-Type')||''))output=await streamedText(r);
     else{const raw=await r.text();if(raw.length>180000)reject(502,'The tutoring response was too large.');let parsed;try{parsed=JSON.parse(raw);}catch(_){reject(502,'The parent AI service returned invalid data.');}output=parsed.result?.response??parsed.result?.choices?.[0]?.message?.content??parsed.choices?.[0]?.message?.content;if(parsed.success===false)reject(502,'The parent AI service returned no explanation.');}
@@ -101,10 +101,10 @@ export async function tutorRun({env,session,path,input,fetcher}){
     if(!input.regenerate){const checkpoint=await env.LESSONS.get(draftKey,'json');if(checkpoint)draft=validateLesson(checkpoint,scope);}
     if(!draft){
       const system=guidance+'Prepare a complete classroom lesson, as long as needed to explain fully. Cover the concept, visual demonstration, basic examples, graded Foundation applications, common mistakes and recap. Use 4 to 18 board stages. Board lines must be short, at most 1200 characters per stage. Every board line and diagram index must appear exactly once in actions. Each action narration must be at most 500 characters; total narration per stage at most 2000 characters. Write narration only inside actions, never repeat it at stage level. Diagram coordinates must fit x=0..360 and y=0..240. JSON schema: '+JSON.stringify(draftSchema());
-      draft=validateLesson(await generate(c,system,{scope},fetcher,7000,{thinking:false,timeout:150000,stream:true}),scope);
+      draft=validateLesson(await generate(c,system,{scope},fetcher,7000,{timeout:150000,stream:true}),scope);
       await env.LESSONS.put(draftKey,JSON.stringify(draft),{expirationTtl:86400});
     }
-    const review=await generate(c,guidance+'Audit every definition, calculation, example, diagram label and teaching action. Return {"corrections":[]} when accurate. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,2200,{reasoning:'medium',stream:true});
+    const review=await generate(c,guidance+'Audit every definition, calculation, example, diagram label and teaching action. Return {"corrections":[]} when accurate. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,2200,{stream:true});
     const lesson=reviewedLesson(draft,review,scope);
     const saved={id,scope,lesson,createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
   }
