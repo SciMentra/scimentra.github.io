@@ -107,8 +107,8 @@
     async function prepare(scope,{regenerate=false,signal,onProgress=()=>{}}={}){
       audioReady=false;stopPlayback();dismiss();onProgress('Preparing concepts and visual demonstration…',0);
       let preparationId;
-      for(let step=0;step<7;step++){
-        if(signal?.aborted)throw cancelled();const value=await api('lesson',{...scope,regenerate:step===0&&regenerate,startOnly:step===0,preparationVersion:3,preparationId},signal);
+      for(let step=0;step<12;step++){
+        if(signal?.aborted)throw cancelled();const value=await api('lesson',{...scope,regenerate:step===0&&regenerate,startOnly:step===0,preparationVersion:4,preparationId},signal);
         if(value.preparing){preparationId=value.preparationId;onProgress(value.message,value.progress);continue;}
         lessonId=value.id;previous=null;live.setRemote((text,s)=>api('voice',{id:lessonId,text},s));onProgress('Class checked. Preparing the male teacher voice…',40);return value.lesson;
       }
