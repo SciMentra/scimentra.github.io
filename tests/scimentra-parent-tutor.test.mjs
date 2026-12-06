@@ -19,7 +19,7 @@ const lesson={title:'Simple Equations',subtopic:scope.subtopic,stages:[
 ].map(([heading,kind,board,narration])=>({heading,kind,board,narration,diagram:[],actions:[{narration,diagram:[],lines:board.split('\n').map((_,i)=>i)}]}))};
 const selectStages=(data,source=lesson)=>[[0,5],[1,2],[3,4],[6,7]][data.part.index].map(i=>source.stages[i]);
 const spoken=text=>String(text).trim().replace(/\s+/g,' ');
-function scriptOf(data,source=lesson){return selectStages(data,source).flatMap(stage=>stage.actions.map(a=>a.narration)).join('\n\n');}
+function scriptOf(data,source=lesson){return selectStages(data,source).flatMap(stage=>stage.actions.map(a=>a.narration)).join(data.part.index===0?'\n\n':'\n\n[NEXT]\n\n');}
 function partOf(data,source=lesson){return {...source,stages:selectStages(data,source).map(stage=>{const {narration,board,...out}=stage,seen=new Set();out.boardLines=board.split('\n');out.actions=[];for(const p of data.paragraphs){const i=stage.actions.findIndex(a=>spoken(a.narration).includes(p.text));if(i<0)continue;const first=!seen.has(i);seen.add(i);out.actions.push({paragraph:p.index,lines:first?stage.actions[i].lines:[],diagram:first?stage.actions[i].diagram:[]});}return out;})};}
 
 function fixture(){
@@ -30,7 +30,7 @@ function fixture(){
   };
   const fetcher=async(url,init)=>{calls.push({url,init});assert.equal(init.headers.Authorization,'Bearer '+creds.apiToken);assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);assert.equal(init.redirect,'manual');
     const body=JSON.parse(init.body);if(url.includes('aura-2-en')){assert.equal(body.speaker,'orion');return new Response(new Uint8Array([73,68,51,...new Uint8Array(93)]),{headers:{'Content-Type':'audio/mpeg'}});}if(url.includes('whisper'))return Response.json({result:{text:'Why subtract five?'}});
-    const drafting=url.endsWith('/ai/run/@cf/openai/gpt-oss-20b');assert.ok(drafting||url.endsWith('/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast'));assert.equal(body.reasoning_effort,drafting?'low':undefined);assert.equal(body.chat_template_kwargs,undefined);
+    const drafting=url.endsWith('/ai/run/@cf/openai/gpt-oss-20b');assert.ok(drafting||url.endsWith('/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast'));assert.equal(body.reasoning_effort,drafting?(JSON.parse(body.messages[1].content).task==='accuracy-review'?'medium':'low'):undefined);assert.equal(body.chat_template_kwargs,undefined);
     const data=JSON.parse(body.messages[1].content),probe=body.max_tokens===128,question=body.max_tokens===1800,review=data.task==='accuracy-review';if(data.task==='narration'||data.task==='narration-repair')return Response.json({result:{response:scriptOf(data)}});return Response.json({success:true,result:{response:JSON.stringify(probe?{ok:true}:question?{answer:'Subtract five from both sides to preserve equality.'}:review?{corrections:[]}:partOf(data))}});
   };
   const manage=(path,input,extra={})=>parentTutorManage({env,uid,path,input,fetcher,...extra});
@@ -105,7 +105,7 @@ test('old clients get a refresh instruction and section retries remain subject t
 });
 test('lesson generation writes narration once and reuses its draft after an accuracy-review timeout',async()=>{
   const f=fixture(),s=await f.start();let drafts=0,reviews=0;
-  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='accuracy-review'){reviews++;assert.equal(body.reasoning_effort,undefined);assert.equal(data.draft.stages[0].narration,undefined);if(reviews===1)throw Object.assign(new Error('Timed out'),{name:'TimeoutError'});}else{drafts++;assert.equal(body.chat_template_kwargs,undefined);assert.equal(body.stream,data.task==='narration');}return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='accuracy-review'){reviews++;assert.equal(body.reasoning_effort,'medium');assert.equal(data.draft.stages[0].narration,undefined);if(reviews===1)throw Object.assign(new Error('Timed out'),{name:'TimeoutError'});}else{drafts++;assert.equal(body.chat_template_kwargs,undefined);assert.equal(body.stream,true);}return f.fetcher(url,init);};
   await assert.rejects(s.run('lesson',scope,{fetcher}),e=>e.status===504);assert.equal(drafts,8);assert.equal(reviews,1);assert.ok([...f.kv.keys()].some(k=>k.startsWith('tutor-draft:')));
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(drafts,8);assert.equal(reviews,2);assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);
 });
@@ -118,7 +118,7 @@ test('accuracy review applies validated stage corrections and refuses out-of-ran
 test('long classes accept bounded streamed content across split UTF-8 chunks without storing reasoning text',async()=>{
   const f=fixture(),s=await f.start();
   const fetcher=async(url,init)=>{
-    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);const narration=data.task==='narration';assert.equal(body.stream,narration);assert.equal(body.response_format?.type,narration?undefined:data.task==='accuracy-review'?'json_object':'json_schema');
+    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);const narration=data.task==='narration';assert.equal(body.stream,true);assert.equal(body.response_format?.type,narration?undefined:data.task==='accuracy-review'?'json_object':'json_schema');
     const source=structuredClone(lesson);source.stages[0].heading='Balance — balance';const answer=data.task==='narration'?scriptOf(data,source):JSON.stringify(data.task==='accuracy-review'?{corrections:[]}:partOf(data,source));
     let wire='data: '+JSON.stringify({choices:[{delta:{reasoning_content:'Private reasoning must not be saved.'}}]})+'\n\n';
     for(let i=0;i<answer.length;i+=13)wire+='data: '+JSON.stringify(i%26?{choices:[{delta:{content:answer.slice(i,i+13)}}]}:{response:answer.slice(i,i+13)})+'\n\n';wire+='data: [DONE]\n\n';
@@ -175,7 +175,7 @@ test('a failed format correction stops after one retry and never saves an invali
 });
 test('an incomplete streamed JSON section gets one bounded repair without losing saved progress',async()=>{
   const f=fixture(),s=await f.start();let repaired=0;
-  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='lesson-part'&&data.part.index===0)return Response.json({result:{response:'{"title":"Simple Equations","stages":['}});if(data.task==='format-repair'){repaired++;assert.equal(typeof data.candidate,'string');assert.match(data.validationError,/syntactically complete JSON/);assert.equal(body.reasoning_effort,undefined);assert.equal(body.stream,false);assert.equal(body.response_format.type,'json_schema');}return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='lesson-part'&&data.part.index===0)return Response.json({result:{response:'{"title":"Simple Equations","stages":['}});if(data.task==='format-repair'){repaired++;assert.equal(typeof data.candidate,'string');assert.match(data.validationError,/syntactically complete JSON/);assert.equal(body.reasoning_effort,'low');assert.equal(body.stream,true);assert.equal(body.response_format.type,'json_schema');}return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(repaired,1);assert.equal(saved.lesson.stages.length,8);
 });
 test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
@@ -196,12 +196,17 @@ test('short spoken teaching is expanded once before any board plan or finished c
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(repaired,1);assert.equal(saved.lesson.stages.length,8);
   const f2=fixture(),s2=await f2.start();let calls=0;await assert.rejects(s2.run('lesson',scope,{fetcher:async()=>{calls++;return Response.json({result:{response:'A short caption.'}});}}),/needs more detail/);assert.equal(calls,2);assert.ok(![...f2.kv.keys()].some(key=>key.startsWith('tutor-lesson:')));
 });
+test('worked applications cannot be silently split across the wrong examples when the script omits its boundary',async()=>{
+  const f=fixture(),s=await f.start();let attempts=0;
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.part?.index===2&&(data.task==='narration'||data.task==='narration-repair')){attempts++;return Response.json({result:{response:scriptOf(data).replace('[NEXT]','')}});}return f.fetcher(url,init);};
+  await assert.rejects(s.run('lesson',scope,{fetcher}),/separate teaching sections/);assert.equal(attempts,2);const draft=JSON.parse([...f.kv].find(([key])=>key.startsWith('tutor-draft:'))[1]);assert.equal(draft.parts.length,2);assert.ok(![...f.kv.keys()].some(key=>key.startsWith('tutor-lesson:')));
+});
 test('the accuracy review cannot silently replace a worked solution with a short caption',async()=>{
   const f=fixture(),s=await f.start(),fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='accuracy-review')return Response.json({result:{response:{corrections:[{index:3,stage:{heading:'Main-level Foundation application',kind:'worked-example',board:'x = 7\nCheck: 19 = 19',diagram:[],actions:[{narration:'The answer is seven.',lines:[0,1],diagram:[]}]}}]}}});return f.fetcher(url,init);};
   await assert.rejects(s.run('lesson',scope,{fetcher}),/needs more detail/);assert.ok(![...f.kv.keys()].some(key=>key.startsWith('tutor-lesson:')));
 });
 test('the classroom revision does not reuse an earlier saved summary',async()=>{
-  const f=fixture(),s=await f.start(),C=globalThis.SciMentraMentorContract,oldId=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('class-v1|'+C.key(scope)))).toString('hex');
+  const f=fixture(),s=await f.start(),C=globalThis.SciMentraMentorContract,oldId=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('classroom-v4|'+C.key(scope)))).toString('hex');
   await f.env.LESSONS.put('tutor-lesson:'+uid+':'+oldId,JSON.stringify({id:oldId,scope,lesson:{...lesson,title:'Earlier summary'}}));
   const saved=await s.run('lesson',scope);assert.notEqual(saved.id,oldId);assert.equal(saved.lesson.title,lesson.title);assert.equal(f.calls.length,9);
 });
