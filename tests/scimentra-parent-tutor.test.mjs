@@ -77,6 +77,11 @@ test('the compact board plan cannot replace or shorten the saved teaching script
   const f=fixture(),s=await f.start(),fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(data.task==='lesson-part'){const plan=partOf(data);for(const stage of plan.stages){stage.narration='A short replacement.';for(const action of stage.actions)action.narration='Dropped teaching.';}return Response.json({result:{response:plan}});}return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.doesNotMatch(JSON.stringify(saved),/Dropped teaching|short replacement/);
 });
+test('a returned schema instead of a completed board plan receives an explicit correction with the compact response schema',async()=>{
+  const f=fixture(),s=await f.start();let repaired=0;
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='lesson-part'||data.task==='format-repair'){assert.equal(body.response_format.type,'json_schema');const schema=body.response_format.json_schema;assert.equal(schema.additionalProperties,false);assert.equal(schema.properties.stages.items.properties.actions.items.properties.narration,undefined);if(data.part.index===0&&data.task==='lesson-part')return Response.json({result:{response:schema}});if(data.task==='format-repair'){repaired++;assert.match(data.validationError,/actual board plan with a stages array/);}}return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher});assert.equal(repaired,1);assert.equal(saved.lesson.stages.length,8);assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);
+});
 test('regeneration follows its new preparation rather than returning the old cached class halfway through',async()=>{
   const f=fixture(),s=await f.start(),saved=await s.run('lesson',scope),first=await s.step('lesson',{...scope,regenerate:true});assert.equal(first.completed,1);
   const second=await s.step('lesson',{...scope,preparationId:first.preparationId});assert.equal(second.completed,2);assert.equal(second.preparing,true);
@@ -104,7 +109,7 @@ test('accuracy review applies validated stage corrections and refuses out-of-ran
 test('long classes accept bounded streamed content across split UTF-8 chunks without storing reasoning text',async()=>{
   const f=fixture(),s=await f.start();
   const fetcher=async(url,init)=>{
-    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);const narration=data.task==='narration';assert.equal(body.stream,narration);assert.deepEqual(body.response_format,narration?undefined:{type:'json_object'});
+    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);const narration=data.task==='narration';assert.equal(body.stream,narration);assert.equal(body.response_format?.type,narration?undefined:data.task==='accuracy-review'?'json_object':'json_schema');
     const source=structuredClone(lesson);source.stages[0].heading='Balance — balance';const answer=data.task==='narration'?scriptOf(data,source):JSON.stringify(data.task==='accuracy-review'?{corrections:[]}:partOf(data,source));
     let wire='data: '+JSON.stringify({choices:[{delta:{reasoning_content:'Private reasoning must not be saved.'}}]})+'\n\n';
     for(let i=0;i<answer.length;i+=13)wire+='data: '+JSON.stringify(i%26?{choices:[{delta:{content:answer.slice(i,i+13)}}]}:{response:answer.slice(i,i+13)})+'\n\n';wire+='data: [DONE]\n\n';
@@ -140,7 +145,7 @@ test('a failed format correction stops after one retry and never saves an invali
 });
 test('an incomplete streamed JSON section gets one bounded repair without losing saved progress',async()=>{
   const f=fixture(),s=await f.start();let repaired=0;
-  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='lesson-part'&&data.part.index===0)return Response.json({result:{response:'{"title":"Simple Equations","stages":['}});if(data.task==='format-repair'){repaired++;assert.equal(typeof data.candidate,'string');assert.match(data.validationError,/syntactically complete JSON/);assert.equal(body.reasoning_effort,undefined);assert.equal(body.stream,false);assert.deepEqual(body.response_format,{type:'json_object'});}return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='lesson-part'&&data.part.index===0)return Response.json({result:{response:'{"title":"Simple Equations","stages":['}});if(data.task==='format-repair'){repaired++;assert.equal(typeof data.candidate,'string');assert.match(data.validationError,/syntactically complete JSON/);assert.equal(body.reasoning_effort,undefined);assert.equal(body.stream,false);assert.equal(body.response_format.type,'json_schema');}return f.fetcher(url,init);};
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(repaired,1);assert.equal(saved.lesson.stages.length,8);
 });
 test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
