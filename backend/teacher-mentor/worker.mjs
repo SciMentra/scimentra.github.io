@@ -271,7 +271,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
       const result=await tutorRun({env,session,path,input:await tutorBody(request),fetcher});
       if(result.audio)return new Response(result.audio,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'private, max-age=0, no-store',Vary:'Origin','Access-Control-Allow-Origin':origin}});
       return json(result,200,origin);
-    }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Personal Tutor is temporarily unavailable.'},e.status||503,origin);}
+    }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Personal Tutor is temporarily unavailable.',...(e instanceof ParentError&&e.formatReason?{diagnostic:String(e.formatReason).slice(0,500)}:{})},e.status||503,origin);}
   }
   if(path.startsWith('/parent/pilot/')){
     try{
