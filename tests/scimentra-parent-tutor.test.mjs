@@ -58,6 +58,26 @@ test('long classes accept bounded streamed content across split UTF-8 chunks wit
   };
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.title,'Simple Equations — balance');assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.doesNotMatch(JSON.stringify([...f.kv.values()]),/Private reasoning/);
 });
+test('an invalid board target receives one scoped format correction before the accuracy review',async()=>{
+  const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].actions[0].lines=[99];let drafts=0,repairs=0,reviews=0;
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='format-repair'){repairs++;assert.match(data.validationError,/teaching action target/);assert.equal(data.scope.subtopic,scope.subtopic);assert.match(body.messages[0].content,/ZERO-BASED/);}else if(data.task==='accuracy-review')reviews++;else{drafts++;return Response.json({result:{response:JSON.stringify(bad)}});}return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher});assert.deepEqual(saved.lesson.stages[0].actions[0].lines,[0]);assert.deepEqual([drafts,repairs,reviews],[1,1,1]);
+});
+test('complete one-based board numbering is normalised without another model call',async()=>{
+  const f=fixture(),s=await f.start(),oneBased=structuredClone(lesson);for(const stage of oneBased.stages)stage.actions[0].lines=[1];let drafts=0;
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);if(!data.task){drafts++;return Response.json({result:{response:JSON.stringify(oneBased)}});}assert.equal(data.task,'accuracy-review');return f.fetcher(url,init);};
+  const saved=await s.run('lesson',scope,{fetcher});assert.equal(drafts,1);assert.ok(saved.lesson.stages.every(stage=>stage.actions[0].lines[0]===0));
+});
+test('long spoken actions are split without losing explanation or repeating a board target',async()=>{
+  const f=fixture(),s=await f.start(),long=structuredClone(lesson),words='We apply the same operation to each side to keep equality. '.repeat(14).trim();long.stages[0].actions[0].narration=words;long.stages[0].narration=words;
+  const fetcher=async(url,init)=>{const data=JSON.parse(JSON.parse(init.body).messages[1].content);return data.task?f.fetcher(url,init):Response.json({result:{response:JSON.stringify(long)}});};
+  const saved=await s.run('lesson',scope,{fetcher}),stage=saved.lesson.stages[0];assert.equal(stage.narration,words);assert.ok(stage.actions.every(a=>a.narration.length<=500));assert.deepEqual(stage.actions.flatMap(a=>a.lines),[0]);
+});
+test('a failed format correction stops after one retry and never saves an invalid class',async()=>{
+  const f=fixture(),s=await f.start(),bad=structuredClone(lesson);bad.stages[0].actions[0].lines=[99];let attempts=0;
+  await assert.rejects(s.run('lesson',scope,{fetcher:async()=>{attempts++;return Response.json({result:{response:JSON.stringify(bad)}});}}),e=>e.status===502);
+  assert.equal(attempts,2);assert.ok(![...f.kv.keys()].some(k=>k.startsWith('tutor-lesson:')));
+});
 test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
   const f=fixture(),result=await f.manage('/parent/tutor/connect',{...creds,...consent});
   assert.equal(result.connected,true);assert.equal(f.calls.length,2);assert.equal(f.rows.get(uid).provider,'cloudflare-workers-ai');
