@@ -37,16 +37,17 @@ async function streamedText(response){
   try{while(!finished){const {value,done}=await reader.read();if(done)break;received+=value.byteLength;if(received>2000000)reject(502,'The tutoring response was too large.');pending+=decoder.decode(value,{stream:true});let at;while((at=pending.indexOf('\n'))!==-1){line(pending.slice(0,at).replace(/\r$/,''));pending=pending.slice(at+1);if(finished)break;}if(pending.length>180000)reject(502,'The tutoring response was too large.');}pending+=decoder.decode();if(!finished&&pending.trim())line(pending.trim());return output;}
   finally{await reader.cancel().catch(()=>{});}
 }
-async function generate(c,system,data,fetcher,max_tokens=7000,{timeout=65000,stream=false,model=TEXT}={}){
-  const r=await invoke(c,model,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,...(!stream?{response_format:{type:'json_object'}}:{}),...(model===DRAFT?{reasoning_effort:'low'}:{}),stream},fetcher,timeout);
+async function generate(c,system,data,fetcher,max_tokens=7000,{timeout=65000,stream=false,model=TEXT,format='json'}={}){
+  const r=await invoke(c,model,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,...(!stream&&format==='json'?{response_format:{type:'json_object'}}:{}),...(model===DRAFT?{reasoning_effort:'low'}:{}),stream},fetcher,timeout);
   let output;try{
     if(/^text\/event-stream\b/i.test(r.headers.get('Content-Type')||''))output=await streamedText(r);
     else{const raw=await r.text();if(raw.length>180000)reject(502,'The tutoring response was too large.');let parsed;try{parsed=JSON.parse(raw);}catch(_){reject(502,'The parent AI service returned invalid data.');}output=parsed.result?.response??parsed.result?.choices?.[0]?.message?.content??parsed.choices?.[0]?.message?.content;if(parsed.success===false)reject(502,'The parent AI service returned no explanation.');}
   }catch(e){if(e instanceof ParentError)throw e;reject(e.name==='AbortError'||e.name==='TimeoutError'?504:502,e.name==='AbortError'||e.name==='TimeoutError'?'The parent AI service did not respond in time. Please retry.':'The parent AI response was interrupted. Please retry preparation.');}
   // Workers AI JSON mode can return an already parsed response object. It is
   // still validated by the caller; treating it as missing loses valid answers.
-  if(output&&typeof output==='object'&&!Array.isArray(output))return output;
+  if(format==='json'&&output&&typeof output==='object'&&!Array.isArray(output))return output;
   if(typeof output!=='string'||!output.trim())reject(502,'The parent AI service returned no explanation.');
+  if(format==='text')return output.trim();
   try{return JSON.parse(output.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}catch(_){const failed=new ParentError(502,'The explanation format was incomplete. Please retry.');failed.formatReason='Return a syntactically complete JSON object only, without commentary or code fences.';failed.generatedText=output.slice(0,28000);throw failed;}
 }
 async function speech(c,text,fetcher){const r=await invoke(c,SPEECH,{text,speaker:'orion',encoding:'mp3'},fetcher);if(!/^audio\/(mpeg|mp3)(?:;|$)/i.test(r.headers.get('Content-Type')||''))reject(502,'The parent voice service returned an unexpected format.');const bytes=await r.arrayBuffer();const b=new Uint8Array(bytes);if(bytes.byteLength<32||bytes.byteLength>2500000||!(b[0]===73&&b[1]===68&&b[2]===51||b[0]===255&&(b[1]&224)===224))reject(502,'The parent voice response was empty or too large.');return bytes;}
@@ -107,10 +108,31 @@ function validatePart(raw,scope,index){
     return {title:scope.subtopic,subtopic:scope.subtopic,stages};
   }catch(error){const failed=new ParentError(502,'This teaching section needs correction. Retry preparation to continue from the saved sections.');failed.formatReason=String(error.message).slice(0,500);console.warn('parent_tutor_section_check_failed',JSON.stringify({section:index+1,reason:failed.formatReason}));throw failed;}
 }
-function partPrompt(index){
-  const schema=draftSchema();schema.properties.stages.minItems=2;schema.properties.stages.maxItems=3;const actions=schema.properties.stages.items.properties.actions;actions.minItems=index===3?2:3;actions.items.properties.narration.minLength=320;
-  return guidance+'Prepare ONLY section '+(index+1)+' of a complete classroom lesson. Earlier sections are supplied as reference; do not repeat their introduction or examples. '+parts[index].task+' Use we and connected, patient teaching. No filler or questions that withhold the solution. Write the spoken explanation FIRST in your plan, then align short board notes with it. EACH stage needs '+(index===3?'2 or 3':'3 or 4')+' narration actions. EACH action is a full teaching paragraph of about 60 to 75 spoken words, 350 to 480 characters. Do not use one-sentence captions as explanations. Develop the idea, explain why it is true, connect it to the visual or calculation, and interpret its meaning. Use concrete reasoning rather than repeating the same sentence. Put all narration in actions, never at stage level. Each action narration must be at most 500 characters, and all actions in a stage together at most 2000 characters. Board lines are short, with at most 1200 characters per stage. Targets are ZERO-BASED: lines:[0] is the first board.split("\\n") line; diagram:[0] is the first primitive. Each nonempty board line and diagram element must be targeted exactly once across actions. Other actions can use empty target arrays. Draw appropriate visual demonstrations with supported primitives, x=0..360 and y=0..240. Do not use image or illustrationPrompt. Return compact JSON matching this schema: '+JSON.stringify(schema);
+function spokenSections(text,index){
+  const words=clean(text).split(/\s+/).length,maxChars=index===0?5600:3800;
+  if(typeof text!=='string'||text.length>maxChars||/^\s*[\[{]/.test(text)||words<parts[index].minWords){const e=new ParentError(502,'The spoken explanation needs more detail. Retry preparation to continue.');e.formatReason='The script has '+words+' spoken words and '+String(text).length+' characters. Write at least '+parts[index].minWords+' spoken words within '+maxChars+' characters, retaining complete reasoning and solved steps. Use plain paragraphs, without JSON or headings.';throw e;}
+  const paragraphs=[];for(const block of text.split(/\n\s*\n/)){let remaining=clean(block);while(remaining.length>500){let at=remaining.lastIndexOf('. ',480)+1;if(at<250)at=remaining.lastIndexOf(' ',480);if(at<1)reject(502,'The spoken explanation contains an invalid word.');paragraphs.push(remaining.slice(0,at));remaining=remaining.slice(at).trim();}if(remaining)paragraphs.push(remaining);}
+  if(paragraphs.length>18)reject(502,'The spoken section was too large. Retry preparation.');return paragraphs;
 }
+function narrationPrompt(index){
+  const task=[
+    'Teach the meaning and essential rules, explain why they work, and develop a concrete visual demonstration that can later be drawn on the board.',
+    'Teach two distinct introductory worked examples. Use the first three paragraphs for the first example, then the next three paragraphs for the second example.',
+    'Teach two further worked applications. For IIT/NEET Foundation, use the first three paragraphs for a Main-level Foundation application and the next three for an Advanced-level Foundation application. Keep both within the selected class and subtopic. For other boards, teach two progressive applications at that board and class standard.',
+    'Use the first two paragraphs to explain a common incorrect approach and its correction. Use the final two paragraphs to connect and recap the essential ideas.'
+  ][index];
+  return guidance.replace('Return only the requested JSON. ','')+'Write ONLY the spoken script for section '+(index+1)+' of this class. '+task+' Output '+(index===3?'four':'six')+' connected paragraphs of about 60 to 75 words each, separated by blank lines. Explain the meaning and WHY each step is valid. In worked examples state the question, every calculation, the answer and its check. Give the two examples in order, one after the other. Never ask the student to answer before teaching the solution. Be concrete, natural and patient; no repeated filler. Output ordinary spoken English only: no JSON, headings, stage labels, lists, metadata or drawing instructions. The app will prepare the board separately from your script.';
+}
+function boardPrompt(index,paragraphs){
+  const schema=draftSchema();schema.required=schema.required.filter(k=>k!=='title');delete schema.properties.title;schema.properties.stages.minItems=2;schema.properties.stages.maxItems=3;
+  const action=schema.properties.stages.items.properties.actions.items;delete action.properties.narration;action.required=action.required.filter(k=>k!=='narration');action.properties.paragraph={type:'integer',minimum:0,maximum:paragraphs.length-1};action.required.push('paragraph');
+  return guidance+'Prepare ONLY the concise visual board plan for section '+(index+1)+'. The complete spoken paragraphs are supplied as data. Do not write narration again. Reference each paragraph exactly once, using action.paragraph with indices 0 through '+(paragraphs.length-1)+' in strict increasing order across all stages and actions. Split them into 2 or 3 logical stages; each stage may hold at most 2000 characters of the supplied paragraphs combined. Use concept stages for section 1, two worked-example stages for sections 2 and 3, and misconception then recap stages for section 4. Foundation section 3 needs Main-level and Advanced-level in its headings. Show each worked question, intermediate steps, answer and check on the board. Targets are ZERO-BASED: lines:[0] is the first board.split("\\n") line; diagram:[0] is the first primitive. Target each nonempty board line and diagram element once, without repetition. Later paragraphs may use empty target arrays while continuing to explain the completed board. Use at most 12 supported diagram primitives per stage, coordinates x=0..360 and y=0..240, and short labels. Do not repeat the spoken paragraphs in any field, and do not use images. Return only short board-plan JSON: '+JSON.stringify(schema);
+}
+function attachNarration(raw,paragraphs,scope,index){
+  try{let cursor=0;const stages=raw.stages.map(stage=>({...stage,actions:stage.actions.map(action=>{if(action.paragraph!==cursor||cursor>=paragraphs.length)throw Error('Reference every supplied paragraph exactly once in order, starting at 0.');return {narration:paragraphs[cursor++],lines:action.lines,diagram:action.diagram};})}));if(cursor!==paragraphs.length)throw Error('The board plan omitted spoken paragraphs; reference all of them exactly once.');return validatePart({...raw,stages},scope,index);}
+  catch(error){if(error.formatReason)throw error;const e=new ParentError(502,'The board plan needs correction. Retry preparation to continue from the saved script.');e.formatReason=String(error.message).slice(0,500);throw e;}
+}
+function preparationProgress(job,message){const completed=job.parts.length*2+(job.pending?1:0);return {preparing:true,preparationId:job.id,completed,total:9,progress:completed*4,message:message||(job.parts.length<4?(job.pending?'Preparing board steps for ':'Preparing the spoken script for ')+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…')};}
 function reviewedLesson(draft,review,scope){
   if(!Array.isArray(review?.corrections)||review.corrections.length>draft.stages.length)reject(502,'The class accuracy check could not finish. Retry preparation to continue.');
   const value=compactLesson(draft),seen=new Set();for(const correction of review.corrections){const i=correction?.index;if(!Number.isInteger(i)||i<0||i>=value.stages.length||seen.has(i)||!correction.stage||typeof correction.stage!=='object')reject(502,'The class accuracy check returned an invalid correction. Retry preparation.');seen.add(i);value.stages[i]=correction.stage;}
@@ -154,21 +176,26 @@ export async function tutorRun({env,session,path,input,fetcher}){
     return {lessons};
   }
   if(path==='/student/tutor/lesson'){
-    const scope=authorizedScope(session,input),id=await hash('classroom-v3|'+C().key(scope));
+    const scope=authorizedScope(session,input),id=await hash('classroom-v4|'+C().key(scope));
     if(input.preparationId!==undefined&&!idOK(input.preparationId))reject(400,'Invalid class preparation.');
     if(!input.regenerate&&!input.preparationId){const saved=await env.LESSONS.get(lessonKey(uid,id),'json');if(saved)return saved;}
-    if(input.preparationVersion!==3)reject(409,'Refresh the page to use the updated class preparation.');
+    if(input.preparationVersion!==4)reject(409,'Refresh the page to use the updated class preparation.');
     const draftKey='tutor-draft:'+uid+':'+id;let job=!input.regenerate&&await env.LESSONS.get(draftKey,'json');
     if(input.preparationId&&job?.id!==input.preparationId)reject(409,'This class preparation changed or expired. Retry preparation to continue.');
-    if(!job||job.revision!==3){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:3,parts:[]};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
-    if(input.startOnly===true)return {preparing:true,preparationId:job.id,completed:job.parts.length,total:5,progress:job.parts.length*8,message:job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'};
+    if(!job||job.revision!==4){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:4,parts:[]};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
+    if(input.startOnly===true)return preparationProgress(job);
     const c=(await connection(env,uid)).credentials;
     if(job.parts.length<parts.length){
-      const index=job.parts.length,system=partPrompt(index),data={scope,task:'lesson-part',part:{index,name:parts[index].name},earlierBoards:job.parts.flatMap(p=>p.stages.map(s=>({heading:s.heading,board:s.board})))};
-      await reserve(env,uid,'questions',100);let candidate,part;
-      try{candidate=await generate(c,system,data,fetcher,6000,{timeout:90000,model:DRAFT});part=validatePart(candidate,scope,index);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);part=validatePart(await generate(c,system+' Fix the supplied section completely, retaining accurate content and expanding short explanations. Return only this corrected section.',{...data,task:'format-repair',validationError:error.formatReason,candidate:candidate??error.generatedText},fetcher,6000,{timeout:90000,model:DRAFT}),scope,index);}
-      job.parts.push(part);await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
-      return {preparing:true,preparationId:job.id,completed:job.parts.length,total:5,progress:job.parts.length*8,message:parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…')};
+      const index=job.parts.length,data={scope,part:{index,name:parts[index].name},earlierBoards:job.parts.flatMap(p=>p.stages.map(s=>({heading:s.heading,board:s.board})))};
+      if(!job.pending){
+        const system=narrationPrompt(index);await reserve(env,uid,'questions',100);let script,paragraphs;
+        try{script=await generate(c,system,{...data,task:'narration'},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'});paragraphs=spokenSections(script,index);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);paragraphs=spokenSections(await generate(c,system+' Expand this script to fix the measured shortfall. Retain accurate explanations and examples; output full spoken paragraphs only.',{...data,task:'narration-repair',validationError:error.formatReason,script},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'}),index);}
+        job.pending=paragraphs;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});return preparationProgress(job,'Spoken script saved. Preparing board steps for '+parts[index].name.toLowerCase()+'…');
+      }
+      const paragraphs=job.pending,system=boardPrompt(index,paragraphs),boardData={...data,task:'lesson-part',paragraphs:paragraphs.map((text,index)=>({index,text}))};await reserve(env,uid,'questions',100);let candidate,part;
+      try{candidate=await generate(c,system,boardData,fetcher,3000);part=attachNarration(candidate,paragraphs,scope,index);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);part=attachNarration(await generate(c,system+' Fix the supplied board plan. Keep every provided paragraph reference once, in order. Do not rewrite or shorten the spoken script.',{...boardData,task:'format-repair',validationError:error.formatReason,candidate:candidate??error.generatedText},fetcher,3000),paragraphs,scope,index);}
+      job.parts.push(part);delete job.pending;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
+      return preparationProgress(job,parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'));
     }
     const draft=classroomLesson({title:scope.subtopic,subtopic:scope.subtopic,stages:job.parts.flatMap(p=>p.stages)},scope);
     await reserve(env,uid,'questions',100);
