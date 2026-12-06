@@ -15,6 +15,7 @@ function fixture(){
   };
   const fetcher=async(url,init)=>{calls.push({url,init});assert.equal(init.headers.Authorization,'Bearer '+creds.apiToken);assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);assert.equal(init.redirect,'manual');
     const body=JSON.parse(init.body);if(url.includes('aura-2-en')){assert.equal(body.speaker,'orion');return new Response(new Uint8Array([73,68,51,...new Uint8Array(93)]),{headers:{'Content-Type':'audio/mpeg'}});}if(url.includes('whisper'))return Response.json({result:{text:'Why subtract five?'}});
+    assert.ok(url.endsWith('/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast'));assert.equal(body.reasoning_effort,undefined);assert.equal(body.chat_template_kwargs,undefined);
     const probe=body.max_tokens===128,question=body.max_tokens===1800,review=JSON.parse(body.messages[1].content).task==='accuracy-review';return Response.json({success:true,result:{response:JSON.stringify(probe?{ok:true}:question?{answer:'Subtract five from both sides to preserve equality.'}:review?{corrections:[]}:{...lesson,stages:lesson.stages.map(({narration,...stage})=>stage)})}});
   };
   const manage=(path,input,extra={})=>parentTutorManage({env,uid,path,input,fetcher,...extra});
@@ -36,7 +37,7 @@ test('parent consent, approved roles, token expiration and key revocation are en
 });
 test('lesson generation writes narration once and reuses its draft after an accuracy-review timeout',async()=>{
   const f=fixture(),s=await f.start();let drafts=0,reviews=0;
-  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='accuracy-review'){reviews++;assert.equal(body.reasoning_effort,'medium');assert.equal(data.draft.stages[0].narration,undefined);if(reviews===1)throw Object.assign(new Error('Timed out'),{name:'TimeoutError'});}else{drafts++;assert.equal(body.chat_template_kwargs.enable_thinking,false);assert.match(body.messages[0].content,/at most 500 characters/);}return f.fetcher(url,init);};
+  const fetcher=async(url,init)=>{const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);if(data.task==='accuracy-review'){reviews++;assert.equal(body.reasoning_effort,undefined);assert.equal(data.draft.stages[0].narration,undefined);if(reviews===1)throw Object.assign(new Error('Timed out'),{name:'TimeoutError'});}else{drafts++;assert.equal(body.chat_template_kwargs,undefined);assert.match(body.messages[0].content,/at most 500 characters/);}return f.fetcher(url,init);};
   await assert.rejects(s.run('lesson',scope,{fetcher}),e=>e.status===504);assert.equal(drafts,1);assert.equal(reviews,1);assert.ok([...f.kv.keys()].some(k=>k.startsWith('tutor-draft:')));
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(drafts,1);assert.equal(reviews,2);assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);
 });
@@ -52,7 +53,7 @@ test('long classes accept bounded streamed content across split UTF-8 chunks wit
     const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);assert.equal(body.stream,true);assert.equal(body.response_format,undefined);
     const answer=JSON.stringify(data.task==='accuracy-review'?{corrections:[]}:{...lesson,title:'Simple Equations — balance',stages:lesson.stages.map(({narration,...stage})=>stage)});
     let wire='data: '+JSON.stringify({choices:[{delta:{reasoning_content:'Private reasoning must not be saved.'}}]})+'\n\n';
-    for(let i=0;i<answer.length;i+=13)wire+='data: '+JSON.stringify({choices:[{delta:{content:answer.slice(i,i+13)}}]})+'\n\n';wire+='data: [DONE]\n\n';
+    for(let i=0;i<answer.length;i+=13)wire+='data: '+JSON.stringify(i%26?{choices:[{delta:{content:answer.slice(i,i+13)}}]}:{response:answer.slice(i,i+13)})+'\n\n';wire+='data: [DONE]\n\n';
     const bytes=new TextEncoder().encode(wire);let at=0;return new Response(new ReadableStream({pull(controller){if(at>=bytes.length){controller.close();return;}controller.enqueue(bytes.slice(at,at+7));at+=7;}}),{headers:{'Content-Type':'text/event-stream; charset=utf-8'}});
   };
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(saved.lesson.title,'Simple Equations — balance');assert.equal(saved.lesson.stages[0].narration,lesson.stages[0].narration);assert.doesNotMatch(JSON.stringify([...f.kv.values()]),/Private reasoning/);
