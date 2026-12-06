@@ -28,7 +28,7 @@
     function clearSession(){session=null;lessonId=null;audioReady=false;previous=null;try{sessionStorage.removeItem(storageKey);}catch(_){};stopPlayback();dismiss();live.setRemote(null);summary.textContent='Parent AI connection';el('device').hidden=true;onChange(false);}
     async function api(path,data,signal){
       if(!endpoint||!session||session.expires<=Date.now())throw Error('Ask the parent to reconnect Personal Tutor.');
-      const token=session.token;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(path==='lesson'?140000:70000)]):AbortSignal.timeout(70000)});
+      const token=session.token,timeout=path==='lesson'?190000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
       if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();const value=await response.json();if(!response.ok){if(response.status===401)clearSession();throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
     }
     async function parentRequest(path='',data,method='POST'){
