@@ -1,3 +1,4 @@
+import {approvedTextbook} from './textbook-content.mjs';
 import {readTeacherConnection} from './teacher-connection.mjs';
 import {accountRoles} from './parent-connection.mjs';
 import {captureNarration,stretchPCM,voiceProfile,VOICE_REVISION,TeacherVoiceError} from './teacher-voice.mjs';
@@ -49,7 +50,8 @@ export async function videos(env,uid,path,method,input){
     return {videos:rows.map(row=>videoStatus({...row,scope:JSON.parse(row.scope)}))};
   }
   if(path==='/videos'&&method==='POST'){
-    const scope=C().scope(input),scopeKey=await hash(C().key(scope)+'|video:'+V().revision);
+    const scope=C().scope(input),reference=await approvedTextbook(env,C(),scope),sourceRevision=reference?.revision||null;
+    const scopeKey=await hash(C().key(scope)+'|video:'+V().revision+(sourceRevision?'|source:'+sourceRevision:''));
     const existing=await database.prepare('SELECT * FROM mentor_videos WHERE uid=? AND scopeKey=? AND status NOT IN (\'failed\',\'cancelled\') ORDER BY createdAt DESC LIMIT 1').bind(uid,scopeKey).first();
     if(existing&&input.regenerate!==true)return await rpc(env,existing.id,'/status',uid);
     const pending=await database.prepare('SELECT id FROM mentor_videos WHERE uid=? AND status IN (\'queued\',\'lesson\',\'voice\',\'rendering\',\'saving\') LIMIT 1').bind(uid).first();
@@ -58,8 +60,8 @@ export async function videos(env,uid,path,method,input){
     const requestId=input.regenerate===true?String(input.requestId||crypto.randomUUID()):'initial';
     if(requestId.length>80)fail(400,'The video request is invalid.');
     const id=(await hash(uid+'|'+scopeKey+'|'+requestId)).slice(0,32),now=new Date().toISOString();
-    const job={id,uid,scope,scopeKey,title:scope.subtopic,status:'queued',progress:0,createdAt:now,updatedAt:now,retries:0};
-    if(input.reuseVideo){if(!idOK(input.reuseVideo))fail(400,'The source video is invalid.');const saved=await rpc(env,input.reuseVideo,'/manifest',uid);if(C().key(saved.manifest.scope)!==C().key(scope))fail(400,'The source video belongs to a different subtopic.');job.sourceLesson=saved.manifest.lesson;}
+    const job={id,uid,scope,scopeKey,title:scope.subtopic,status:'queued',progress:0,createdAt:now,updatedAt:now,retries:0,sourceRevision,textbookReference:reference};
+    if(input.reuseVideo){if(!idOK(input.reuseVideo))fail(400,'The source video is invalid.');const saved=await rpc(env,input.reuseVideo,'/manifest',uid);if(C().key(saved.manifest.scope)!==C().key(scope))fail(400,'The source video belongs to a different subtopic.');if((saved.manifest.sourceRevision||null)===sourceRevision)job.sourceLesson=saved.manifest.lesson;}
     return await rpc(env,id,'/create',uid,job);
   }
   const match=/^\/videos\/([a-f0-9]{32})(?:\/(retry|cancel|play|manifest))?$/.exec(path);
@@ -152,12 +154,12 @@ export class VideoJobCore{
       if(job.plan&&job.voiceProfile?.revision!==VOICE_REVISION){job.plan=V().plan(job.plan.lesson,job.scope);job.durations=[];job.progress=5;job.voiceProfile=voiceProfile(this.env);await this.checkpoint(job);}
       const roles=await accountRoles(this.env,job.uid);if(roles&&roles.teacher_allowed!==1)fail(403,'This account is no longer authorised for Teacher Mentor.');
       if(!job.plan){
-        await this.checkpoint(job,{status:'lesson'});const lesson=job.sourceLesson||await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],voiceProfile:voiceProfile(this.env),status:'voice',progress:5});
+        await this.checkpoint(job,{status:'lesson'});const lesson=job.sourceLesson||await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal,job.textbookReference||null);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],voiceProfile:voiceProfile(this.env),textbookReference:null,status:'voice',progress:5});
       }else if(job.durations.length<job.plan.sections.length){
         const at=job.durations.length,section=job.plan.sections[at];job.voiceStartedAt=Date.now();const audio=await (this.services.speech||speech)({...this.env,voiceLanguage:job.scope.language},job.uid,section.text,undefined,this.controller.signal);
         await this.env.LESSONS.put(key(job.id,'audio:'+at),audio.data);job.durations.push(audio.duration);await this.checkpoint(job,{status:'voice',progress:V().progress('voice',job.durations.length,job.plan.sections.length),retries:0,message:''});
       }else{
-        job.manifest={...V().timeline(job.plan,job.durations),voice:job.voiceProfile||voiceProfile(this.env)};await this.checkpoint(job,{status:'rendering',progress:70,duration:job.manifest.duration});
+        job.manifest={...V().timeline(job.plan,job.durations),voice:job.voiceProfile||voiceProfile(this.env),sourceRevision:job.sourceRevision||null};await this.checkpoint(job,{status:'rendering',progress:70,duration:job.manifest.duration});
         const secret=token();job.renderPermit={hash:await hash(secret),expires:Date.now()+15*60000};await this.state.storage.put('job',job);
         const chunks=[];
         await this.services.render(job,secret,{

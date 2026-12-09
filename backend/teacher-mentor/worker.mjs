@@ -15,6 +15,7 @@ import { pilotAllowed, runPilot } from './parent-ai-pilot.mjs';
 import {tutorEnabled,tutorMetadata,parentTutorManage,tutorIdentity,tutorRun,tutorBody} from './parent-tutor.mjs';
 import {VideoJobCore,VideoError,videos,publicVideoMedia} from './video-jobs.mjs';
 import {renderSavedVideo} from './video-render.mjs';
+import {TextbookError,approvedTextbook,textbookAdmin,textbookBookAdmin,textbookPrompt} from './textbook-content.mjs';
 
 const C = globalThis.SciMentraMentorContract;
 const pending = new Map();
@@ -23,10 +24,10 @@ const fail = (code, message) => { throw new ServiceError(code, message); };
 function json(value, status, origin = "") {
   return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Vary": "Origin", ...(origin ? { "Access-Control-Allow-Origin": origin } : {}) } });
 }
-async function body(request) {
+async function body(request,limit=8192) {
   if (!request.body) fail(400, "Chapter details are required.");
   const reader = request.body.getReader(); let size = 0; const chunks = [];
-  while (true) { const { done, value } = await reader.read(); if (done) break; size += value.byteLength; if (size > 8192) { await reader.cancel(); fail(413, "The lesson request is too large."); } chunks.push(value); }
+  while (true) { const { done, value } = await reader.read(); if (done) break; size += value.byteLength; if (size > limit) { await reader.cancel(); fail(413, "The lesson request is too large."); } chunks.push(value); }
   const data = new Uint8Array(size); let at = 0; for (const chunk of chunks) { data.set(chunk, at); at += chunk.length; }
   try { return JSON.parse(new TextDecoder().decode(data)); } catch (_) { fail(400, "Chapter details are invalid."); }
 }
@@ -125,7 +126,8 @@ async function generate(scope, env, fetcher) {
   const guidance=subjectGuidance[subject(scope.subject)]+'\n'+(env.adminPrompt || '')+'\nUse '+scope.language+' narration and English board labels. Teach the complete selected subtopic like a continuous class, without a fixed time limit. Explain at least two distinct worked examples aloud, step by step, including the reason for each step and an answer check. '+levelPlan+' '+(env.question?'Answer this teacher request with 2 to 8 teaching stages and at least one fully explained worked example: '+env.question:'');
   env={...env,teachingGuidance:guidance};
   const deadline=Date.now()+290000;
-  const run=input=>{const left=deadline-Date.now();if(left<1000)fail(503,'The lesson review took too long. Please prepare the lesson again.');return gemini(env,fetcher,input,Math.min(120000,left));};
+  const sourcePrompt=textbookPrompt(env.textbookReference);
+  const run=input=>{const left=deadline-Date.now();if(left<1000)fail(503,'The lesson review took too long. Please prepare the lesson again.');return gemini(env,fetcher,input+sourcePrompt,Math.min(120000,left));};
   const draft = await run("Create the visual teaching lesson for this scope:\n" + JSON.stringify(scope));
   let issue = "";
   try { C.validate(draft, scope); } catch (error) { issue = error.message; }
@@ -221,6 +223,15 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
       }
       return json(await videos(env,uid,path,request.method,input),200,origin);
     }catch(error){const known=error instanceof VideoError||error instanceof ServiceError||error instanceof ConnectionError;return json({message:known?error.message:'Saved video service is unavailable.'},known?error.status:503,origin);}
+  }
+  if(path==='/admin/textbook'||path==='/admin/textbook-book'){
+    try{
+      const uid=await requireAdmin(request,env,fetcher);
+      if(request.method!=='POST')fail(405,'Use POST for textbook management.');
+      if(!(await env.REQUEST_LIMIT.limit({key:'textbook-admin:'+uid})).success)fail(429,'Please wait before submitting another textbook change.');
+      const whole=path==='/admin/textbook-book';
+      return json(await (whole?textbookBookAdmin:textbookAdmin)(env,C,request.method,await body(request,whole?12000000:256000)),200,origin);
+    }catch(error){const known=error instanceof TextbookError||error instanceof ServiceError||error instanceof ConnectionError;return json({message:known?error.message:'Textbook management is unavailable.'},known?error.status:503,origin);}
   }
   // Parent-owned student connections have an independent, fail-closed route.
   // Never read or fall back to teacher credentials, or accept a key before student
@@ -331,9 +342,11 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     const config=await settings(env);
     if (config.subjects[subject(scope.subject)]===false) fail(403,'Teacher Mentor is currently disabled for this subject.');
     const id=await lessonKey(C,scope);
+    const reference=['/lesson','/admin/preview','/question'].includes(path)?await approvedTextbook(env,C,scope):null;
+    const sourceRevision=reference?.revision||null;
     if (path==='/lesson' || path==='/admin/preview') {
       const cached=await env.LESSONS.get(id,'json');
-      if (cached && cached.teachingRevision===3 && !cached.archived && input.regenerate!==true) {
+      if (cached && cached.teachingRevision===3 && (cached.sourceRevision||null)===sourceRevision && !cached.archived && input.regenerate!==true) {
         try {const lesson=C.validate(cached.lesson,scope); await usage(env,teacher,'savedPlayback');return json({lesson,source:'saved',reviewedAt:cached.reviewedAt,teachingRevision:3},200,origin);}catch (_) {}
       }
     }
@@ -358,11 +371,11 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     }
     if (!(await env.GENERATION_LIMIT.limit({key:(path==='/question'?'question:':'lesson:')+teacher})).success) fail(429,'Your recent lesson request limit was reached. Try again shortly.');
     if (path==='/question' && (typeof input.question!=='string' || !input.question.trim() || input.question.length>1500)) fail(400,'Enter a question of up to 1,500 characters.');
-    const pendingKey=id+':'+teacher+(path==='/question'?':'+input.question:'');
+    const pendingKey=id+':'+teacher+':'+(sourceRevision||'no-source')+(path==='/question'?':'+input.question:'');
     if (!pending.has(pendingKey)) pending.set(pendingKey,(async()=>{
-      const lesson=await generate(scope,{...env,GEMINI_MODEL:config.model,GEMINI_FALLBACK_MODEL:config.fallback,teacherGeminiKey:personal.apiKey,teacherRoute:personal.route,adminPrompt:config.prompt,question:path==='/question'?input.question:''},fetcher);
+      const lesson=await generate(scope,{...env,GEMINI_MODEL:config.model,GEMINI_FALLBACK_MODEL:config.fallback,teacherGeminiKey:personal.apiKey,teacherRoute:personal.route,adminPrompt:config.prompt,textbookReference:reference,question:path==='/question'?input.question:''},fetcher);
       const reviewedAt=new Date().toISOString();
-      if (path!=='/question') await env.LESSONS.put(id,JSON.stringify({lesson,scope,reviewedAt,teachingRevision:3,model:personal.route?.model || config.model}),{expirationTtl:30*86400});
+      if (path!=='/question') await env.LESSONS.put(id,JSON.stringify({lesson,scope,reviewedAt,teachingRevision:3,sourceRevision,model:personal.route?.model || config.model}),{expirationTtl:30*86400});
       return {lesson,reviewedAt,teachingRevision:3};
     })());
     const task=pending.get(pendingKey);
@@ -380,11 +393,11 @@ export default {fetch:handle};
 // Persistent alarms continue lesson/voice/video work after the teacher leaves.
 export class TeacherVideoJob extends VideoJobCore{
   constructor(state,env){super(state,env,{
-    lesson:async(scope,uid,environment,signal)=>{
+    lesson:async(scope,uid,environment,signal,reference)=>{
       const config=await settings(environment),personal=await readTeacherConnection(uid,environment);
       if(config.subjects[subject(scope.subject)]===false)fail(403,'Teacher Mentor is disabled for this subject.');
       const fetcher=(url,options)=>fetch(url,{...options,signal:signal?AbortSignal.any([signal,options.signal].filter(Boolean)):options.signal});
-      return generate(scope,{...environment,GEMINI_MODEL:config.model,GEMINI_FALLBACK_MODEL:config.fallback,teacherGeminiKey:personal.apiKey,teacherRoute:personal.route,adminPrompt:config.prompt},fetcher);
+      return generate(scope,{...environment,GEMINI_MODEL:config.model,GEMINI_FALLBACK_MODEL:config.fallback,teacherGeminiKey:personal.apiKey,teacherRoute:personal.route,adminPrompt:config.prompt,textbookReference:reference===undefined?await approvedTextbook(environment,C,scope):reference},fetcher);
     },
     render:renderSavedVideo
   });}
