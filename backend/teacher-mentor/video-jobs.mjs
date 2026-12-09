@@ -154,7 +154,7 @@ export class VideoJobCore{
       if(job.plan&&job.voiceProfile?.revision!==VOICE_REVISION){job.plan=V().plan(job.plan.lesson,job.scope);job.durations=[];job.progress=5;job.voiceProfile=voiceProfile(this.env);await this.checkpoint(job);}
       const roles=await accountRoles(this.env,job.uid);if(roles&&roles.teacher_allowed!==1)fail(403,'This account is no longer authorised for Teacher Mentor.');
       if(!job.plan){
-        await this.checkpoint(job,{status:'lesson'});const lesson=job.sourceLesson||await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal,job.textbookReference);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],voiceProfile:voiceProfile(this.env),status:'voice',progress:5});
+        await this.checkpoint(job,{status:'lesson'});const lesson=job.sourceLesson||await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal,job.textbookReference||null);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],voiceProfile:voiceProfile(this.env),textbookReference:null,status:'voice',progress:5});
       }else if(job.durations.length<job.plan.sections.length){
         const at=job.durations.length,section=job.plan.sections[at];job.voiceStartedAt=Date.now();const audio=await (this.services.speech||speech)({...this.env,voiceLanguage:job.scope.language},job.uid,section.text,undefined,this.controller.signal);
         await this.env.LESSONS.put(key(job.id,'audio:'+at),audio.data);job.durations.push(audio.duration);await this.checkpoint(job,{status:'voice',progress:V().progress('voice',job.durations.length,job.plan.sections.length),retries:0,message:''});
