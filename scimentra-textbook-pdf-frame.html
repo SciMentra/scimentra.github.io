@@ -9,15 +9,41 @@ addEventListener('message',async event=>{
   const request=event.data;
   if(event.source!==parent||event.origin!=='https://scimentra.github.io'||request?.type!=='scimentra-pdf-extract'||running)return;
   const {id,bytes,first,last}=request;
-  if(typeof id!=='string'||!(bytes instanceof ArrayBuffer)||bytes.byteLength>25*1024*1024){send(id,{error:'Invalid PDF request.'});return;}
+  if(typeof id!=='string'||!(bytes instanceof ArrayBuffer)||bytes.byteLength>(request.wholeBook?100:25)*1024*1024){send(id,{error:'Invalid PDF request.'});return;}
   running=true;let task;
   try{
     const pdfjs=await import(root+'legacy/build/pdf.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc=root+'legacy/build/pdf.worker.mjs';
     task=pdfjs.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,enableXfa:false,useSystemFonts:false,disableFontFace:true,cMapUrl:root+'cmaps/',cMapPacked:true,standardFontDataUrl:root+'standard_fonts/',wasmUrl:root+'wasm/'});
     const document=await task.promise;
-    const text=await extractPages(document,first,last,(done,total)=>send(id,{progress:done,total}));
-    send(id,{text,pages:document.numPages});
+    if(request.wholeBook){
+      if(document.numPages>600)throw Error('Whole-book extraction supports up to 600 pages. Use a smaller volume.');
+      const pages=[],links=new Set();let length=0;
+      let detector=null;
+      if(request.scanQR&&typeof BarcodeDetector==='function'){try{detector=new BarcodeDetector({formats:['qr_code']});}catch(_){}}
+      let scanFailures=0;
+      for(let n=1;n<=document.numPages;n++){
+        const page=await document.getPage(n);
+        try{
+          const items=(await page.getTextContent()).items;
+          const text=items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\n':' '):'').join('').replace(/[ \t]+\n/g,'\n').trim();
+          length+=text.length;if(length>2000000)throw Error('Book text exceeds 2 million characters. Use a smaller volume.');
+          pages.push({number:n,text});
+          let linked=false;
+          for(const a of await page.getAnnotations({intent:'display'})){if(typeof a.url==='string'&&a.url.startsWith('https://scimentra.github.io/')&&a.url.length<=12000){links.add(a.url);linked=true;}}
+          if(detector&&!linked){
+            let canvas;
+            try{const base=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(2.5,1800/Math.max(base.width,base.height))});canvas=globalThis.document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvas,canvasContext:canvas.getContext('2d',{willReadFrequently:true}),viewport}).promise;for(const code of await detector.detect(canvas)){if(typeof code.rawValue==='string'&&code.rawValue.startsWith('https://scimentra.github.io/')&&code.rawValue.length<=12000)links.add(code.rawValue);}}catch(_){scanFailures++;}finally{if(canvas)canvas.width=canvas.height=0;}
+          }
+          if(links.size>500)throw Error('Too many QR links; use a smaller volume.');
+        }finally{page.cleanup?.();}
+        send(id,{progress:n,total:document.numPages});
+      }
+      send(id,{bookPages:pages,links:[...links],qrScanAvailable:!!detector,scanFailures});
+    }else{
+      const text=await extractPages(document,first,last,(done,total)=>send(id,{progress:done,total}));
+      send(id,{text,pages:document.numPages});
+    }
   }catch(error){send(id,{error:error?.name==='PasswordException'?'Password-protected PDFs are not supported.':String(error?.message||'PDF extraction failed.').slice(0,250)});}
   finally{try{await task?.destroy();}catch(_){}running=false;}
 });
