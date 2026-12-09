@@ -15,7 +15,7 @@ import { pilotAllowed, runPilot } from './parent-ai-pilot.mjs';
 import {tutorEnabled,tutorMetadata,parentTutorManage,tutorIdentity,tutorRun,tutorBody} from './parent-tutor.mjs';
 import {VideoJobCore,VideoError,videos,publicVideoMedia} from './video-jobs.mjs';
 import {renderSavedVideo} from './video-render.mjs';
-import {TextbookError,approvedTextbook,textbookAdmin,textbookPrompt} from './textbook-content.mjs';
+import {TextbookError,approvedTextbook,textbookAdmin,textbookBookAdmin,textbookPrompt} from './textbook-content.mjs';
 
 const C = globalThis.SciMentraMentorContract;
 const pending = new Map();
@@ -224,12 +224,13 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
       return json(await videos(env,uid,path,request.method,input),200,origin);
     }catch(error){const known=error instanceof VideoError||error instanceof ServiceError||error instanceof ConnectionError;return json({message:known?error.message:'Saved video service is unavailable.'},known?error.status:503,origin);}
   }
-  if(path==='/admin/textbook'){
+  if(path==='/admin/textbook'||path==='/admin/textbook-book'){
     try{
       const uid=await requireAdmin(request,env,fetcher);
       if(request.method!=='POST')fail(405,'Use POST for textbook management.');
       if(!(await env.REQUEST_LIMIT.limit({key:'textbook-admin:'+uid})).success)fail(429,'Please wait before submitting another textbook change.');
-      return json(await textbookAdmin(env,C,request.method,await body(request,256000)),200,origin);
+      const whole=path==='/admin/textbook-book';
+      return json(await (whole?textbookBookAdmin:textbookAdmin)(env,C,request.method,await body(request,whole?12000000:256000)),200,origin);
     }catch(error){const known=error instanceof TextbookError||error instanceof ServiceError||error instanceof ConnectionError;return json({message:known?error.message:'Textbook management is unavailable.'},known?error.status:503,origin);}
   }
   // Parent-owned student connections have an independent, fail-closed route.
