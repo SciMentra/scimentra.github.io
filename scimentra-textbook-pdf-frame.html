@@ -19,8 +19,12 @@ addEventListener('message',async event=>{
     if(request.wholeBook){
       if(document.numPages>600)throw Error('Whole-book extraction supports up to 600 pages. Use a smaller volume.');
       const pages=[],links=new Set();let length=0;
-      let detector=null;
+      let detector=null,jsDecoder=null;
       if(request.scanQR&&typeof BarcodeDetector==='function'){try{detector=new BarcodeDetector({formats:['qr_code']});}catch(_){}}
+      if(request.scanQR&&!detector){
+        // Isolated, pinned QR decoder for browsers without native BarcodeDetector.
+        try{await new Promise((resolve,reject)=>{const script=globalThis.document.createElement('script');const timer=setTimeout(()=>{script.remove();reject(Error('QR decoder unavailable'));},15000);script.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';script.onload=()=>{clearTimeout(timer);resolve();};script.onerror=()=>{clearTimeout(timer);reject(Error('QR decoder unavailable'));};globalThis.document.head.appendChild(script);});if(typeof globalThis.jsQR==='function')jsDecoder=globalThis.jsQR;}catch(_){}
+      }
       let scanFailures=0;
       for(let n=1;n<=document.numPages;n++){
         const page=await document.getPage(n);
@@ -31,15 +35,15 @@ addEventListener('message',async event=>{
           pages.push({number:n,text});
           let linked=false;
           for(const a of await page.getAnnotations({intent:'display'})){if(typeof a.url==='string'&&a.url.startsWith('https://scimentra.github.io/')&&a.url.length<=12000){links.add(a.url);linked=true;}}
-          if(detector&&!linked){
+          if((detector||jsDecoder)&&!linked){
             let canvas;
-            try{const base=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(2.5,1800/Math.max(base.width,base.height))});canvas=globalThis.document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvas,canvasContext:canvas.getContext('2d',{willReadFrequently:true}),viewport}).promise;for(const code of await detector.detect(canvas)){if(typeof code.rawValue==='string'&&code.rawValue.startsWith('https://scimentra.github.io/')&&code.rawValue.length<=12000)links.add(code.rawValue);}}catch(_){scanFailures++;}finally{if(canvas)canvas.width=canvas.height=0;}
+            try{const base=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(2.5,1800/Math.max(base.width,base.height))});canvas=globalThis.document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvas,canvasContext:canvas.getContext('2d',{willReadFrequently:true}),viewport}).promise;const codes=detector?await detector.detect(canvas):[(()=>{const image=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),result=jsDecoder(image.data,image.width,image.height,{inversionAttempts:'attemptBoth'});return {rawValue:result?.data};})()];for(const code of codes){if(typeof code.rawValue==='string'&&code.rawValue.startsWith('https://scimentra.github.io/')&&code.rawValue.length<=12000)links.add(code.rawValue);}}catch(_){scanFailures++;}finally{if(canvas)canvas.width=canvas.height=0;}
           }
           if(links.size>500)throw Error('Too many QR links; use a smaller volume.');
         }finally{page.cleanup?.();}
         send(id,{progress:n,total:document.numPages});
       }
-      send(id,{bookPages:pages,links:[...links],qrScanAvailable:!!detector,scanFailures});
+      send(id,{bookPages:pages,links:[...links],qrScanAvailable:!!(detector||jsDecoder),scanFailures});
     }else{
       const text=await extractPages(document,first,last,(done,total)=>send(id,{progress:done,total}));
       send(id,{text,pages:document.numPages});
