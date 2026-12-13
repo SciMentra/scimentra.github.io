@@ -897,6 +897,7 @@
         <div class="info-item">
           <span class="info-label">Chapter</span>
           <span class="info-value" id="info-chapter">—</span>
+          <span id="info-subtopics" hidden style="white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; margin-top: 6px;"></span>
         </div>
       </div>
 
@@ -1613,7 +1614,16 @@ authError.textContent = "";
   infoClass.textContent = BOOK_CONTEXT.className || "Not provided";
   infoBoard.textContent = BOOK_CONTEXT.board || "Not provided";
   infoSubject.textContent = BOOK_CONTEXT.subject || "Not provided";
-  infoChapter.textContent = BOOK_CONTEXT.chapter || "Not provided";
+  // Display metadata is independent of the exact Firestore chapter key.
+  const displayChapter = firstParam(["displayChapter"]);
+  const displaySubtopics = firstParam(["subtopics"]);
+  infoChapter.textContent = displayChapter || BOOK_CONTEXT.chapter || "Not provided";
+  const infoSubtopics = document.getElementById("info-subtopics");
+  if (displaySubtopics) {
+    infoSubtopics.textContent = displaySubtopics;
+    infoSubtopics.hidden = false;
+    infoSubtopics.style.display = "block";
+  }
 
   const missingFields = [];
   if (!BOOK_CONTEXT.className) missingFields.push("Class");
