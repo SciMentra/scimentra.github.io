@@ -43,6 +43,59 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
     return normal(value).replace(/[^a-z0-9]+/g, " ").trim();
   }
 
+  // Chemistry sample edition: one first assimilation per class.
+  const firstChemistryAssimilations = [
+    {
+      "className": "6th Class",
+      "chapter": "Nature of Chemistry",
+      "subtopics": "Universe and Radiation, Matter and Its Properties, Particle Nature of Matter, Physical Classification of Matter, Interconversion of States of Matter"
+    },
+    {
+      "className": "7th Class",
+      "chapter": "States of Matter",
+      "subtopics": "Chemical Classification of Matter, Pure Substances, Elements and Their Physical States, Metals, Non-metals and Metalloids, Radioactive Elements, Compounds"
+    },
+    {
+      "className": "8th Class",
+      "chapter": "Basic Principles of Chemistry",
+      "subtopics": "Scope of Chemistry, Atoms and Molecules, Atomic Structure and Nuclide Notation, Ions and Isoelectronic Species, Atomic and Molecular Masses, Chemical Formulae"
+    },
+    {
+      "className": "9th Class",
+      "chapter": "Stoichiometry - II",
+      "subtopics": "Balancing Chemical Equations, Quantitative Relations in Reactions, Mole–Mole and Mass–Mass Calculations, Limiting Reactants and Percentage Yield, Mass–Volume and Volume–Volume Calculations"
+    }
+  ];
+  const legacyClass7Worksheet = "States of Matter: Assimilation 2 (Subtopics: Pure Substances, Elements, Types of Elements, Physical Properties of Metals and Non-Metals, Metalloids, Radioactive Elements, Compounds)";
+
+  function isChemistrySampleFree(cls, chapter) {
+    const params = new URLSearchParams(window.location.search);
+    const match = chapter.match(/^(.*?)\s*(?::|\()\s*Assimilation\s*(\d+)\b/i);
+    const embedded = chapter.match(/\(\s*Subtopics\s*:\s*(.*?)\)\s*$/i);
+    const base = match ? match[1].trim() : (embedded ? chapter.slice(0, embedded.index).trim() : chapter);
+    const rule = firstChemistryAssimilations.find(item =>
+      cls === normal(item.className) && normal(base) === normal(item.chapter)
+    );
+    if (!rule) return false;
+
+    const separate = params.get("subtopics") || params.get("subtopic") || "";
+    // Class VII's printed worksheet retains its original Firestore key.
+    // Accept only this exact worksheet alias, never other Assimilation 2 keys.
+    if (cls === normal("7th Class") &&
+        window.location.pathname.endsWith("/scimentra-book-learning-support.html") &&
+        normal(chapter) === normal(legacyClass7Worksheet) &&
+        normal(params.get("displayChapter")) === normal("States of Matter: Assimilation 1") &&
+        normalTopics(separate) === normalTopics(rule.subtopics)) {
+      return true;
+    }
+
+    if (match) return Number(match[2]) === 1;
+    // Class VIII contains a single assimilation, also encoded as a bare title.
+    if (cls === normal("8th Class") && normal(chapter) === normal(rule.chapter)) return true;
+    const topics = separate || (embedded ? embedded[1] : "");
+    return !!topics && normalTopics(topics) === normalTopics(rule.subtopics);
+  }
+
   function isTeacherChapterFree(context = {}) {
     const cls = normal(context.className || context.class);
     const board = normal(context.board);
@@ -55,6 +108,10 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
       return freeMathChapters.some(([c, title]) =>
         cls === normal(c) && normal(chapter) === normal(title)
       );
+    }
+
+    if (subject === normal("Chemistry IIT & NEET")) {
+      return isChemistrySampleFree(cls, chapter);
     }
 
     if (subject !== normal("Physics IIT & NEET")) return false;
