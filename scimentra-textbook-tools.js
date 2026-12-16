@@ -38,7 +38,7 @@
     dialog.append(heading,state,body,close);document.body.append(dialog);dialog.showModal();
     return {dialog,state,body,close,remove:()=>{dialog.close();dialog.remove();}};
   }
-  let readerAuth;
+  let readerAuth,readerReady;
   const topicList=value=>String(value||'').replace(/\\r\\n|\\n|\\r/g,'\n').replace(/<br\s*\/?>/gi,'\n').split(/[|\n;]+/).map(s=>s.trim().replace(/^\d{1,2}[.)]\s*/, '')).filter(Boolean);
   function getReaderAuth(){
     if(readerAuth)return readerAuth;
@@ -49,6 +49,8 @@
   }
   async function readerToken(role,targetWindow){
     const auth=getReaderAuth();
+    if(!readerReady)readerReady=new Promise((resolve,reject)=>{let stop=()=>{};stop=auth.onAuthStateChanged(()=>{stop();resolve();},reject);});
+    await readerReady;
     if(auth.currentUser)return auth.currentUser.getIdToken();
     try{targetWindow?.close();}catch(_){}
     return new Promise((resolve,reject)=>{
