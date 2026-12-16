@@ -279,6 +279,13 @@
       margin-bottom:10px;
     }
 
+    .mentor-robot{
+      display:block;
+      width:80px;
+      height:80px;
+      object-fit:contain;
+    }
+
     .tool-name{
       color:var(--navy);
       font-size:17px;
@@ -1030,13 +1037,13 @@
 
 
         <article class="tool-card" id="teacher-mentor-card" style="display:none">
-          <div class="tool-icon">🎙️</div>
+          <div class="tool-icon"><img class="mentor-robot" src="assets/scimentra-mentor-robot.webp" alt="" width="80" height="80"></div>
           <div class="tool-name">Teacher Mentor</div>
           <div class="tool-desc">Choose a subtopic and learn through visual board work, detailed explanations and complete worked examples inside SciMentra.</div>
           <button type="button" class="tool-btn" data-tool="teacher-mentor">Teacher Mentor</button>
         </article>
         <article class="tool-card" id="personal-tutor-card" style="display:none">
-          <div class="tool-icon">🎧</div>
+          <div class="tool-icon"><img class="mentor-robot" src="assets/scimentra-mentor-robot.webp" alt="" width="80" height="80"></div>
           <div class="tool-name">Personal Tutor</div>
           <div class="tool-desc">Learn with a visual blackboard, worked examples and saved-class playback. Connect the parent AI account for complete classes and spoken questions.</div>
           <button type="button" class="tool-btn" data-tool="personal-tutor">Start Personal Tutoring</button>
@@ -4234,7 +4241,7 @@ function openChatGPT(promptText) {
 <script src="scimentra-chalk-board.js?v=13"></script>
 <script src="scimentra-live-audio.js?v=19"></script>
 <script src="scimentra-mentor-storage.js?v=11"></script>
-<script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=19"></script><script src="scimentra-video-contract.js?v=4"></script><script src="scimentra-explanation-popup.js?v=3"></script><script src="scimentra-saved-videos.js?v=6"></script><script src="scimentra-personal-player.js?v=4"></script><script src="scimentra-parent-tutor.js?v=9"></script><script src="scimentra-mentor-ui.js?v=31"></script>
+<script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=19"></script><script src="scimentra-video-contract.js?v=4"></script><script src="scimentra-explanation-popup.js?v=3"></script><script src="scimentra-saved-videos.js?v=6"></script><script src="scimentra-personal-player.js?v=4"></script><script src="scimentra-parent-tutor.js?v=10"></script><script src="scimentra-mentor-ui.js?v=31"></script>
 <script src="scimentra-teacher-mentor.js?v=16"></script>
 <script>window.SciMentraSelect.enhance(document);</script>
 </body>
