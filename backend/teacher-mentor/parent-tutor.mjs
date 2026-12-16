@@ -1,6 +1,6 @@
 // Parent-owned tutoring. Teaching sessions never contain a provider credential
 // and cannot manage the parent's account, change keys, or access teacher routes.
-import {ParentError,vaultReady,requireParentRole,saveParentKey,openParentKey} from './parent-connection.mjs';
+import {ParentError,vaultReady,requireParentRole,registerParent,saveParentKey,openParentKey} from './parent-connection.mjs';
 import '../../scimentra-lesson-player.js';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const C=()=>globalThis.SciMentraMentorContract;
@@ -180,7 +180,9 @@ export async function parentTutorManage({env,uid,path,input,fetcher}){
   await ready(env);await requireParentRole(env,uid);
   if(path==='/parent/tutor/connect'){
     if(input.guardianConsent!==true||input.costConsent!==true)reject(400,'The parent must authorise tutoring and use of their own account quota.');
-    const c=credentials(input);await reserve(env,uid,'questions',100);
+    const c=credentials(input);
+    await registerParent(env,uid,{guardianDeclaration:true,consentVersion:'parent-tutor-v1'});
+    await reserve(env,uid,'questions',100);
     const probe=await generate(c,'Return only {"ok":true}.',{},fetcher,128);if(probe.ok!==true)reject(502,'The parent text service did not pass its connection check.');
     await speech(c,'Your Personal Tutor connection is ready.',fetcher);
     await saveParentKey(env,uid,PROVIDER,JSON.stringify(c));return {connected:true,provider:PROVIDER};

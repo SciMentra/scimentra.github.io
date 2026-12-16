@@ -246,20 +246,19 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
       if(!(await env.IP_LIMIT.limit({key:'parent-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown')})).success)fail(429,'Too many requests.');
       const uid=await parentIdentity(request,env,fetcher,request.method!=='GET');
       if(!(await env.REQUEST_LIMIT.limit({key:'parent:'+uid})).success)fail(429,'Too many requests.');
-      // Self-registration is for prepared-lesson access only. It never grants a provider or teacher role.
+      // Retain the old registration route for existing clients. Current parent
+      // setup records the guardian declaration when connecting the own AI account.
       if(path==='/parent/register'){
         const state=await registerParent(env,uid,await body(request));
         return json({...state,ownership:'parent',ready:false,connected:false},200,origin);
       }
-      if(request.method==='GET'){
-        const roles=await accountRoles(env,uid);
-        if(roles?.parent_allowed!==1){
-          const state=await registrationState(env,uid,roles);
-          return json({...state,ownership:'parent',ready:false,connected:false,approvalRequired:!state.registered&&!state.registrationAvailable},200,origin);
-        }
-      }else await requireParentRole(env,uid);
+      const state=await registrationState(env,uid,await accountRoles(env,uid));
+      if(!state.connectionAvailable){
+        if(request.method!=='GET')await requireParentRole(env,uid);
+        return json({...state,ownership:'parent',ready:false,connected:false,tutorAvailable:false,approvalRequired:false,message:'Parent connections are unavailable for this account.'},200,origin);
+      }
       const result=request.method==='DELETE'?await revokeParentKey(env,uid):await parentMetadata(env,uid);
-      return json({...result,...await tutorMetadata(env,uid),registered:true,ownership:'parent',ready:tutorEnabled(env)&&['cloudflare-workers-ai','cloudflare-workers-ai-pilot'].includes(result.provider),adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
+      return json({...result,...await tutorMetadata(env,uid),...state,approvalRequired:false,ownership:'parent',ready:tutorEnabled(env)&&['cloudflare-workers-ai','cloudflare-workers-ai-pilot'].includes(result.provider),adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Parent connection unavailable.'},known?e.status:503,origin);}
   }
   if(path==='/parent/tutor/connect'||path==='/parent/tutor/session'){

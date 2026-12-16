@@ -333,52 +333,76 @@ test('shared Firebase role grants separate parent-only, dual-role and legacy tea
   const req=(uid,method='GET')=>new Request('https://mentor.test/parent/connection',{method,headers:{...headers,'X-Parent-Token':token(true,uid)}});
   const teacherReq=uid=>new Request('https://mentor.test/connection',{headers:{...headers,'X-Teacher-Token':token(true,uid)}});
   for(const uid of ['parent-only','dual']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).vaultReady,true);}
-  for(const uid of ['disabled','unregistered']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).approvalRequired,true);}
+  for(const uid of ['disabled','unregistered']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).approvalRequired,false);}
   for(const uid of ['parent-only','disabled'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,403);
   for(const uid of ['dual','test-teacher'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,200);
   const crossHeader=new Request('https://mentor.test/parent/connection',{headers:{...headers,'X-Teacher-Token':token(true,'dual')}});
   assert.equal((await handle(crossHeader,f.env,{},f.fetcher)).status,401);
   f.env.PARENT_ROLE_CHECKS='0';
-  assert.equal((await (await handle(req('dual'),f.env,{},f.fetcher)).json()).approvalRequired,true);
+  assert.equal((await (await handle(req('dual'),f.env,{},f.fetcher)).json()).approvalRequired,false);
   assert.equal((await handle(teacherReq('test-teacher'),f.env,{},f.fetcher)).status,200);
 });
 
-test('new Google accounts can self-register without gaining AI or teacher privileges',async()=>{
-  const f=await fixture(),roles=new Map([['blocked',{parent_allowed:0,teacher_allowed:0}],['dual',{parent_allowed:0,teacher_allowed:1}],['approved',{parent_allowed:1,teacher_allowed:0}]]),registrations=new Map(),old=f.env.TEACHER_DB;
-  f.env.PARENT_ROLE_CHECKS='1';f.env.IP_LIMIT={limit:async()=>({success:true})};f.env.PARENT_KEY_ENCRYPTION=Buffer.alloc(32,11).toString('base64');
+test('parents connect directly, including pending registrations, while teacher access and suspensions remain separate',async t=>{
+  const {DatabaseSync}=await import('node:sqlite'),db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  db.exec(readFileSync(new URL('../backend/teacher-mentor/schema.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../backend/teacher-mentor/parent-schema.sql',import.meta.url),'utf8'));
+  const f=await fixture();
+  f.env.PARENT_ROLE_CHECKS='1';f.env.PARENT_TUTOR_ENABLED='1';f.env.IP_LIMIT={limit:async()=>({success:true})};f.env.PARENT_KEY_ENCRYPTION=Buffer.alloc(32,11).toString('base64');
   f.env.TEACHER_DB={
-    exec:async sql=>{assert.match(sql,/CREATE TABLE IF NOT EXISTS parent_self_registrations/);},
-    prepare:sql=>({bind:(...args)=>({sql,args,first:async()=>{
-      if(sql.includes('FROM mentor_account_roles'))return roles.get(args[0])||null;
-      if(sql.includes('FROM parent_self_registrations'))return registrations.get(args[0])||null;
-      if(sql.includes('FROM parent_api_credentials'))return null;
-      return old.prepare(sql).bind(...args).first();
-    }})}),
-    batch:async statements=>{
-      const uid=statements[0].args[0],role=roles.get(uid);
-      assert.match(statements[0].sql,/ON CONFLICT\(uid\) DO NOTHING/);
-      if(!registrations.has(uid)&&!(role&&role.parent_allowed===0&&role.teacher_allowed===0)&&!(f.credentials.has(uid)&&role?.teacher_allowed!==1))registrations.set(uid,{consent_version:statements[0].args[1],registered_at:statements[0].args[2]});
-      if(registrations.has(uid)&&!role)roles.set(uid,{parent_allowed:0,teacher_allowed:0});
-    }
+    exec:async sql=>{db.exec(sql);},
+    prepare:sql=>({bind:(...args)=>({sql,args,first:async()=>db.prepare(sql).get(...args)||null,run:async()=>db.prepare(sql).run(...args)})}),
+    batch:async statements=>{db.exec('BEGIN');try{const result=statements.map(s=>db.prepare(s.sql).run(...s.args));db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}}
   };
-  const headers={Origin:'https://scimentra.github.io','Content-Type':'application/json'};
-  const reg=(uid,payload={guardianDeclaration:true,consentVersion:'parent-preview-v1'})=>new Request('https://mentor.test/parent/register',{method:'POST',headers:{...headers,'X-Parent-Token':token(true,uid)},body:JSON.stringify(payload)});
-  const status=async uid=>(await (await handle(new Request('https://mentor.test/parent/connection',{headers:{...headers,'X-Parent-Token':token(true,uid)}}),f.env,{},f.fetcher)).json());
-  assert.equal((await status('new-parent')).registrationAvailable,true);
-  assert.equal((await handle(reg('new-parent',{guardianDeclaration:false}),f.env,{},f.fetcher)).status,400);
-  assert.equal((await handle(reg('new-parent',{guardianDeclaration:true,consentVersion:'parent-preview-v1',teacher_allowed:1}),f.env,{},f.fetcher)).status,400);
-  for(let i=0;i<2;i++){const response=await handle(reg('new-parent'),f.env,{},f.fetcher);assert.equal(response.status,200);assert.equal((await response.json()).registered,true);}
-  assert.equal(registrations.size,1);assert.deepEqual(roles.get('new-parent'),{parent_allowed:0,teacher_allowed:0});
-  assert.equal((await status('new-parent')).registered,true);assert.equal((await status('new-parent')).guardianVerified,false);assert.equal((await status('new-parent')).ready,false);
-  assert.equal((await handle(reg('blocked'),f.env,{},f.fetcher)).status,403);
-  assert.equal((await status('test-teacher')).existingTeacherConnection,true);assert.equal((await handle(reg('test-teacher'),f.env,{},f.fetcher)).status,403);assert.equal(roles.has('test-teacher'),false);
-  assert.equal((await handle(reg('dual'),f.env,{},f.fetcher)).status,200);assert.deepEqual(roles.get('dual'),{parent_allowed:0,teacher_allowed:1});
-  assert.equal((await status('approved')).registered,true);
-  const teacherReq=new Request('https://mentor.test/connection',{headers:{...headers,'X-Teacher-Token':token(true,'new-parent')}});
-  assert.equal((await handle(teacherReq,f.env,{},f.fetcher)).status,403);
-  const studentReq=new Request('https://mentor.test/student/lesson',{method:'POST',headers:{...headers,'X-Parent-Token':token(true,'new-parent')},body:'{}'});
-  assert.equal((await handle(studentReq,f.env,{},f.fetcher)).status,503);
-  assert.equal(f.calls.filter(c=>!/identitytoolkit/.test(c.url)).length,0);
+  for(const [uid,parent,teacher] of [['blocked',0,0],['dual',0,1],['approved',1,0],['pending',0,0]])db.prepare('INSERT INTO mentor_account_roles VALUES(?,?,?)').run(uid,parent,teacher);
+  db.prepare('INSERT INTO parent_self_registrations VALUES(?,?,?)').run('pending','parent-preview-v1','2026-12-16');
+  const saved=f.credentials.get('test-teacher');db.prepare('INSERT INTO teacher_gemini VALUES(?,?,?,?)').run('test-teacher',saved.iv,saved.ciphertext,saved.updated_at);
+  const role=uid=>{const r=db.prepare('SELECT parent_allowed,teacher_allowed FROM mentor_account_roles WHERE uid=?').get(uid);return r?{...r}:null;};
+  const headers={Origin:'https://scimentra.github.io','Content-Type':'application/json'},providerCalls=[];
+  const fetcher=async(url,init)=>{
+    if(url.includes('identitytoolkit'))return f.fetcher(url,init);
+    providerCalls.push({url,init});assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);
+    return url.includes('aura-2-en')?new Response(new Uint8Array([73,68,51,...new Uint8Array(93)]),{headers:{'Content-Type':'audio/mpeg'}}):Response.json({result:{response:'{"ok":true}'}});
+  };
+  const req=(uid,path='/parent/connection',data)=>new Request('https://mentor.test'+path,{method:data?'POST':'GET',headers:{...headers,'X-Parent-Token':token(true,uid)},...(data?{body:JSON.stringify(data)}:{})});
+  const status=async uid=>{const r=await handle(req(uid),f.env,{},fetcher);assert.equal(r.status,200);return r.json();};
+  const registration={guardianDeclaration:true,consentVersion:'parent-preview-v1'};
+  const setup={accountId:'a'.repeat(32),apiToken:'parent_own_test_token_123456789',guardianConsent:true,costConsent:true};
+  for(const uid of ['new-parent','pending','test-teacher','dual']){
+    const state=await status(uid);assert.equal(state.tutorAvailable,true);assert.equal(state.approvalRequired,false);
+  }
+  assert.equal(role('new-parent'),null);assert.equal(role('test-teacher'),null);
+  assert.equal((await handle(req('new-parent','/parent/register',{...registration,guardianDeclaration:false}),f.env,{},fetcher)).status,400);
+  assert.equal((await handle(req('new-parent','/parent/register',{...registration,teacher_allowed:1}),f.env,{},fetcher)).status,400);
+  assert.equal((await handle(req('no-consent','/parent/tutor/connect',{...setup,guardianConsent:false}),f.env,{},fetcher)).status,400);
+  assert.equal(role('no-consent'),null);assert.equal(providerCalls.length,0);
+  const unsigned=new Request('https://mentor.test/parent/tutor/connect',{method:'POST',headers,body:JSON.stringify(setup)});
+  assert.equal((await handle(unsigned,f.env,{},fetcher)).status,401);assert.equal(providerCalls.length,0);
+  for(const uid of ['new-parent','pending','test-teacher','dual']){
+    // No /parent/register request and no administrator action precedes connection.
+    const response=await handle(req(uid,'/parent/tutor/connect',setup),f.env,{},fetcher);
+    assert.equal(response.status,200);assert.equal((await response.json()).connected,true);
+    assert.deepEqual(role(uid),{parent_allowed:1,teacher_allowed:['test-teacher','dual'].includes(uid)?1:0});
+    assert.equal(db.prepare('SELECT consent_version FROM parent_self_registrations WHERE uid=?').get(uid).consent_version,'parent-tutor-v1');
+    const state=await status(uid);assert.equal(state.tutorConnected,true);assert.equal(state.approvalRequired,false);
+    assert.doesNotMatch(JSON.stringify(state),new RegExp(setup.apiToken));
+    assert.doesNotMatch(db.prepare('SELECT ciphertext FROM parent_api_credentials WHERE uid=?').get(uid).ciphertext,new RegExp(setup.apiToken));
+  }
+  assert.equal(providerCalls.length,8);
+  assert.equal(db.prepare('SELECT registered_at FROM parent_self_registrations WHERE uid=?').get('pending').registered_at,'2026-12-16');
+  const session=await handle(req('new-parent','/parent/tutor/session',{...scope,language:'English',subtopics:[scope.subtopic],guardianConsent:true,costConsent:true}),f.env,{},fetcher);
+  assert.equal(session.status,200);assert.match((await session.json()).token,/^[a-f0-9]{64}$/);
+  const teacherReq=uid=>new Request('https://mentor.test/connection',{headers:{...headers,'X-Teacher-Token':token(true,uid)}});
+  assert.equal((await handle(teacherReq('new-parent'),f.env,{},fetcher)).status,403);
+  assert.equal((await handle(teacherReq('test-teacher'),f.env,{},fetcher)).status,200);
+  for(let i=0;i<2;i++)assert.equal((await handle(req('new-parent','/parent/register',registration),f.env,{},fetcher)).status,200);
+  assert.deepEqual(role('new-parent'),{parent_allowed:1,teacher_allowed:0});
+  assert.equal((await handle(req('blocked','/parent/register',registration),f.env,{},fetcher)).status,403);
+  assert.equal((await handle(req('blocked','/parent/tutor/connect',setup),f.env,{},fetcher)).status,403);
+  db.prepare('UPDATE mentor_account_roles SET parent_allowed=0 WHERE uid=?').run('pending');
+  assert.equal((await status('pending')).tutorAvailable,false);
+  assert.equal((await handle(req('pending','/parent/tutor/connect',setup),f.env,{},fetcher)).status,403);
+  assert.equal(providerCalls.length,8);
 });
 
 test('teacher lesson generation and review explicitly require grade-specific Foundation teaching and solved Main and Advanced applications',async()=>{

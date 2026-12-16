@@ -1,4 +1,5 @@
-// Shared Firebase and D1 infrastructure. Parent role approval, credential table and encryption are independent.
+// Shared Firebase and D1 infrastructure. Parent connections are self-service;
+// teacher permissions, credential tables and encryption remain independent.
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=bytes=>btoa(String.fromCharCode(...bytes));
 const unb64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
@@ -33,7 +34,8 @@ export async function parentIdentity(request,env,fetcher,requireFresh=false){
   if(!user||user.localId!==p.sub||user.disabled||user.emailVerified!==true||!user.providerUserInfo?.some(x=>x.providerId==='google.com'))reject(403,'A verified parent account is required.');
   return user.localId;
 }
-// D1 role records are maintained by trusted administrators, never the browser.
+// Teacher permissions and account suspensions are server-managed. Parent setup
+// grants only parent access after a verified account supplies guardian consent.
 export async function accountRoles(env,uid){
   if(env.PARENT_ROLE_CHECKS!=='1')return null;
   if(!env.TEACHER_DB)reject(503,'Account permissions are not configured.');
@@ -41,11 +43,12 @@ export async function accountRoles(env,uid){
 }
 export async function requireParentRole(env,uid){
   const roles=await accountRoles(env,uid);
-  if(roles?.parent_allowed!==1)reject(403,'Parent access is awaiting administrator approval.');
+  const state=await registrationState(env,uid,roles);
+  if(!state.connectionAvailable)reject(403,'Parent connections are unavailable for this account.');
   return roles;
 }
-// Registration is a self-declared parent account, not proof of guardianship or AI eligibility.
-// Never elevate parent_allowed or teacher_allowed on a public registration request.
+// A guardian declaration enables the parent's own connection without approval.
+// It is not independent verification of guardianship and never grants teacher access.
 const registrationTables=new WeakMap();
 export function registrationReady(env){
   return vaultReady(env)&&typeof env.TEACHER_DB.exec==='function'&&typeof env.TEACHER_DB.batch==='function';
@@ -58,26 +61,31 @@ async function registrationTable(env){
   return db;
 }
 export async function registrationState(env,uid,roles){
-  if(roles?.parent_allowed===1)return {registered:true,registrationAvailable:false};
-  if(!registrationReady(env))return {registered:false,registrationAvailable:false};
+  if(!vaultReady(env))return {registered:false,registrationAvailable:false,connectionAvailable:false};
+  if(roles?.parent_allowed===1)return {registered:true,registrationAvailable:false,connectionAvailable:true};
+  if(!registrationReady(env))return {registered:false,registrationAvailable:false,connectionAvailable:false};
   const db=await registrationTable(env);
   const row=await db.prepare('SELECT consent_version,registered_at FROM parent_self_registrations WHERE uid=?').bind(uid).first();
-  const existingTeacherConnection=!row&&!roles&&!!(await db.prepare('SELECT uid FROM teacher_gemini WHERE uid=?').bind(uid).first());
-  return {registered:!!row,registrationAvailable:!row&&!existingTeacherConnection&&(!roles||roles.teacher_allowed===1),guardianVerified:false,existingTeacherConnection};
+  // Older self-registrations deliberately stored (0,0) while awaiting approval.
+  // Let those parents connect now; a later suspension of a new registration still applies.
+  const connectionAvailable=!roles||roles.teacher_allowed===1||row?.consent_version==='parent-preview-v1';
+  return {registered:!!row,registrationAvailable:connectionAvailable&&!row,connectionAvailable,guardianVerified:false};
 }
 export async function registerParent(env,uid,input){
-  if(input?.guardianDeclaration!==true||input?.consentVersion!=='parent-preview-v1'||Object.keys(input).some(k=>!['guardianDeclaration','consentVersion'].includes(k)))reject(400,'Confirm the parent registration statement.');
-  const db=await registrationTable(env);
+  if(input?.guardianDeclaration!==true||!['parent-preview-v1','parent-tutor-v1'].includes(input?.consentVersion)||Object.keys(input).some(k=>!['guardianDeclaration','consentVersion'].includes(k)))reject(400,'Confirm that you are the parent or legal guardian.');
   const roles=await accountRoles(env,uid);
-  if(roles?.parent_allowed===1)return {registered:true,registrationAvailable:false};
-  // Do not lift an existing explicit deny. Repeat submissions are idempotent.
-  // D1 batch commits registration and deny-by-default teacher guard atomically.
+  if(roles?.parent_allowed===1&&!registrationReady(env))return {registered:true,registrationAvailable:false,connectionAvailable:true};
+  const db=await registrationTable(env);
+  if(!(await registrationState(env,uid,roles)).connectionAvailable)reject(403,'Parent connections are unavailable for this account.');
+  // D1 batch commits parent-only access and the declaration atomically. Preserve
+  // existing teacher access, including saved legacy teacher connections. Check
+  // eligibility again in SQL so a concurrent explicit suspension is respected.
   await db.batch([
-    db.prepare('INSERT INTO parent_self_registrations(uid,consent_version,registered_at) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM mentor_account_roles WHERE uid=? AND parent_allowed=0 AND teacher_allowed=0) AND NOT EXISTS (SELECT 1 FROM teacher_gemini WHERE uid=? AND NOT EXISTS (SELECT 1 FROM mentor_account_roles WHERE uid=? AND teacher_allowed=1)) ON CONFLICT(uid) DO NOTHING').bind(uid,'parent-preview-v1',new Date().toISOString(),uid,uid,uid),
-    db.prepare('INSERT INTO mentor_account_roles(uid,parent_allowed,teacher_allowed) SELECT ?,0,0 WHERE EXISTS (SELECT 1 FROM parent_self_registrations WHERE uid=?) ON CONFLICT(uid) DO NOTHING').bind(uid,uid)
+    db.prepare('INSERT INTO mentor_account_roles(uid,parent_allowed,teacher_allowed) VALUES(?,1,CASE WHEN EXISTS(SELECT 1 FROM teacher_gemini WHERE uid=?) THEN 1 ELSE 0 END) ON CONFLICT(uid) DO UPDATE SET parent_allowed=1 WHERE mentor_account_roles.parent_allowed=1 OR mentor_account_roles.teacher_allowed=1 OR EXISTS(SELECT 1 FROM parent_self_registrations WHERE uid=? AND consent_version=?)').bind(uid,uid,uid,'parent-preview-v1'),
+    db.prepare('INSERT INTO parent_self_registrations(uid,consent_version,registered_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM mentor_account_roles WHERE uid=? AND parent_allowed=1) ON CONFLICT(uid) DO UPDATE SET consent_version=excluded.consent_version').bind(uid,'parent-tutor-v1',new Date().toISOString(),uid)
   ]);
   const state=await registrationState(env,uid,await accountRoles(env,uid));
-  if(!state.registered)reject(403,'Registration is not available for this account.');
+  if(!state.connectionAvailable)reject(403,'Parent connections are unavailable for this account.');
   return state;
 }
 async function cipher(env){if(!vaultReady(env))reject(503,'Parent credential storage is not configured.');return crypto.subtle.importKey('raw',unb64(env.PARENT_KEY_ENCRYPTION),'AES-GCM',false,['encrypt','decrypt']);}
@@ -92,8 +100,8 @@ export async function openParentKey(env,uid,provider,row){
   try{return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:aad(uid,provider)},await cipher(env),unb64(row.ciphertext)));}
   catch(_){reject(503,'Parent credential cannot be read. Reconnect the project.');}
 }
-// Vault operations are server-only. No public key registration or student generation
-// endpoint is enabled until a provider adapter and guardian authorisation are approved.
+// Vault operations are server-only. Verified parent setup tests the provider and
+// obtains guardian consent before saving a credential or issuing a teaching session.
 export async function saveParentKey(env,uid,provider,key){
   const sealed=await sealParentKey(env,uid,provider,key);
   await env.TEACHER_DB.prepare('INSERT INTO parent_api_credentials(uid,provider,iv,ciphertext,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET provider=excluded.provider,iv=excluded.iv,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at').bind(uid,provider,sealed.iv,sealed.ciphertext,new Date().toISOString()).run();

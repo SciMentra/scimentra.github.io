@@ -64,7 +64,8 @@ database_id = "67484351-7029-41eb-9a38-47fe1a7f284e"
 
 # Reuse the existing Firebase project, Worker and TEACHER_DB binding.
 # Apply parent-schema.sql to the existing D1 database before enabling PARENT_ROLE_CHECKS=1.
-# Add PARENT_ROLE_CHECKS = "1" under [vars] only after migration and role grants are ready.
+# Add PARENT_ROLE_CHECKS = "1" under [vars] after migration. Parents connect directly;
+# guardian consent grants parent access without administrator approval.
 # Set a distinct PARENT_KEY_ENCRYPTION Worker secret (base64 of 32 random bytes).
 # Never reuse the teacher encryption secret or credential table.
 

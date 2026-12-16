@@ -7,15 +7,17 @@ CREATE TABLE IF NOT EXISTS parent_api_credentials (
   updated_at TEXT NOT NULL
 );
 
--- Administrator-managed role grants. Existing teachers without a role row retain legacy access.
--- Explicit parent-only rows cannot access teacher endpoints; dual-role accounts must be granted both.
+-- Parent setup grants its own connection after verified sign-in and guardian consent.
+-- Teacher grants remain server-managed. Existing saved teacher access is preserved.
+-- Explicit parent-only rows cannot access teacher endpoints.
 CREATE TABLE IF NOT EXISTS mentor_account_roles (
   uid TEXT PRIMARY KEY,
   parent_allowed INTEGER NOT NULL DEFAULT 0 CHECK(parent_allowed IN (0,1)),
   teacher_allowed INTEGER NOT NULL DEFAULT 0 CHECK(teacher_allowed IN (0,1))
 );
 
--- Self-declared parent registration, not verified guardianship or AI eligibility.
+-- Self-declared guardian consent. Older parent-preview-v1 registrations can connect
+-- immediately and are upgraded to parent-tutor-v1 during connection setup.
 CREATE TABLE IF NOT EXISTS parent_self_registrations (
   uid TEXT PRIMARY KEY,
   consent_version TEXT NOT NULL,
