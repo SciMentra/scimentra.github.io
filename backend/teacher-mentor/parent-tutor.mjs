@@ -1,6 +1,7 @@
 // Parent-owned tutoring. Teaching sessions never contain a provider credential
 // and cannot manage the parent's account, change keys, or access teacher routes.
 import {ParentError,vaultReady,requireParentRole,registerParent,saveParentKey,openParentKey} from './parent-connection.mjs';
+import {approvedTextbook,textbookPrompt} from './textbook-content.mjs';
 import '../../scimentra-lesson-player.js';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const C=()=>globalThis.SciMentraMentorContract;
@@ -215,32 +216,32 @@ export async function tutorRun({env,session,path,input,fetcher}){
     return {lessons};
   }
   if(path==='/student/tutor/lesson'){
-    const scope=authorizedScope(session,input),id=await hash('classroom-v5|'+C().key(scope));
+    const scope=authorizedScope(session,input),reference=await approvedTextbook(env,C(),scope),sourceRevision=reference?.revision||null,id=await hash('classroom-v5|'+C().key(scope)+(sourceRevision?'|textbook:'+sourceRevision:''));
     if(input.preparationId!==undefined&&!idOK(input.preparationId))reject(400,'Invalid class preparation.');
     if(!input.regenerate&&!input.preparationId){const saved=await env.LESSONS.get(lessonKey(uid,id),'json');if(saved)return saved;}
     if(input.preparationVersion!==4)reject(409,'Refresh the page to use the updated class preparation.');
     const draftKey='tutor-draft:'+uid+':'+id;let job=!input.regenerate&&await env.LESSONS.get(draftKey,'json');
     if(input.preparationId&&job?.id!==input.preparationId)reject(409,'This class preparation changed or expired. Retry preparation to continue.');
-    if(!job||job.revision!==4){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:4,parts:[]};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
+    if(!job||job.revision!==4||(job.sourceRevision||null)!==sourceRevision){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:4,parts:[],sourceRevision,textbookReference:reference};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
     if(input.startOnly===true)return preparationProgress(job);
     const c=(await connection(env,uid)).credentials;
     if(job.parts.length<parts.length){
       const index=job.parts.length,data={scope,part:{index,name:parts[index].name},earlierBoards:job.parts.flatMap(p=>p.stages.map(s=>({heading:s.heading,board:s.board})))};
       if(!job.pending){
-        const system=narrationPrompt(index);await reserve(env,uid,'questions',100);let script,paragraphs;
+        const system=narrationPrompt(index)+textbookPrompt(job.textbookReference);await reserve(env,uid,'questions',100);let script,paragraphs;
         try{script=await generate(c,system,{...data,task:'narration'},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'});paragraphs=spokenSections(script,index);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);paragraphs=spokenSections(await generate(c,system+' Expand this script to fix the measured shortfall. Retain accurate explanations and examples; output full spoken paragraphs only.',{...data,task:'narration-repair',validationError:error.formatReason,script},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'}),index);}
         job.pending=paragraphs;job.pendingGroups=paragraphs.stageGroups;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});return preparationProgress(job,'Spoken script saved. Preparing board steps for '+parts[index].name.toLowerCase()+'…');
       }
-      const paragraphs=job.pending,groups=job.pendingGroups||narrationGroups(paragraphs,index),schema=boardSchema(paragraphs,index,groups),system=boardPrompt(index,paragraphs,schema),boardData={...data,task:'lesson-part',stageGroups:groups,paragraphs:paragraphs.map((text,index)=>({index,text,characters:text.length}))};await reserve(env,uid,'questions',100);let candidate,part;
+      const paragraphs=job.pending,groups=job.pendingGroups||narrationGroups(paragraphs,index),schema=boardSchema(paragraphs,index,groups),system=boardPrompt(index,paragraphs,schema)+textbookPrompt(job.textbookReference),boardData={...data,task:'lesson-part',stageGroups:groups,paragraphs:paragraphs.map((text,index)=>({index,text,characters:text.length}))};await reserve(env,uid,'questions',100);let candidate,part;
       try{candidate=await generate(c,system,boardData,fetcher,3000,{schema,model:DRAFT,stream:true});part=attachNarration(candidate,paragraphs,scope,index,groups);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);part=attachNarration(await generate(c,system+' Fix the supplied board plan. Keep one board per supplied stageGroup in order. Do not rewrite or shorten the spoken script.',{...boardData,task:'format-repair',validationError:error.formatReason,candidate:candidate??error.generatedText},fetcher,3000,{schema,model:DRAFT,stream:true}),paragraphs,scope,index,groups);}
       job.parts.push(part);delete job.pending;delete job.pendingGroups;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
       return preparationProgress(job,parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'));
     }
     const draft=classroomLesson({title:scope.subtopic,subtopic:scope.subtopic,stages:job.parts.flatMap((p,index)=>p.stages.map((stage,i)=>({...stage,heading:sectionHeading(stage.heading,index,i,scope)})))},scope);
     await reserve(env,uid,'questions',100);
-    const review=await generate(c,guidance+'Audit each stage independently against its own spoken actions. Every problem, variable, number, operation, answer and check on that board must match that SAME stage narration. Never use narration from an adjacent stage to justify a different board. Correct mismatched or omitted problems and verify all arithmetic and nonzero-divisor rules. Check the explanation of WHY each step is valid and that the Advanced application uses deeper class-appropriate reasoning. Return {"corrections":[]} only when every stage matches. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,4500,{model:DRAFT,stream:true,reasoning:'medium'});
+    const review=await generate(c,guidance+textbookPrompt(job.textbookReference)+'Audit each stage independently against its own spoken actions. Every problem, variable, number, operation, answer and check on that board must match that SAME stage narration. Never use narration from an adjacent stage to justify a different board. Correct mismatched or omitted problems and verify all arithmetic and nonzero-divisor rules. Check the explanation of WHY each step is valid and that the Advanced application uses deeper class-appropriate reasoning. Return {"corrections":[]} only when every stage matches. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,4500,{model:DRAFT,stream:true,reasoning:'medium'});
     const lesson=reviewedLesson(draft,review,scope);
-    const saved={id,scope,lesson,createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
+    const saved={id,scope,lesson,sourceRevision,source:reference?{mode:'textbook',title:reference.title}:{mode:'general'},createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
   }
   if(path==='/student/tutor/question'){
     const saved=await ownLesson(env,session,input.id),question=clean(input.question);
@@ -248,7 +249,8 @@ export async function tutorRun({env,session,path,input,fetcher}){
     const step=Number(input.step);const stage=Number.isInteger(step)&&step>=0&&step<saved.lesson.stages.length?saved.lesson.stages[step]:null;
     const previous=input.previous&&typeof input.previous.question==='string'&&typeof input.previous.answer==='string'?{question:input.previous.question.slice(0,1500),answer:input.previous.answer.slice(0,3500)}:undefined;
     await reserve(env,uid,'questions',100);const c=(await connection(env,uid)).credentials;
-    const reply=await generate(c,guidance+'Answer the exact latest question first, using the paused teaching stage and previous exchange only as reference. If the wording or numbers are unclear ask one short clarification rather than guessing. Give a focused explanation with worked steps when helpful. Output {"answer":"plain English explanation, at most 1800 characters"}.',{scope:saved.scope,pausedStage:stage,previous,question},fetcher,1800);
+    const reference=await approvedTextbook(env,C(),saved.scope);
+    const reply=await generate(c,guidance+textbookPrompt(reference)+'Answer the exact latest question first, using the paused teaching stage and previous exchange only as reference. If the wording or numbers are unclear ask one short clarification rather than guessing. Give a focused explanation with worked steps when helpful. Output {"answer":"plain English explanation, at most 1800 characters"}.',{scope:saved.scope,pausedStage:stage,previous,question},fetcher,1800);
     if(typeof reply.answer!=='string'||!reply.answer.trim()||reply.answer.length>2400)reject(502,'The tutor returned an incomplete explanation. Please ask again.');
     const id=await hash(crypto.randomUUID());await env.LESSONS.put('tutor-answer:'+uid+':'+id,JSON.stringify({lessonId:saved.id,text:reply.answer}),{expirationTtl:1200});return {id,question,answer:reply.answer};
   }

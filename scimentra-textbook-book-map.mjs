@@ -4,11 +4,12 @@ const strip=value=>String(value).trim().replace(/^(?:chapter\s+)?\d+(?:\.\d+)*(?
 const identity=scope=>JSON.stringify(['className','board','subject','chapter','subtopic'].map(k=>String(scope[k]||'').normalize('NFC').trim().replace(/\s+/gu,' ').toLowerCase()));
 export function parseQR(raw){
  let url;try{url=new URL(raw);}catch(_){return [];}
- if(url.origin!=='https://scimentra.github.io'||!/^\/(?:scimentra-teacher-ai-tools\.html|teacher-mentor-v2\/(?:index\.html)?)(?:\/)?$/.test(url.pathname))return [];
+ if(url.origin!=='https://scimentra.github.io'||!/^\/(?:scimentra-teacher-ai-tools\.html|scimentra-ai-foundation-tools\.html|scimentra-book-learning-support\.html|scimentra-interactive-quiz\.html|teacher-mentor-v2\/(?:index\.html)?)(?:\/)?$/.test(url.pathname))return [];
  const first=(keys,fallback='')=>keys.map(k=>url.searchParams.get(k)?.trim()).find(Boolean)||fallback;
- const scope={className:first(['class','className','c']),board:first(['board','b'],'IIT & NEET Foundation'),subject:first(['subject','sub','s']),chapter:first(['chapter','ch'])};
+ const scope={className:first(['class','className','c']),board:first(['board','b'],url.pathname.includes('ai-foundation-tools')?'AI Foundation':'IIT & NEET Foundation'),subject:first(['subject','sub','s'],url.pathname.includes('ai-foundation-tools')?'Artificial Intelligence':''),chapter:first(['displayChapter','chapter','ch'])};
  if(Object.values(scope).some(x=>!x))return [];
  const rawTopics=first(['subtopics','subtopic']).replace(/\\r\\n|\\n|\\r/g,'\n').replace(/\r\n?/g,'\n').replace(/<br\s*\/?>/gi,'\n').replace(/\s*(?:\||;|•|●|▪)\s*/g,'\n').replace(/,\s*(?=\d{1,2}[.)]\s+)/g,'\n');
+ if(!rawTopics.trim())return [{...scope,subtopic:scope.chapter}];
  let items=rawTopics.split(/\n+/).map(x=>x.trim()).filter(Boolean);
  if(items.length===1&&items[0].includes(','))items=items[0].split(/\s*,\s*/);
  return items.map(x=>x.replace(/^(?:\d{1,2}[.)]\s*|[-*]\s+)/,'').trim()).filter(Boolean).map(subtopic=>({...scope,subtopic}));

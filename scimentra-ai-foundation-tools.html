@@ -525,6 +525,8 @@
       .header-logout{right:9px;top:14px;padding:6px 9px;font-size:11px}
     }
   </style>
+<script src="scimentra-mentor-config.js?v=8"></script>
+<script src="scimentra-textbook-tools.js?v=1"></script>
 </head>
 
 <body data-school-name="">
@@ -1117,10 +1119,10 @@
     }
 
     toolsGrid.querySelectorAll(".tool-btn").forEach(button => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", async () => {
         try {
           const prompt = buildPrompt(button.dataset.tool || "");
-          openChatGPT(prompt);
+          await openChatGPT(prompt);
         } catch (error) {
           alert(error && error.message ? error.message : "Could not open the AI learning tool.");
         }
@@ -1741,10 +1743,14 @@ Do not use fear-based language. The goal is sound digital judgement, not memoris
     }
   }
 
-  function openChatGPT(promptText) {
-    const chatgptUrl = "https://chatgpt.com/?q=" + encodeURIComponent(promptText);
-    window.location.href = chatgptUrl;
+  async function openChatGPT(promptText) {
+    if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
+    return window.SciMentraTextbookTools.openChatGPT(promptText, {
+      context: BOOK_CONTEXT, role: selectedRole,
+      schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
+    });
   }
+
 </script>
 
 </body>

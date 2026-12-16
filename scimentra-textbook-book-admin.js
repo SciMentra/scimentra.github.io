@@ -49,7 +49,7 @@ q('read').onclick=async()=>{
  if(rows.length&&!window.confirm('Replace the current unsaved mapping? Approved references are not changed.'))return;
  clearMap();pages=[];links=[];busy=true;buttons();report('Reading textbook on this device…');
  try{
-  mapper=await import('./scimentra-textbook-book-map.mjs?v=1');
+  mapper=await import('./scimentra-textbook-book-map.mjs?v=2');
   const result=await readBook(await file.arrayBuffer(),q('scan').checked,(done,total)=>report('Reading PDF page '+done+' of '+total+'…'));
   pages=result.bookPages;links=result.links;
   if(!q('title').value.trim())q('title').value=file.name.replace(/\.pdf$/i,'').slice(0,200);
@@ -92,7 +92,7 @@ q('map').onclick=()=>{
 async function call(action,extra={}){
  if(busy||!scopeValid()){report('Enter class, board and subject.');return;}
  const target=signature();busy=true;buttons();
- try{const data=await G.call('/admin/textbook-book',{scope:scope(),action,...extra},{adminPreview:true});if(target!==signature()){stored=null;report('Book scope changed; check the selected book again.');return;}describe(data);q('confirm').checked=false;report(action==='draft'?'Book draft saved. Confirm and approve it to activate.':action==='approve'?'Book approved for new Teacher Mentor lessons.':action==='withdraw'?'Whole-book reference withdrawn.':'Stored book status loaded.');}
+ try{const data=await G.call('/admin/textbook-book',{scope:scope(),action,...extra},{adminPreview:true});if(target!==signature()){stored=null;report('Book scope changed; check the selected book again.');return;}describe(data);q('confirm').checked=false;report(action==='draft'?'Book draft saved. Confirm and approve it to activate.':action==='approve'?'Book approved for all teacher and student AI tools.':action==='withdraw'?'Whole-book reference withdrawn.':'Stored book status loaded.');}
  catch(error){report(error.message);stored=null;}
  finally{busy=false;buttons();}
 }

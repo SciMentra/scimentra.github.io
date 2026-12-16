@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {handle} from '../backend/teacher-mentor/worker.mjs';
+import {textbookAdmin,textbookBookAdmin,textbookContext} from '../backend/teacher-mentor/textbook-content.mjs';
+const C=globalThis.SciMentraMentorContract;
+const scope={className:'9th Class',board:'IIT & NEET Foundation',subject:'Chemistry IIT & NEET',chapter:'Dilute Solutions: Assimilation 1',subtopic:'Solutions and their classification'};
+const text='An unsaturated solution can dissolve more solute at the specified temperature. Use mass of solute divided by mass of solution for mass fraction.';
+function fixture(){
+ const data=new Map();
+ return {data,env:{ALLOWED_ORIGINS:'https://scimentra.github.io',PARENT_ROLE_CHECKS:'1',PARENT_KEY_ENCRYPTION:Buffer.alloc(32,1).toString('base64'),TEACHER_KEY_ENCRYPTION:Buffer.alloc(32,2).toString('base64'),TEACHER_FIREBASE_PROJECT_ID:'teacher-project',TEACHER_FIREBASE_API_KEY:'public-test-key',GEMINI_MODEL:'test-model',
+  IP_LIMIT:{limit:async()=>({success:true})},REQUEST_LIMIT:{limit:async()=>({success:true})},
+  TEACHER_DB:{prepare:()=>({bind:()=>({first:async()=>({parent_allowed:1,teacher_allowed:0})})})},
+  LESSONS:{get:async key=>data.has(key)?JSON.parse(data.get(key)):null,put:async(key,value)=>data.set(key,value)}}};
+}
+async function publish(env,selected=scope,value=text){const saved=await textbookAdmin(env,C,'POST',{scope:selected,action:'draft',title:'SciMentra Chemistry IX · page 12',text:value});await textbookAdmin(env,C,'POST',{scope:selected,action:'approve',revision:saved.draft.revision,confirm:true});return saved;}
+const token=uid=>{const now=Math.floor(Date.now()/1000),b=x=>Buffer.from(JSON.stringify(x)).toString('base64url');return b({alg:'RS256',kid:'test'})+'.'+b({sub:uid,aud:'teacher-project',iss:'https://securetoken.google.com/teacher-project',iat:now,exp:now+3600,firebase:{sign_in_provider:'google.com'}})+'.signature';};
+const google=async()=>Response.json({users:[{localId:'parent-one',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]});
+const request=(path,input,headers={})=>new Request('https://mentor.test/textbook/'+path,{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json',...headers},body:JSON.stringify(input)});
+
+test('all-tool lookup uses only published exact selected sections and marks missing sections for general content',async()=>{
+ const {env}=fixture();
+ const draft=await textbookAdmin(env,C,'POST',{scope,action:'draft',title:'Unpublished',text});
+ assert.equal((await textbookContext(env,C,{...scope,subtopics:[scope.subtopic]})).mode,'general');
+ await textbookAdmin(env,C,'POST',{scope,action:'approve',revision:draft.draft.revision,confirm:true});
+ const value=await textbookContext(env,C,{...scope,subtopics:[scope.subtopic,'Henry’s law']});
+ assert.equal(value.mode,'mixed');assert.equal(value.references.length,1);assert.equal(value.references[0].text,text);assert.deepEqual(value.missing,['Henry’s law']);
+ const foreign=await textbookContext(env,C,{...scope,className:'8th Class',subtopics:[scope.subtopic]});assert.equal(foreign.mode,'general');
+ await assert.rejects(textbookContext(env,C,{...scope,subtopics:[null]}),{status:400});
+ await assert.rejects(textbookContext({...env,LESSONS:{get:async()=>{throw Error('Storage unavailable');}}},C,scope),/Storage unavailable/);
+});
+test('whole-chapter tools discover published book sections; an individual correction still takes precedence',async()=>{
+ const {env}=fixture(),{subtopic,...book}=scope;
+ const entries=[scope,{...scope,subtopic:'Henry’s law'}].map(s=>({scope:s,title:'Chapter source',text,verified:true}));
+ const draft=await textbookBookAdmin(env,C,'POST',{scope:book,action:'draft',title:'Chemistry IX',entries});
+ await textbookBookAdmin(env,C,'POST',{scope:book,action:'approve',revision:draft.draft.revision,confirm:true});
+ const chapter=await textbookContext(env,C,{...book,subtopics:[]});assert.equal(chapter.references.length,2);assert.equal(chapter.mode,'textbook');
+ await publish(env,scope,text+' This is the reviewed correction.');
+ const corrected=await textbookContext(env,C,{...book,subtopics:[scope.subtopic]});assert.match(corrected.references[0].text,/reviewed correction/);
+});
+test('availability never exposes source text; reading sources requires a verified account and never accepts a parent as a teacher',async()=>{
+ const {env}=fixture();await publish(env);
+ const available=await handle(request('availability',{...scope,subtopics:[scope.subtopic]}),env,{},google);
+ assert.equal(available.status,200);const metadata=await available.json();assert.equal(metadata.mode,'textbook');assert.doesNotMatch(JSON.stringify(metadata),/unsaturated|mass fraction/);
+ const unsigned=await handle(request('context',scope),env,{},google);assert.equal(unsigned.status,401);assert.doesNotMatch(await unsigned.text(),/unsaturated/);
+ const signed=await handle(request('context',scope,{'X-Parent-Token':token('parent-one')}),env,{},google);
+ assert.equal(signed.status,200);assert.equal((await signed.json()).references[0].text,text);
+ const invalid=await handle(request('context',scope,{'X-Parent-Token':token('other-account')}),env,{},google);assert.equal(invalid.status,403);
+ const crossRole=await handle(request('context',scope,{'X-Teacher-Token':token('parent-one')}),env,{},google);assert.equal(crossRole.status,403);
+ const broken=await handle(request('availability',scope),{...env,LESSONS:{get:async()=>{throw Error('Private storage diagnostic');}}},{},google);
+ assert.equal(broken.status,503);assert.doesNotMatch(await broken.text(),/Private storage diagnostic/);
+});
+function browser(fetcher,extra={}){
+ const sandbox={URL,URLSearchParams,AbortSignal,fetch:fetcher,location:{search:''},SciMentraMentorConfig:{endpoint:'https://mentor.test/'},...extra};
+ runInNewContext(readFileSync(new URL('../scimentra-textbook-tools.js',import.meta.url),'utf8'),sandbox);return sandbox;
+}
+test('external tools retain their role rules and receive actual textbook content through the existing teacher identity',async()=>{
+ const calls=[],source={mode:'textbook',missing:[],references:[{scope,title:'Book page 12',text}]};
+ const b=browser(async(url,options)=>{calls.push({url,options});return Response.json(url.endsWith('availability')?{mode:'textbook'}:source);},{SciMentraGeminiConnection:{token:async()=> 'teacher-token'}});
+ const value=await b.SciMentraTextbookTools.prepare('Give only ONE hint. Never reveal the answer.',{context:scope,subtopics:[scope.subtopic],role:'teacher'});
+ assert.match(value,/Give only ONE hint/);assert.match(value,/PRIMARY academic source/);assert.ok(value.includes(text));assert.doesNotMatch(value,/teacher-token/);
+ assert.equal(calls[1].options.headers['X-Teacher-Token'],'teacher-token');assert.equal(calls[0].options.cache,'no-store');
+});
+test('a student uses the parent chapter ticket; a genuine missing source permits general fallback without sign-in',async()=>{
+ const saved={token:'parent-chapter-ticket',expires:Date.now()+60000,scope,subtopics:[scope.subtopic]},calls=[];
+ const sessionStorage={length:1,key:()=> 'scimentra-parent-tutor:chapter',getItem:()=>JSON.stringify(saved)};
+ const b=browser(async(url,options)=>{calls.push({url,options});return Response.json({mode:'textbook',missing:[],references:[{scope,title:'Book',text}]});},{sessionStorage,SciMentraGeminiConnection:{token:()=>{throw Error('Student must never use teacher identity');}}});
+ const value=await b.SciMentraTextbookTools.prepare('Student practice',{context:scope,subtopics:[scope.subtopic],role:'student'});
+ assert.ok(value.includes(text));assert.equal(calls[1].options.headers['X-Tutor-Token'],saved.token);
+ const general=browser(async()=>Response.json({mode:'general',missing:[scope.subtopic],references:[]}));
+ assert.match(await general.SciMentraTextbookTools.prepare('Board Work',{context:scope}),/General content/);
+ const failed=browser(async()=>{throw Error('Offline');});await assert.rejects(failed.SciMentraTextbookTools.prepare('Board Work',{context:scope}),/could not be reached/);
+});
+
+test('long prompts preserve the complete textbook in the explicit copy-and-open flow',async()=>{
+ const textLong=text.repeat(100),source={mode:'textbook',missing:[],references:[{scope,title:'Whole section',text:textLong}]},created=[],copied=[],opened=[];
+ const b=browser(async()=>Response.json(source),{SciMentraGeminiConnection:{token:async()=> 'teacher-token'}});
+ b.document={body:{append(){}},createElement(tag){const e={tag,children:[],append(...items){this.children.push(...items);},setAttribute(){},showModal(){},close(){},remove(){},addEventListener(){}};created.push(e);return e;}};
+ b.navigator={clipboard:{writeText:async text=>copied.push(text)}};b.open=url=>opened.push(url);
+ await b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope,role:'teacher'});
+ const field=created.find(e=>e.tag==='textarea'),button=created.find(e=>e.textContent==='Copy and open ChatGPT');
+ assert.ok(field.value.includes(textLong));assert.ok(field.value.startsWith('Prepare Board Work.'));
+ await button.onclick();assert.equal(copied[0],field.value);assert.deepEqual(opened,['https://chatgpt.com/']);
+});

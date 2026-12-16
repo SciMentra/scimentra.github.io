@@ -1,6 +1,7 @@
 // Adult-only provider evaluation. No student-facing access or arbitrary user text.
 // Provider eligibility for actual minors is a separate release decision.
 import '../../scimentra-lesson-player.js';
+import {approvedTextbook,textbookPrompt} from './textbook-content.mjs';
 import {ParentError,vaultReady,requireParentRole,saveParentKey,openParentKey} from './parent-connection.mjs';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const PROVIDER='cloudflare-workers-ai-pilot';
@@ -88,7 +89,8 @@ export async function runPilot({path,env,uid,input,fetcher}){
     if(!['lesson','simpler','another-example'].includes(mode))reject(400,'Unsupported pilot explanation request.');
     const c=await readConnection(env,uid);
     await reserve(env,uid,'generatedLessons',4);
-    const prompt=guidance+JSON.stringify(C().schema)+'\nMode: '+mode+'\nScope: '+JSON.stringify(scope);
+    const reference=await approvedTextbook(env,C(),scope);
+    const prompt=guidance+textbookPrompt(reference)+JSON.stringify(C().schema)+'\nMode: '+mode+'\nScope: '+JSON.stringify(scope);
     const draft=validate(await text(c,prompt,fetcher),scope);
     const reviewed=validate(await text(c,prompt+'\nReview every definition, calculation, visual label, answer and narration target. Correct all errors in this draft and return the whole JSON:\n'+JSON.stringify(draft),fetcher),scope);
     const id=crypto.randomUUID();

@@ -247,3 +247,29 @@ test('automatic speech capture waits through short pauses and ends after a natur
   for(let i=0;i<6;i++)assert.equal(t.push(new Uint8Array(loud.buffer)),false);
   let ended=false;for(let i=0;i<29;i++)ended=t.push(new Uint8Array(quiet.buffer));assert.equal(ended,true);assert.equal(t.started,true);t.reset();assert.equal(t.started,false);
 });
+
+test('student teaching, board plans, review and questions use the uploaded textbook and regenerate after a source change',async()=>{
+  const {textbookAdmin}=await import('../backend/teacher-mentor/textbook-content.mjs');
+  const f=fixture(),s=await f.start();
+  const original=await s.run('lesson',scope);assert.equal(original.source.mode,'general');
+  const publish=async text=>{const draft=await textbookAdmin(f.env,globalThis.SciMentraMentorContract,'POST',{scope,title:'SciMentra VI · Algebra',text,action:'draft'});await textbookAdmin(f.env,globalThis.SciMentraMentorContract,'POST',{scope,action:'approve',revision:draft.draft.revision,confirm:true});};
+  const text='Book-specific teaching: apply equal operations to both sides, explain the balance model, then check the original equation.';
+  await publish(text);const before=f.calls.length,book=await s.run('lesson',scope);
+  assert.equal(book.source.mode,'textbook');assert.notEqual(book.id,original.id);assert.equal(f.calls.length-before,9);
+  for(const call of f.calls.slice(before))assert.ok(JSON.parse(call.init.body).messages[0].content.includes(text));
+  const cached=await s.run('lesson',scope);assert.equal(cached.id,book.id);assert.equal(f.calls.length-before,9);
+  const question=await s.run('question',{id:book.id,question:'Why subtract five?',step:1});assert.ok(question.answer);
+  assert.ok(JSON.parse(f.calls.at(-1).init.body).messages[0].content.includes(text));
+  await publish(text+' Updated textbook edition.');const next=await s.run('lesson',scope);assert.notEqual(next.id,book.id);
+});
+
+test('parent chapter tickets read only their authorised textbook scope',async()=>{
+ const {handle}=await import('../backend/teacher-mentor/worker.mjs'),{textbookAdmin}=await import('../backend/teacher-mentor/textbook-content.mjs');
+ const f=fixture(),s=await f.start();f.env.ALLOWED_ORIGINS='https://scimentra.github.io';f.env.IP_LIMIT=f.env.REQUEST_LIMIT={limit:async()=>({success:true})};
+ const text='Reviewed Algebra source. Balance equations by applying the same operation to both sides.';
+ const draft=await textbookAdmin(f.env,globalThis.SciMentraMentorContract,'POST',{scope,title:'Textbook',text,action:'draft'});await textbookAdmin(f.env,globalThis.SciMentraMentorContract,'POST',{scope,action:'approve',revision:draft.draft.revision,confirm:true});
+ const read=input=>handle(new Request('https://mentor.test/textbook/context',{method:'POST',headers:{Origin:'https://scimentra.github.io','Content-Type':'application/json','X-Tutor-Token':s.ticket.token},body:JSON.stringify(input)}),f.env);
+ const own=await read(scope);assert.equal(own.status,200);assert.equal((await own.json()).references[0].text,text);
+ assert.equal((await read({...scope,chapter:'Unrelated chapter'})).status,403);
+ assert.equal((await read({...scope,subtopic:'Unselected subtopic'})).status,403);
+});
