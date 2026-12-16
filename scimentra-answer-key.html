@@ -1703,6 +1703,7 @@
   // Help actions are available only on the public QR answer-key display.
   // The prompt is kept in memory rather than embedded as question data in HTML.
   const __scKeyHelpPrompts = new Map();
+  const __scKeyHelpScopes = new Map();
   let __scKeyHelpCounter = 0;
 
   function __scKeyHelpPlain(value) {
@@ -1790,57 +1791,20 @@
       (index > 0 && introduction[index-1] !== '')).join('\n').trim();
   }
 
-  function __scKeyHelpFallbackCopy(prompt) {
-    const field = document.createElement('textarea');
-    field.value = prompt;
-    field.readOnly = true;
-    field.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0;';
-    document.body.appendChild(field);
-    field.focus();
-    field.select();
-    let copied = false;
-    try { copied = document.execCommand('copy'); } catch (_) {}
-    field.remove();
-    return copied;
-  }
-
   document.addEventListener('click', event => {
     const link = event.target.closest?.('a.sc-key-help-btn');
     if (!link) return;
     const prompt = __scKeyHelpPrompts.get(link.dataset.scKeyHelpId);
     if (!prompt) return;
-    const hint = link.parentElement.querySelector('.sc-key-help-hint');
-    const copiedMsg = 'Question copied. If ChatGPT does not fill it automatically, paste it there.';
-    const manualMsg = 'ChatGPT is opening. If the question is not filled in, copy it from the box below.';
-    function showManualCopy() {
-      if (hint) {
-        hint.textContent = manualMsg;
-        let box = link.parentElement.querySelector('textarea.sc-key-help-copy-box');
-        if (!box) {
-          box = document.createElement('textarea');
-          box.className = 'sc-key-help-copy-box';
-          box.readOnly = true;
-          box.style.cssText = 'display:block;width:100%;height:90px;margin-top:7px;';
-          link.parentElement.appendChild(box);
-        }
-        box.value = prompt;
-      }
+    if (window.SciMentraTextbookTools) {
+      event.preventDefault();
+      const targetWindow = window.open("about:blank", "_blank");
+      window.SciMentraTextbookTools.openChatGPT(prompt, {context: __scKeyHelpScopes.get(link.dataset.scKeyHelpId) || window.SciMentraTextbookTools.scopeFromURL(), role: "teacher", targetWindow}).catch(error => {try {targetWindow?.close();} catch (_) {} alert(error.message);});
+      return;
     }
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(prompt)
-        .then(() => { if (hint) hint.textContent = copiedMsg; })
-        .catch(() => {
-          if (__scKeyHelpFallbackCopy(prompt)) {
-            if (hint) hint.textContent = copiedMsg;
-          } else showManualCopy();
-        });
-    } else if (__scKeyHelpFallbackCopy(prompt)) {
-      if (hint) hint.textContent = copiedMsg;
-    } else {
-      showManualCopy();
-    }
-    // Let the anchor open ChatGPT as a direct user-initiated navigation.
-    // ChatGPT URL prefilling is not guaranteed on every device; copy is the fallback.
+    event.preventDefault();alert("Refresh this page to load textbook support.");return;
+
+
   });
 
   function __scKeyQuestion(
@@ -1882,6 +1846,9 @@
       const id = String(++__scKeyHelpCounter);
       const prompt = __scKeyHelpPrompt(question,number,subjectName);
       __scKeyHelpPrompts.set(id,prompt);
+      const meta = window.__scKeyHelpContext || {};
+      const qrScope = window.SciMentraTextbookTools?.scopeFromURL() || {};
+      __scKeyHelpScopes.set(id,{...qrScope,className:question.className || question.class || meta.className || qrScope.className || '',board:question.board || meta.board || qrScope.board || 'IIT & NEET Foundation',subject:question.subject || subjectName || qrScope.subject || '',chapter:question.chapter || qrScope.chapter || '',subtopic:question.subtopic || undefined});
       const prefilled = 'https://chatgpt.com/?q=' + encodeURIComponent(prompt);
       const link = prefilled.length <= 5500
         ? prefilled
@@ -2678,6 +2645,8 @@
   });
 })();
 </script>
+<script src="scimentra-mentor-config.js?v=8"></script>
+<script src="scimentra-textbook-tools.js?v=1"></script>
 </head>
 <body>
     <div id="page-container">

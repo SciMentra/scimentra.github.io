@@ -721,6 +721,8 @@
   line-height: 1.5;
 }
 </style>
+<script src="scimentra-mentor-config.js?v=8"></script>
+<script src="scimentra-textbook-tools.js?v=1"></script>
 </head>
 
 <body>
@@ -2319,12 +2321,8 @@ const promptText =
       `Question:\n${fullQuestionForChatGPT}`;
 
 
-    const chatgptUrl =
-      "https://chatgpt.com/?q=" +
-      encodeURIComponent(promptText);
-
-    chatWindow.location.href =
-      chatgptUrl;
+    if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
+    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: (qs.get("subtopics") || "").split("|").filter(Boolean), role: "student", targetWindow: chatWindow});
 
   } catch (error) {
 
@@ -2399,7 +2397,7 @@ const promptText =
 
       document.getElementById("close-explanation-popup").addEventListener("click", closeAnyModal);
 
-      document.getElementById("more-explanation-btn").addEventListener("click", () => {
+      document.getElementById("more-explanation-btn").addEventListener("click", async () => {
 
   const questionLevel =
     String(data.difficulty || data.level || "").trim();
@@ -2456,10 +2454,11 @@ const promptText =
 
     `Question:\n${fullQuestionForChatGPT}`;
 
-  const chatgptUrl =
-    "https://chatgpt.com/?q=" + encodeURIComponent(promptText);
-
-  window.open(chatgptUrl, "_blank");
+  const chatWindow = window.open("about:blank", "_blank");
+  try {
+    if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
+    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: (qs.get("subtopics") || "").split("|").filter(Boolean), role: "teacher", schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null, targetWindow: chatWindow});
+  } catch (error) {try {chatWindow?.close();} catch (_) {} alert(error.message);}
 
 });
       overlay.addEventListener("click", event => {
@@ -2556,8 +2555,10 @@ const promptText =
 
       params.set(
         "chapter",
-        BOOK_CONTEXT.chapter
+        displayChapter || BOOK_CONTEXT.chapter
       );
+      if (qs.get("subtopics")) params.set("subtopics", qs.get("subtopics"));
+      params.set("role", selectedRole === "teacher" ? "teacher" : "student");
 
       const quizUrl =
         "scimentra-interactive-quiz.html?" +

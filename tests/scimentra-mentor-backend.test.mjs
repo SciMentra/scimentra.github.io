@@ -448,3 +448,12 @@ test('timed out structured generation switches route instead of immediately repe
   },'test-key',{input:'test',schema:{type:'object'}},{model:'gemini-3.5-flash-lite',api:'generateContent'},120000);
   assert.equal(seen.length,2);assert.match(seen[1],/gemini-3.8-flash:generateContent/);assert.equal(result.text,'{}');
 });
+
+test('teacher live clarification receives the matching uploaded textbook reference',async()=>{
+ const f=await fixture(),{textbookAdmin}=await import('../backend/teacher-mentor/textbook-content.mjs');
+ const selected={...scope,subtopic:'Simple Equations'},text='Uploaded textbook: use a balance model and verify the unknown in the original equation.';
+ const draft=await textbookAdmin(f.env,C,'POST',{scope:selected,title:'SciMentra VI Algebra',text,action:'draft'});await textbookAdmin(f.env,C,'POST',{scope:selected,action:'approve',revision:draft.draft.revision,confirm:true});
+ const req=new Request('https://mentor.test/live-token',{method:'POST',headers:request().headers,body:JSON.stringify(selected)});
+ const response=await handle(req,f.env,{},async(url,init)=>url.includes('/auth_tokens')?Response.json({name:'auth_tokens/test'}):f.fetcher(url,init));
+ assert.equal(response.status,200);assert.ok((await response.json()).setup.systemInstruction.parts[0].text.includes(text));
+});

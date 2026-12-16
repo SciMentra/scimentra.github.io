@@ -83,6 +83,8 @@
       margin:22px auto 40px;
     }
 
+    .header-actions{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:12px}.header-actions .header-logout{position:static;display:inline-block}.header-actions [hidden]{display:none!important}
+
     .panel{
       background:rgba(255,255,255,.98);
       border:1px solid var(--line);
@@ -643,6 +645,7 @@
       }
     }
   </style>
+<script src="scimentra-textbook-tools.js?v=1"></script>
 </head>
 
 <body data-school-name="">
@@ -925,12 +928,15 @@
   IIT &amp; NEET FOUNDATION
 </div>
 
+    <div class="header-actions">
+      <a id="textbook-manager-link" class="header-logout" href="scimentra-mentor-admin.html#book-manager" style="text-decoration:none" hidden>Textbook Manager</a>
     <button
       type="button"
       id="teacher-logout-btn"
       class="header-logout">
       Logout
     </button>
+    </div>
   </header>
 
   <main>
@@ -2430,6 +2436,7 @@ if (qrSubtopicItems.length) {
   }
 
    function applyRoleUI(role) {
+     document.getElementById("textbook-manager-link").hidden = role !== "teacher";
      document.getElementById("teacher-mentor-card").style.display = role === "teacher" ? "flex" : "none";
      document.getElementById("personal-tutor-card").style.display = role === "student" ? "flex" : "none";
 
@@ -4150,16 +4157,18 @@ default:
   );
     }
   }
-function openChatGPT(promptText) {
-    const chatgptUrl =
-      "https://chatgpt.com/?q=" +
-      encodeURIComponent(promptText);
-
-    window.location.href = chatgptUrl;
+async function openChatGPT(promptText) {
+    if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
+    return window.SciMentraTextbookTools.openChatGPT(promptText, {
+      context: TEACHER_CONTEXT,
+      subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
+      role: selectedRole,
+      schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
+    });
   }
 
   toolButtons.forEach(button => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       try {
 
                const tool = button.dataset.tool || "";
@@ -4219,7 +4228,7 @@ function openChatGPT(promptText) {
         }
         const prompt = buildPrompt(tool);
 
-        openChatGPT(prompt);
+        await openChatGPT(prompt);
 
       } catch (error) {
 

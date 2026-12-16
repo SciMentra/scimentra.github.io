@@ -357,6 +357,10 @@
       .create-btn { min-height: 56px; }
     }
   </style>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script src="scimentra-mentor-config.js?v=8"></script>
+<script src="scimentra-textbook-tools.js?v=1"></script>
 </head>
 
 <body>
@@ -753,7 +757,8 @@ Create the Gemini Interactive Quiz study material now.`;
 
     let prompt;
     try {
-      prompt = buildQuizPrompt();
+      if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
+      prompt = await window.SciMentraTextbookTools.prepare(buildQuizPrompt(), {context: QUIZ_CONTEXT, subtopics: QUIZ_CONTEXT.subtopics ? QUIZ_CONTEXT.subtopics.split("|") : [], role: QUIZ_CONTEXT.role || "student"});
     } catch (error) {
       showStatus(error.message, "error");
       return;
