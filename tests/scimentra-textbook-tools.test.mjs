@@ -73,13 +73,48 @@ test('a student uses the parent chapter ticket; a genuine missing source permits
  const failed=browser(async()=>{throw Error('Offline');});await assert.rejects(failed.SciMentraTextbookTools.prepare('Board Work',{context:scope}),/could not be reached/);
 });
 
-test('long prompts preserve the complete textbook in the explicit copy-and-open flow',async()=>{
- const textLong=text.repeat(100),source={mode:'textbook',missing:[],references:[{scope,title:'Whole section',text:textLong}]},created=[],copied=[],opened=[];
+test('textbook prompts above the former cut-off open ChatGPT directly with the complete prompt',async()=>{
+ const textLong=text.repeat(100),source={mode:'textbook',missing:[],references:[{scope,title:'Whole section',text:textLong}]};
  const b=browser(async()=>Response.json(source),{SciMentraGeminiConnection:{token:async()=> 'teacher-token'}});
- b.document={body:{append(){}},createElement(tag){const e={tag,children:[],append(...items){this.children.push(...items);},setAttribute(){},showModal(){},close(){},remove(){},addEventListener(){}};created.push(e);return e;}};
- b.navigator={clipboard:{writeText:async text=>copied.push(text)}};b.open=url=>opened.push(url);
- await b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope,role:'teacher'});
- const field=created.find(e=>e.tag==='textarea'),button=created.find(e=>e.textContent==='Copy and open ChatGPT');
- assert.ok(field.value.includes(textLong));assert.ok(field.value.startsWith('Prepare Board Work.'));
- await button.onclick();assert.equal(copied[0],field.value);assert.deepEqual(opened,['https://chatgpt.com/']);
+ const targetWindow={closed:false,location:{}};
+ const prompt='Prepare Board Work.';
+ const expected=prompt+b.SciMentraTextbookTools.sourcePrompt(source);
+ await b.SciMentraTextbookTools.openChatGPT(prompt,{context:scope,role:'teacher',targetWindow});
+ const url=new URL(targetWindow.location.href);
+ assert.equal(url.origin,'https://chatgpt.com');
+ assert.ok(url.href.length>5500);
+ assert.equal(url.searchParams.get('q'),expected);
+ assert.equal(b.location.href,undefined);
+});
+
+test('oversized ChatGPT links preserve instructions and material for every matching subtopic',async()=>{
+ const prompt='Give one hint covering both selected subtopics.';
+ const second={...scope,subtopic:'Henry’s law'};
+ const source={mode:'mixed',missing:['Applications'],references:[
+  {scope,title:'Long section one',text:'First section definition. '+text.repeat(220)},
+  {scope:second,title:'Long section two',text:'Second section definition. '+text.repeat(220)},
+ ]};
+ const b=browser(async()=>Response.json(source),{SciMentraGeminiConnection:{token:async()=> 'teacher-token'}});
+ await b.SciMentraTextbookTools.openChatGPT(prompt,{context:scope,role:'teacher'});
+ const url=new URL(b.location.href),value=url.searchParams.get('q');
+ assert.equal(url.origin,'https://chatgpt.com');
+ assert.ok(url.href.length<=48000);
+ assert.ok(value.startsWith(prompt));
+ assert.match(value,/excerpts were shortened/);
+ assert.match(value,/Applications/);
+ const excerpts=JSON.parse(value.split('BEGIN TEXTBOOK SOURCE DATA\n')[1].split('\nEND TEXTBOOK SOURCE DATA')[0]);
+ assert.equal(excerpts.length,2);
+ assert.ok(excerpts[0].text.startsWith('First section definition.'));
+ assert.ok(excerpts[1].text.startsWith('Second section definition.'));
+ assert.ok(excerpts.every(r=>r.text.length>30));
+ const complete=await b.SciMentraTextbookTools.prepare(prompt,{context:scope,role:'teacher'});
+ assert.ok(complete.includes(source.references[1].text));
+});
+
+test('general-content prompts still open ChatGPT directly',async()=>{
+ const b=browser(async()=>Response.json({mode:'general'}));
+ await b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope});
+ const url=new URL(b.location.href);
+ assert.equal(url.origin,'https://chatgpt.com');
+ assert.match(url.searchParams.get('q'),/^Prepare Board Work\.[\s\S]+CONTENT SOURCE: General content/);
 });
