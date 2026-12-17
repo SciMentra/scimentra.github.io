@@ -11,8 +11,8 @@ const report=message=>q('status').textContent=message;
 const published=message=>q('published').textContent=message;
 function inputs(){return JSON.stringify([scope(),q('links').value,q('first').value]);}
 function buttons(){
- const mapped=mappedScope===signature()&&mappedInputs===inputs(),reviewed=rows.length>0&&rows.every(row=>row.verified&&row.text.trim().length>=30&&row.text.length<=30000);
- q('read').disabled=busy;q('cancel').disabled=!cancelRead;q('map').disabled=busy||!pages.length;q('load').disabled=busy;
+ const mapped=mappedScope===signature()&&mappedInputs===inputs(),reviewed=rows.length>0&&rows.every(row=>(row.verified||row.prepared)&&row.text.trim().length>=30&&row.text.length<=30000);
+ q('prepared').disabled=busy;q('read').disabled=busy;q('cancel').disabled=!cancelRead;q('map').disabled=busy||!pages.length;q('load').disabled=busy;
  q('save').disabled=busy||!mapped||!reviewed||!q('title').value.trim()||!q('confirm').checked;
  q('approve').disabled=busy||!stored?.draft||storedScope!==signature()||!q('confirm').checked;
  q('withdraw').disabled=busy||!stored?.approved||storedScope!==signature();
@@ -49,7 +49,7 @@ q('read').onclick=async()=>{
  if(rows.length&&!window.confirm('Replace the current unsaved mapping? Approved references are not changed.'))return;
  clearMap();pages=[];links=[];busy=true;buttons();report('Reading textbook on this device…');
  try{
-  mapper=await import('./scimentra-textbook-book-map.mjs?v=2');
+  mapper=await import('./scimentra-textbook-book-map.mjs?v=3');
   const result=await readBook(await file.arrayBuffer(),q('scan').checked,(done,total)=>report('Reading PDF page '+done+' of '+total+'…'));
   pages=result.bookPages;links=result.links;
   if(!q('title').value.trim())q('title').value=file.name.replace(/\.pdf$/i,'').slice(0,200);
@@ -59,16 +59,34 @@ q('read').onclick=async()=>{
  finally{busy=false;buttons();}
 };
 q('cancel').onclick=()=>cancelRead?.();
+q('prepared').onchange=async event=>{
+ const input=event.currentTarget,file=input.files[0];input.value='';
+ if(!file||busy)return;
+ busy=true;buttons();
+ try{
+  if(file.size>10*1024*1024)throw Error('Choose a prepared textbook JSON file of up to 10 MB.');
+  mapper=await import('./scimentra-textbook-book-map.mjs?v=3');
+  const book=mapper.parsePreparedBook(JSON.parse(await file.text()));
+  if(rows.length&&!window.confirm('Replace the unsaved matches with the prepared book?'))return;
+  clearMap();pages=[];links=[];q('file').value='';
+  for(const key of fields)q(key).value=book.scope[key];
+  q('title').value=book.title;q('links').value=book.links.join('\n');q('first').value=book.firstTheoryPage;
+  rows=book.rows;mappedScope=signature();mappedInputs=inputs();
+  stored=null;storedScope='';published('');
+  render();report('Loaded '+rows.length+' prepared matches. Review the book and use the confirmation below to save the draft.');
+ }catch(error){report('Could not import prepared matches. '+error.message);}
+ finally{busy=false;buttons();}
+};
 function render(){
- q('rows').replaceChildren();let verified=0,matched=0;
+ q('rows').replaceChildren();
  for(const row of rows){
   const card=document.createElement('details'),summary=document.createElement('summary'),note=document.createElement('p'),range=document.createElement('div'),first=document.createElement('input'),last=document.createElement('input'),use=document.createElement('button'),textarea=document.createElement('textarea'),label=document.createElement('label'),check=document.createElement('input');
   card.style.cssText='border:1px solid #bfd2c5;border-radius:8px;padding:12px;margin:8px 0';
   summary.textContent=row.scope.chapter+' · '+row.scope.subtopic;card.append(summary);note.textContent=row.reason+(row.first?' · PDF pages '+row.first+'–'+row.last:'');card.append(note);
-  range.className='row';first.type=last.type='number';first.min=last.min='1';first.max=last.max=String(pages.length);first.value=row.first||'';last.value=row.last||'';first.style.width=last.style.width='90px';first.setAttribute('aria-label','First PDF page');last.setAttribute('aria-label','Last PDF page');use.type='button';use.textContent='Use page range';range.append(first,last,use);card.append(range);
+  range.className='row';first.type=last.type='number';first.min=last.min='1';first.max=last.max=String(pages.length);first.value=row.first||'';last.value=row.last||'';first.style.width=last.style.width='90px';first.setAttribute('aria-label','First PDF page');last.setAttribute('aria-label','Last PDF page');use.type='button';use.textContent='Use page range';range.append(first,last,use);if(pages.length)card.append(range);
   textarea.rows=8;textarea.maxLength=30000;textarea.value=row.text;textarea.setAttribute('aria-label','Reviewed reference for '+row.scope.subtopic);card.append(textarea);
   check.type='checkbox';check.checked=row.verified;label.append(check,document.createTextNode(' Reviewed against PDF; exact QR subtopic and theory are correct'));card.append(label);
-  function changed(){row.verified=false;check.checked=false;q('confirm').checked=false;coverage();buttons();}
+  function changed(){row.prepared=false;row.verified=false;check.checked=false;q('confirm').checked=false;coverage();buttons();}
   textarea.oninput=()=>{row.text=textarea.value;changed();};
   first.oninput=last.oninput=()=>{row.first=Number(first.value)||null;row.last=Number(last.value)||null;changed();};
   use.onclick=()=>{try{row.first=Number(first.value);row.last=Number(last.value);row.text=mapper.selectText(pages,row.first,row.last);textarea.value=row.text;note.textContent='Selected pages — remove unrelated sections and review.';changed();}catch(error){note.textContent=error.message;}};
@@ -78,7 +96,7 @@ function render(){
  }
  coverage();
 }
-function coverage(){const n=rows.filter(x=>x.verified).length,m=rows.filter(x=>x.text.trim().length>=30).length;q('coverage').textContent=rows.length+' QR subtopics found · '+m+' with suggested/edited text · '+n+' verified. Check the count against the complete book syllabus.';}
+function coverage(){const n=rows.filter(x=>x.verified).length,m=rows.filter(x=>x.text.trim().length>=30).length;const prepared=rows.filter(row=>row.prepared&&!row.verified).length;q('coverage').textContent=rows.length+' QR subtopics found · '+m+' with text · '+n+' individually verified'+(prepared?' · '+prepared+' prepared for whole-book confirmation':'')+'. Check the count against the complete book syllabus.';}
 q('map').onclick=()=>{
  if(busy||!mapper||!scopeValid()||!pages.length)return;
  const first=Number(q('first').value);
@@ -100,7 +118,7 @@ q('load').onclick=()=>call('get');
 q('save').onclick=()=>{
  if(q('save').disabled)return;
  const title=q('title').value.trim();
- const entries=rows.map(row=>({scope:row.scope,verified:row.verified,text:row.text,title:(title+' | '+(row.first?'PDF pages '+row.first+'–'+row.last:'Reviewed subtopic')).slice(0,200)}));
+ const entries=rows.map(row=>({scope:row.scope,verified:row.verified||row.prepared===true,text:row.text,title:(title+' | '+(row.first?'PDF pages '+row.first+'–'+row.last:'Reviewed subtopic')).slice(0,200)}));
  if(entries.reduce((n,e)=>n+e.text.length,0)>2000000){report('Mapped text exceeds 2 million characters. Remove duplicated/unrelated text.');return;}
  if(!window.confirm('Save all '+entries.length+' reviewed references as one draft? The currently approved book will remain active.'))return;
  call('draft',{title,entries});

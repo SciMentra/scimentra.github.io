@@ -22,6 +22,32 @@ export function collectScopes(links,book){
  }
  return [...unique.values()];
 }
+export function parsePreparedBook(data){
+ const invalid=()=>{throw Error('The file does not contain a complete prepared textbook mapping.');};
+ if(!data||data.version!==1||typeof data.title!=='string'||!data.title.trim()||data.title.length>200)invalid();
+ const scope=Object.fromEntries([['className',80],['board',120],['subject',120]].map(([key,max])=>{
+  const value=data.scope?.[key];
+  if(typeof value!=='string'||!value.trim()||value.length>max)invalid();
+  return [key,value.trim()];
+ }));
+ const {pageCount,firstTheoryPage,links,entries}=data;
+ if(!Number.isInteger(pageCount)||pageCount<1||pageCount>600||!Number.isInteger(firstTheoryPage)||firstTheoryPage<1||firstTheoryPage>pageCount)invalid();
+ if(!Array.isArray(links)||!links.length||links.length>500||!links.every(link=>typeof link==='string'&&link.length<=12000&&collectScopes([link],scope).length))invalid();
+ const scopes=collectScopes(links,scope);
+ if(!scopes.length||scopes.length>500||!Array.isArray(entries)||entries.length!==scopes.length)invalid();
+ const byScope=new Map(scopes.map(value=>[identity(value),value])),rows=new Map();
+ let total=0;
+ for(const entry of entries){
+  if(!entry||typeof entry.chapter!=='string'||typeof entry.subtopic!=='string'||typeof entry.text!=='string')invalid();
+  const id=identity({...scope,chapter:entry.chapter,subtopic:entry.subtopic});
+  const exact=byScope.get(id),text=entry.text.trim(),{first,last}=entry;
+  if(!exact||exact.chapter.length>220||exact.subtopic.length>240||rows.has(id)||text.length<30||text.length>30000||!Number.isInteger(first)||!Number.isInteger(last)||first<firstTheoryPage||last<first||last>pageCount||last-first>=20)invalid();
+  total+=text.length;
+  if(total>2000000)invalid();
+  rows.set(id,{scope:exact,text,first,last,reason:'Prepared from the textbook',verified:false,prepared:true});
+ }
+ return {scope,title:data.title.trim(),links,firstTheoryPage,rows:scopes.map(value=>rows.get(identity(value)))};
+}
 export function mapBook(pages,scopes,startPage=1){
  const lines=[];
  for(const page of pages){if(page.number<startPage)continue;for(const raw of page.text.split(/\n/)){const text=raw.trim();if(text)lines.push({page:page.number,text,heading:norm(strip(text)),rawHeading:norm(text)});}}
