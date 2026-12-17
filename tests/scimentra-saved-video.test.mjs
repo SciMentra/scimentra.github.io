@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
 import '../scimentra-handwriting-engine.js';
 import '../scimentra-math-engine.js';
 import '../scimentra-mentor-contract.js';
@@ -129,4 +130,29 @@ test('the teacher UI uses an inline progress ring and saved video; student previ
   assert.match(ui,/role="progressbar"/);assert.match(ui,/data-v="percent"/);assert.match(ui,/<video/);
   assert.match(ui,/bookmark=media.currentTime/);assert.match(ui,/media.currentTime=bookmark/);assert.match(ui,/videoContext:\{id:active.id,seconds:bookmark\}/);assert.match(ui,/live.listen\(manifest.scope\)/);
   assert.match(entry,/SciMentraSavedVideoUI.open/);assert.match(entry,/SciMentraPersonalTutor/);assert.doesNotMatch(ui,/speechSynthesis|MediaRecorder|recording|alert\(/);
+});
+
+test('Teacher Mentor uses the verified school only after school sign-in and shows the same names in playback',async()=>{
+  const qr=await readFile(new URL('../scimentra-teacher-ai-tools.html',import.meta.url),'utf8');
+  const ui=await readFile(new URL('../scimentra-saved-videos.js',import.meta.url),'utf8');
+  const schoolExpression=qr.match(/signedInSchoolName: ([^\n]+),/)[1];
+  const boardSchoolExpression=ui.match(/const boardSchool=(.*);/)[1];
+  const boardTeacherExpression=ui.match(/const boardTeacher=(.*);/)[1];
+  const currentSchoolName='Example School';
+  for(const [isFreeTeacherAccess,currentUser,expectedSchool] of [
+    [true,{uid:'school'},'SciMentra'],
+    [false,null,'SciMentra'],
+    [false,{uid:'school'},'Example School'],
+  ]){
+    const signedInSchoolName=runInNewContext(schoolExpression,{isFreeTeacherAccess,currentSchoolName,questionsAuth:{currentUser}});
+    const profile={signedInSchoolName,displayName:'Example Teacher Sir'};
+    assert.equal(runInNewContext(boardSchoolExpression,{profile}),expectedSchool);
+    assert.equal(runInNewContext(boardTeacherExpression,{profile}),'Example Teacher Sir');
+  }
+  assert.equal(runInNewContext(boardTeacherExpression,{profile:{}}),'');
+  assert.equal(ui.split('${boardNames}').length-1,2);
+  assert.match(ui,/querySelectorAll\('\[data-v="boardSchool"\]'\)\)node.textContent=boardSchool/);
+  assert.match(ui,/querySelectorAll\('\[data-v="boardTeacher"\]'\)\)node.textContent=boardTeacher/);
+  assert.match(ui,/video:not\(\[hidden\]\)~\.tm-video-brand-overlay\{display:block\}/);
+  assert.match(ui,/data-v="boardTeacher" x="422" y="22" text-anchor="end"/);
 });
