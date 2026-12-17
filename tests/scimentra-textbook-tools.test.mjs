@@ -139,3 +139,70 @@ test('Board Work leads with the textbook example and then adds fully worked orig
  assert.match(query,/add important reasoning, conditions, common mistakes and original applications within the selected scope/);
  assert.ok(query.includes(reference));
 });
+
+function quizPage(fetcher,{clipboard,copyCommand=false}={}){
+ const calls=[],elements=new Map();
+ const topics=['Roman Numerals','Special Types of Numbers (Even, Odd, Prime, Composite, Co-prime and Perfect)'];
+ const context={className:'7th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Number System'};
+ const element=(id='')=>({
+  id,style:{},value:'0',textContent:'',events:{},classes:new Set(),
+  addEventListener(name,handler){this.events[name]=handler;},
+  classList:{add(name){elements.get(id).classes.add(name);},remove(name){elements.get(id).classes.delete(name);}},
+  setAttribute(){},focus(){},select(){},remove(){},
+ });
+ const b=browser(fetcher,{
+  isSecureContext:true,navigator:{clipboard},SciMentraGeminiConnection:{token:async()=> 'teacher-token'},
+  location:{
+   search:'?'+new URLSearchParams({...context,role:'teacher',subtopics:'1. '+topics[0]+'\\n2. '+topics[1]}),
+   assign(url){calls.push(url);},
+  },
+ });
+ b.window=b;
+ b.document={
+  getElementById(id){if(!elements.has(id))elements.set(id,element(id));return elements.get(id);},
+  createElement(){return element();},
+  body:{appendChild(){}},
+  execCommand(command){assert.equal(command,'copy');return copyCommand;},
+ };
+ const html=readFileSync(new URL('../scimentra-interactive-quiz.html',import.meta.url),'utf8');
+ const script=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+ runInNewContext(script,b);
+ const click=()=>elements.get('create-quiz-btn').events.click();
+ return {click,elements,calls,topics,context,html};
+}
+
+test('quiz copies the matching textbook theory and exact question counts before navigating directly to Gemini',async()=>{
+ const requests=[],copied=[];
+ const quiz=quizPage(async(url,options)=>{
+  requests.push(JSON.parse(options.body));
+  return Response.json({mode:'textbook',missing:[],references:quiz.topics.map(subtopic=>({
+   scope:{...quiz.context,subtopic},title:'SciMentra Math VII',text:'The textbook theory for '+subtopic,
+  }))});
+ },{clipboard:{writeText:async prompt=>{assert.equal(quiz.calls.length,0);copied.push(prompt);}}});
+ quiz.elements.get('concepts-count').value='2';
+ quiz.elements.get('mains-count').value='1';
+ quiz.elements.get('advance-count').value='1';
+ await quiz.click();
+ assert.deepEqual(quiz.calls,['https://gemini.google.com/app']);
+ assert.deepEqual(requests.map(r=>r.subtopics),[quiz.topics,quiz.topics]);
+ assert.equal(copied.length,1);
+ assert.match(copied[0],/Foundation Concepts: 2 questions\nFoundation Mains: 1 question\nFoundation Advance: 1 question/);
+ assert.match(copied[0],/Total Questions: 4/);
+ assert.match(copied[0],/base the questions and answer explanations on its definitions, concepts, formulas/);
+ assert.match(copied[0],/Write fresh questions/);
+ assert.match(copied[0],/The textbook theory for Roman Numerals/);
+ assert.match(copied[0],/Gemini's built-in INTERACTIVE QUIZ/);
+});
+
+test('if copying fails, quiz keeps the full prompt available with a direct Gemini link',async()=>{
+ const quiz=quizPage(async()=>Response.json({mode:'general'}),{
+  clipboard:{writeText:async()=>{throw Error('Clipboard denied');}},
+ });
+ quiz.elements.get('concepts-count').value='1';
+ await quiz.click();
+ assert.equal(quiz.calls.length,0);
+ assert.ok(quiz.elements.get('prompt-preview').classes.has('show'));
+ assert.match(quiz.elements.get('prompt-box').value,/Total Questions: 1/);
+ assert.match(quiz.elements.get('prompt-box').value,/CONTENT SOURCE: General content/);
+ assert.match(quiz.html,/<a href="https:\/\/gemini\.google\.com\/app"[^>]*>Open Gemini<\/a>/);
+});
