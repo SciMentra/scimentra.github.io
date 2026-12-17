@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../scimentra-mentor-contract.js';
-import {collectScopes,mapBook,selectText} from '../scimentra-textbook-book-map.mjs';
+import {collectScopes,mapBook,parsePreparedBook,selectText} from '../scimentra-textbook-book-map.mjs';
 import {approvedTextbook,textbookBookAdmin,textbookAdmin} from '../backend/teacher-mentor/textbook-content.mjs';
 const C=globalThis.SciMentraMentorContract,scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT'};
 const link='https://scimentra.github.io/scimentra-teacher-ai-tools.html?class=6th%20Class&subject=Math%20IIT&chapter=Algebra&subtopics=Variables%7CConstants';
@@ -55,4 +55,25 @@ test('individual approved reference overrides book; duplicate and unverified ent
  assert.equal((await approvedTextbook(env,C,scopes[0])).title,'Correction');
  await single('withdraw',{confirm:true});
  assert.equal((await approvedTextbook(env,C,scopes[0])).title,'Book');
+});
+
+test('prepared textbook import uses exactly one valid reference per existing QR subtopic',()=>{
+ const prepared={version:1,scope,title:'Official edition',links:[link],pageCount:3,firstTheoryPage:2,
+  entries:mapBook(pages,scopes,2).map(row=>({chapter:row.scope.chapter,subtopic:row.scope.subtopic,text:row.text,first:row.first,last:row.last}))};
+ const book=parsePreparedBook({...prepared,entries:[...prepared.entries].reverse()});
+ assert.deepEqual(book.rows.map(row=>row.scope),scopes);
+ assert.equal(book.rows[0].first,2);
+ assert.equal(book.rows[1].last,3);
+ assert.ok(book.rows.every(row=>!row.verified&&row.prepared));
+ const [first,second]=prepared.entries;
+ for(const invalid of [
+  {...prepared,entries:[first]},
+  {...prepared,entries:[first,first]},
+  {...prepared,entries:[first,{...second,chapter:'Different chapter'}]},
+  {...prepared,entries:[first,{...second,text:'Too short'}]},
+  {...prepared,entries:[first,{...second,last:4}]},
+  {...prepared,entries:[first,{...second,first:1}]},
+  {...prepared,scope:{...scope,subject:'Physics'}},
+  {...prepared,links:[link.replace('scimentra.github.io','example.com')]},
+ ]) assert.throws(()=>parsePreparedBook(invalid),/complete prepared textbook mapping/);
 });
