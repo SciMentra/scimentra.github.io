@@ -59,7 +59,7 @@ test('external tools retain their role rules and receive actual textbook content
  const calls=[],source={mode:'textbook',missing:[],references:[{scope,title:'Book page 12',text}]};
  const b=browser(async(url,options)=>{calls.push({url,options});return Response.json(url.endsWith('availability')?{mode:'textbook'}:source);},{SciMentraGeminiConnection:{token:async()=> 'teacher-token'}});
  const value=await b.SciMentraTextbookTools.prepare('Give only ONE hint. Never reveal the answer.',{context:scope,subtopics:[scope.subtopic],role:'teacher'});
- assert.match(value,/Give only ONE hint/);assert.match(value,/PRIMARY academic source/);assert.ok(value.includes(text));assert.doesNotMatch(value,/teacher-token/);
+ assert.match(value,/Give only ONE hint/);assert.match(value,/PRIMARY academic source/);assert.match(value,/Preserve the requested format, selected subtopics, role and answer restrictions/);assert.ok(value.includes(text));assert.doesNotMatch(value,/teacher-token/);
  assert.equal(calls[1].options.headers['X-Teacher-Token'],'teacher-token');assert.equal(calls[0].options.cache,'no-store');
 });
 test('a student uses the parent chapter ticket; a genuine missing source permits general fallback without sign-in',async()=>{
@@ -117,4 +117,25 @@ test('general-content prompts still open ChatGPT directly',async()=>{
  const url=new URL(b.location.href);
  assert.equal(url.origin,'https://chatgpt.com');
  assert.match(url.searchParams.get('q'),/^Prepare Board Work\.[\s\S]+CONTENT SOURCE: General content/);
+});
+
+test('Board Work leads with the textbook example and then adds fully worked original examples',async()=>{
+ const html=readFileSync(new URL('../scimentra-teacher-ai-tools.html',import.meta.url),'utf8');
+ const builder=html.slice(html.indexOf('function buildBoardWorkPrompt()'),html.indexOf('function buildExitTicketPrompt()'));
+ const context={className:'7th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Number System'};
+ const subtopic='Roman Numerals';
+ const prompt=runInNewContext(builder+'\nbuildBoardWorkPrompt()',{
+  getLessonContext:()=> 'Selected scope: '+subtopic,
+ });
+ const reference='Worked example. Write 1994 in Roman numerals. 1994 is MCMXCIV.';
+ const source={mode:'textbook',references:[{scope:{...context,subtopic},title:'Number System',text:reference}]};
+ const b=browser(async()=>Response.json(source),{SciMentraGeminiConnection:{token:async()=> 'teacher-token'}});
+ await b.SciMentraTextbookTools.openChatGPT(prompt,{context,subtopics:[subtopic]});
+ const query=new URL(b.location.href).searchParams.get('q');
+ assert.match(query,/Textbook example first[\s\S]+Then give two or three fresh, distinct worked examples/);
+ assert.match(query,/the reason for choosing the method, each board step on a separate line/);
+ assert.match(query,/important definitions, rules, formulas, conditions and special cases/);
+ assert.match(query,/If the available textbook section has no relevant worked example, begin with an original introductory example/);
+ assert.match(query,/add important reasoning, conditions, common mistakes and original applications within the selected scope/);
+ assert.ok(query.includes(reference));
 });
