@@ -435,19 +435,18 @@
         <span class="total-value" id="total-count">0</span>
       </div>
 
-      <button type="button" id="create-quiz-btn" class="create-btn">✨ Create Interactive Quiz</button>
+      <button type="button" id="create-quiz-btn" class="create-btn">Create Quiz in Gemini</button>
 
-     <!-- Prompt copy and preview controls removed for cleaner teacher interface -->
-
-      <div id="action-status" class="status"></div>
+      <div id="action-status" class="status" role="status"></div>
 
       <div id="prompt-preview" class="prompt-preview">
         <label for="prompt-box">Gemini Quiz Prompt</label>
         <textarea id="prompt-box" class="prompt-box" readonly></textarea>
+        <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Open Gemini</a>
       </div>
 
       <p class="note">
-        Gemini must be signed in to create its interactive quiz experience. When you tap the main button, SciMentra copies the prepared quiz prompt and opens Gemini.
+        SciMentra copies your quiz prompt and opens Gemini. Paste it into Gemini and tap Send to create the quiz.
       </p>
     </section>
   </main>
@@ -475,6 +474,13 @@
   teacherName: firstParam(["teacher", "teacherName"]),
   teacherTitle: firstParam(["teacherTitle"])
 };
+
+const quizSubtopics = QUIZ_CONTEXT.subtopics
+  .replace(/\\r\\n|\\n|\\r/g, "\n")
+  .replace(/<br\s*\/?>/gi, "\n")
+  .split(/[\r\n|;•●▪]+/)
+  .map(topic => topic.trim().replace(/^\d{1,2}[.)]\s*/, ""))
+  .filter(Boolean);
 
   const schoolBrandName =
   document.getElementById("school-brand-name");
@@ -670,7 +676,12 @@ Class: ${QUIZ_CONTEXT.className}
 Board: ${QUIZ_CONTEXT.board}
 Subject: ${QUIZ_CONTEXT.subject}
 Chapter: ${QUIZ_CONTEXT.chapter}
-${QUIZ_CONTEXT.subtopics ? "SELECTED SUBHEADINGS (mandatory quiz scope):\n" + QUIZ_CONTEXT.subtopics.split("|").map((heading, index) => (index + 1) + ". " + heading).join("\n") + "\nOnly ask questions from the selected subheadings. Never include unchecked parts of the chapter." : "Scope: Whole chapter."}
+${quizSubtopics.length ? "SELECTED SUBHEADINGS (mandatory quiz scope):\n" + quizSubtopics.map((heading, index) => (index + 1) + ". " + heading).join("\n") + "\nOnly ask questions from the selected subheadings. Never include unchecked parts of the chapter." : "Scope: Whole chapter."}
+
+TEXTBOOK THEORY BASIS:
+- Where matching SciMentra textbook theory is supplied below, base the questions and answer explanations on its definitions, concepts, formulas, conditions and solution methods.
+- Write fresh questions across the selected subtopics. Invent new values, situations or applications while keeping the theory at the same class and Foundation level.
+- For a selected subtopic without matching textbook theory, use class-appropriate knowledge within that subtopic.
 
 ${creatorInstruction}
 
@@ -726,8 +737,10 @@ Create the Gemini Interactive Quiz study material now.`;
 
   async function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
     }
 
     const helper = document.createElement("textarea");
@@ -736,11 +749,14 @@ Create the Gemini Interactive Quiz study material now.`;
     helper.style.position = "absolute";
     helper.style.left = "-9999px";
     document.body.appendChild(helper);
-    helper.select();
-    helper.setSelectionRange(0, helper.value.length);
-    const ok = document.execCommand("copy");
-    helper.remove();
-    return ok;
+    try {
+      helper.select();
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      helper.remove();
+    }
   }
 
   [conceptsInput, mainsInput, advanceInput].forEach(input => {
@@ -752,35 +768,38 @@ Create the Gemini Interactive Quiz study material now.`;
   });
 
  
-    createQuizBtn.addEventListener("click", async () => {
+  createQuizBtn.addEventListener("click", async () => {
     hideStatus();
+    promptPreview.classList.remove("show");
+    promptBox.value = "";
+    createQuizBtn.disabled = true;
 
-    let prompt;
     try {
       if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
-      prompt = await window.SciMentraTextbookTools.prepare(buildQuizPrompt(), {context: QUIZ_CONTEXT, subtopics: QUIZ_CONTEXT.subtopics ? QUIZ_CONTEXT.subtopics.split("|") : [], role: QUIZ_CONTEXT.role || "student"});
+      const quiz = buildQuizPrompt();
+      showStatus("Preparing your quiz prompt…", "");
+      const prompt = await window.SciMentraTextbookTools.prepare(quiz, {
+        context: QUIZ_CONTEXT,
+        subtopics: quizSubtopics,
+        role: QUIZ_CONTEXT.role || "student"
+      });
+
+      if (await copyText(prompt)) {
+        showStatus("Quiz prompt copied. Paste it into Gemini and tap Send.", "success");
+        window.location.assign("https://gemini.google.com/app");
+        return;
+      }
+
+      promptBox.value = prompt;
+      promptPreview.classList.add("show");
+      promptBox.focus();
+      promptBox.select();
+      showStatus("Copy the selected quiz prompt, then tap Open Gemini.", "error");
     } catch (error) {
       showStatus(error.message, "error");
-      return;
+    } finally {
+      createQuizBtn.disabled = false;
     }
-
-    promptBox.value = prompt;
-
-    let copied = false;
-    try {
-      copied = await copyText(prompt);
-    } catch (error) {
-      copied = false;
-    }
-
-    if (copied) {
-      showStatus("Quiz prompt copied. Gemini is opening — paste the prompt into Gemini and submit it to create the interactive quiz.", "success");
-    } else {
-      promptPreview.classList.add("show");
-      showStatus("Gemini is opening. Automatic copy was blocked, so copy the prompt shown below and paste it into Gemini.", "error");
-    }
-
-    window.open("https://gemini.google.com/app", "_blank", "noopener,noreferrer");
   });
 
   updateTotal();
