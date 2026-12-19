@@ -662,15 +662,7 @@ ${QUIZ_CONTEXT.chapter} | ${QUIZ_CONTEXT.className} | ${QUIZ_CONTEXT.subject} | 
 
   return `Create a quiz about "${QUIZ_CONTEXT.chapter}" for ${QUIZ_CONTEXT.className} students studying ${QUIZ_CONTEXT.subject}.
 
-IMPORTANT:
-Create this using Gemini's built-in INTERACTIVE QUIZ study-material feature.
-
-Do NOT conduct the quiz as a normal chat conversation.
-Do NOT ask Question 1 directly in the chat.
-Do NOT display the questions as a normal text response.
-Do NOT simply quiz me one question at a time in this conversation.
-
-Generate an actual Gemini Interactive Quiz that can be opened and taken using Gemini's Quiz interface.
+Create the playable quiz now using Gemini's built-in interactive quiz feature. Show it in whatever quiz view is available, including directly in this chat. Do not substitute a text quiz, a summary, or an export.
 
 Class: ${QUIZ_CONTEXT.className}
 Board: ${QUIZ_CONTEXT.board}
@@ -712,27 +704,14 @@ FOUNDATION ADVANCE:
 - Do not require higher-class methods.
 
 INTERACTIVE QUIZ REQUIREMENTS:
-1. Create an actual Gemini Interactive Quiz study material.
-2. Do not answer with a normal conversational quiz.
-3. Follow the exact number of questions requested for each Foundation level.
-4. Create exactly ${total} questions in total.
-5. Keep every question strictly within the selected chapter and class level.
-6. Give exactly four options for every question.
-7. Give exactly one correct answer for every question.
-8. Questions must be fresh, accurate, unambiguous and non-repetitive.
-9. Independently verify every answer before finalizing the quiz.
-10. Use plausible distractors based on common student errors or misconceptions.
-11. Include useful hints without directly revealing the answer.
-12. Include clear explanations for answers.
-13. Enable scoring and performance review.
-14. Allow the student to review incorrect answers.
-15. Allow additional practice after completion.
-16. For Mathematics, render mathematical notation clearly and correctly.
-17. Use Gemini's standard Interactive Quiz navigation.
-
-Do not begin by displaying Question 1 in the chat.
-
-Create the Gemini Interactive Quiz study material now.`;
+1. Follow the exact number of questions requested for each Foundation level.
+2. Create exactly ${total} questions in total.
+3. Keep every question strictly within the selected chapter and class level.
+4. Give exactly four options and one correct answer for each question.
+5. Write fresh, accurate, unambiguous and non-repetitive questions; verify each answer and use plausible distractors based on common errors.
+6. Include helpful, non-revealing hints and clear answer explanations.
+7. Use the quiz feature's built-in scoring, review and additional practice where available.
+8. For Mathematics, render mathematical notation clearly and correctly.`;
 }
 
   async function copyText(text) {
