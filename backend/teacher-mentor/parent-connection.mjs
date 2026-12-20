@@ -41,6 +41,12 @@ export async function accountRoles(env,uid){
   if(!env.TEACHER_DB)reject(503,'Account permissions are not configured.');
   return await env.TEACHER_DB.prepare('SELECT parent_allowed,teacher_allowed FROM mentor_account_roles WHERE uid=?').bind(uid).first();
 }
+export async function hasParentSelfRegistration(env, uid) {
+  const row = await env.TEACHER_DB.prepare(
+    "SELECT 1 AS registered FROM parent_self_registrations WHERE uid = ? AND consent_version IN ('parent-preview-v1', 'parent-tutor-v1')"
+  ).bind(uid).first();
+  return row?.registered === 1;
+}
 export async function requireParentRole(env,uid){
   const roles=await accountRoles(env,uid);
   const state=await registrationState(env,uid,roles);

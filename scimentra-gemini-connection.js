@@ -27,15 +27,30 @@
     const error=Error(offline?'Your device is offline. Reconnect to update Teacher Mentor.':'The Teacher Mentor service could not be reached. Please retry.');
     error.network=true;error.offline=offline;error.retryable=true;return error;
   }
-  async function request(method, data) {
+  async function request(method, data, profile) {
     let response;
-    try{response = await fetch(endpoint("/connection"), {method, headers:{"X-Teacher-Token":await token(), ...(data?{"Content-Type":"application/json"}:{})}, ...(data?{body:JSON.stringify(data)}:{}), cache:"no-store",signal:AbortSignal.timeout(65000)});}
+    try {
+      const teacherToken = await token();
+      const schoolToken = await profile.getIdToken?.();
+      response = await fetch(endpoint("/connection"), {
+        method,
+        headers: {
+          "X-Teacher-Token": teacherToken,
+          ...(schoolToken ? {Authorization: "Bearer " + schoolToken} : {}),
+          ...(data ? {"Content-Type": "application/json"} : {})
+        },
+        ...(data ? {body: JSON.stringify(data)} : {}),
+        cache: "no-store",
+        signal: AbortSignal.timeout(65000)
+      });
+    }
     catch(cause){if(cause instanceof TypeError||cause.code==='auth/network-request-failed')throw transportError();throw cause;}
     const result = await response.json();
     if (!response.ok) throw Error(result.message || "Gemini connection failed.");
     return result;
   }
-  function mount(host) {
+  function mount(host, profile = {}) {
+    const requestConnection = (method, data) => request(method, data, profile);
     host.innerHTML = '<section aria-label="Connect My Gemini" class="tm-gemini"><strong>Connect My Gemini</strong><p>Use your own Google AI Studio project. Your key is encrypted on the server. The connection test and new lessons use your project quota and may incur charges on paid projects.</p><p data-gm="status" role="status">Checking connection…</p><p data-gm="account"></p><div class="tm-gemini-controls"><button type="button" data-gm="signin">Sign in with Google</button><button type="button" data-gm="signout" hidden>Sign out</button><button type="button" data-gm="change" hidden>Change Key</button><button type="button" data-gm="disconnect" hidden>Disconnect</button></div><div data-gm="form" hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Open Google AI Studio</a><label>Gemini API key <input data-gm="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="512"></label><button type="button" data-gm="test">Test Connection &amp; Save</button> <button type="button" data-gm="check">Check API key only</button> <button type="button" data-gm="alternative">Test alternative API</button> <button type="button" data-gm="flashlite">Test Flash-Lite</button></div></section>';
     const q = k=>host.querySelector('[data-gm="'+k+'"]');
     let alive = true, unsubscribe = ()=>{}, version = 0, busy = false;
@@ -55,7 +70,7 @@
       if(!user){status("Not connected. Sign in with your personal Google account.");return;}
       try {
         status("Checking your saved connection…");
-        const result=await request("GET");
+        const result=await requestConnection("GET");
         if(!alive||ticket!==version)return;
         render(user,result.connected);
         status(result.connected?"Connected — your own Gemini project"+(result.model?' · '+result.model:''):"Not connected. Enter your Gemini API key.");
@@ -72,11 +87,11 @@
     q("signin").onclick=()=>action(async()=>{const a=getAuth();await a.setPersistence(global.firebase.auth.Auth.Persistence.LOCAL);const provider=new global.firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await a.signInWithPopup(provider);});
     q("signout").onclick=()=>action(async()=>{q("key").value="";await getAuth().signOut();});
     q("change").onclick=()=>{q("form").hidden=false;q("key").focus();};
-    q("disconnect").onclick=()=>action(async()=>{await request("DELETE");await refresh(getAuth().currentUser);});
-    q("flashlite").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing Gemini 3.5 Flash-Lite through GenerateContent…");try{const result=await request("POST",{apiKey:key,generateContentCheck:true,flashLiteCheck:true});status(result.checked===true && result.message.includes("gemini-3.5-flash-lite")?result.message:"Flash-Lite diagnostic unavailable on this backend version.");}finally{key="";}});
-    q("alternative").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing GenerateContent with one short text request…");try{const result=await request("POST",{apiKey:key,generateContentCheck:true});status(result.checked===true?result.message:"Alternative diagnostic unavailable on this backend version.");}finally{key="";}});
-    q("check").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Checking Google model access without generating content…");try{const result=await request("POST",{apiKey:key,checkOnly:true});status(result.checked===true?result.message:"The key-only diagnostic is not available on this backend version.");}finally{key="";}});
-    q("test").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing your Gemini project…");try{await request("POST",{apiKey:key});}finally{key="";}await refresh(getAuth().currentUser);});
+    q("disconnect").onclick=()=>action(async()=>{await requestConnection("DELETE");await refresh(getAuth().currentUser);});
+    q("flashlite").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing Gemini 3.5 Flash-Lite through GenerateContent…");try{const result=await requestConnection("POST",{apiKey:key,generateContentCheck:true,flashLiteCheck:true});status(result.checked===true && result.message.includes("gemini-3.5-flash-lite")?result.message:"Flash-Lite diagnostic unavailable on this backend version.");}finally{key="";}});
+    q("alternative").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing GenerateContent with one short text request…");try{const result=await requestConnection("POST",{apiKey:key,generateContentCheck:true});status(result.checked===true?result.message:"Alternative diagnostic unavailable on this backend version.");}finally{key="";}});
+    q("check").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Checking Google model access without generating content…");try{const result=await requestConnection("POST",{apiKey:key,checkOnly:true});status(result.checked===true?result.message:"The key-only diagnostic is not available on this backend version.");}finally{key="";}});
+    q("test").onclick=()=>action(async()=>{let key=q("key").value.trim();q("key").value="";if(!key)throw Error("Enter your Gemini API key.");status("Testing your Gemini project…");try{await requestConnection("POST",{apiKey:key});}finally{key="";}await refresh(getAuth().currentUser);});
     try {endpoint("/connection");unsubscribe=getAuth().onAuthStateChanged(refresh,e=>status(e.message));}
     catch(e){status(e.message);q("signin").disabled=true;}
     return ()=>{alive=false;version++;q("key").value="";unsubscribe();};

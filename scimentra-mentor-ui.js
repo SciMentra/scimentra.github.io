@@ -72,7 +72,7 @@
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
     });
     let parentUnmount=()=>{};
-    const unmount=student?()=>parentUnmount():G.mount(q('connection'));
+    const unmount=student?()=>parentUnmount():G.mount(q('connection'),profile);
     if(student){
       q('connectionDetails').open=false;
       const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Connect the parent AI account for complete classes and questions, or preview a prepared lesson.';q('workspace').prepend(notice);

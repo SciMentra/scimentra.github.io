@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS parent_api_credentials (
 
 -- Parent setup grants its own connection after verified sign-in and guardian consent.
 -- Teacher grants remain server-managed. Existing saved teacher access is preserved.
--- Explicit parent-only rows cannot access teacher endpoints.
+-- Guardian self-registration can coexist with teacher access verified by an approved school.
 CREATE TABLE IF NOT EXISTS mentor_account_roles (
   uid TEXT PRIMARY KEY,
   parent_allowed INTEGER NOT NULL DEFAULT 0 CHECK(parent_allowed IN (0,1)),

@@ -11,9 +11,9 @@ export async function textbookAccess({request,env,C,input,fetcher,authorizeSchoo
   let uid,session;
   if(!availability){
     if(request.headers.has('X-Tutor-Token')){session=await tutorIdentity(request,env);uid=session.uid;}
-    else if(request.headers.has('X-Teacher-Token'))uid=await teacherIdentity(request,env,fetcher);
+    else if(request.headers.has('X-Teacher-Token'))uid=await teacherIdentity(request,env,fetcher,authorizeSchool);
     else if(request.headers.has('X-Parent-Token')){uid=await parentIdentity(request,env,fetcher);await requireParentRole(env,uid);}
-    else if(request.headers.has('Authorization'))uid=await authorizeSchool(request,env,fetcher);
+    else if(request.headers.has('Authorization'))uid=await authorizeSchool();
     else fail(401,'Sign in with a teacher or parent account to use the uploaded textbook.');
     if(!(await env.REQUEST_LIMIT.limit({key:'textbook:'+uid})).success)fail(429,'Please wait before checking the textbook again.');
   }

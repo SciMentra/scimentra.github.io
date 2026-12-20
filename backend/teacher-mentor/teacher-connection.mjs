@@ -1,6 +1,6 @@
 // Teacher-only identity and encrypted Gemini credentials. Never trust a teacher name or a browser-supplied uid.
 import { generateText, textModels } from './gemini-api.mjs';
-import { accountRoles } from './parent-connection.mjs';
+import { accountRoles, hasParentSelfRegistration } from './parent-connection.mjs';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 export class ConnectionError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -10,7 +10,7 @@ const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 export function connectionReady(env) {
   return !!(env.TEACHER_DB && env.TEACHER_KEY_ENCRYPTION && env.TEACHER_FIREBASE_PROJECT_ID && env.TEACHER_FIREBASE_API_KEY && env.GEMINI_MODEL);
 }
-export async function teacherAccount(request, env, fetcher) {
+export async function teacherAccount(request, env, fetcher, authorizeSchool) {
   if (!connectionReady(env)) reject(503, "Personal Gemini connections are not configured yet. Contact SciMentra.");
   const token = request.headers.get("X-Teacher-Token") || "";
   let p;
@@ -26,12 +26,25 @@ export async function teacherAccount(request, env, fetcher) {
   if (!response.ok) reject(401, "Your teacher sign-in expired. Sign in again.");
   const account = (await response.json()).users?.[0];
   if (!account || account.localId !== p.sub || account.disabled || account.emailVerified !== true || !account.providerUserInfo?.some(x => x.providerId === "google.com")) reject(403, "A verified Google teacher account is required.");
-  // Preserve legacy teacher accounts; explicit parent-only accounts cannot use teacher endpoints.
   const roles=await accountRoles(env,account.localId);
-  if(roles && roles.teacher_allowed!==1)reject(403,'This account is not authorised for Teacher Mentor.');
+  if (roles && roles.teacher_allowed !== 1) {
+    if (roles.parent_allowed !== 1 || !authorizeSchool) {
+      reject(403, 'This account is not authorised for Teacher Mentor.');
+    }
+    if (!request.headers.has('Authorization')) {
+      reject(403, 'Use School Login in Teacher AI Tools, then reopen Teacher Mentor with this Google account.');
+    }
+    if (!(await hasParentSelfRegistration(env, account.localId))) {
+      reject(403, 'This account is not authorised for Teacher Mentor.');
+    }
+    // The approved school verifies teacher access for this request independently of guardian consent.
+    await authorizeSchool();
+  }
   return account;
 }
-export async function teacherIdentity(request, env, fetcher) { return (await teacherAccount(request, env, fetcher)).localId; }
+export async function teacherIdentity(request, env, fetcher, authorizeSchool) {
+  return (await teacherAccount(request, env, fetcher, authorizeSchool)).localId;
+}
 async function cipherKey(env) {
   const raw = bytes(env.TEACHER_KEY_ENCRYPTION);
   if (raw.length !== 32) reject(503, "Teacher credential storage is not configured.");
