@@ -176,3 +176,104 @@ test('Teacher Mentor uses the verified school only after school sign-in and show
   assert.match(ui,/video:not\(\[hidden\]\)~\.tm-video-brand-overlay\{display:block\}/);
   assert.match(ui,/data-v="boardTeacher" x="422" y="22" text-anchor="end"/);
 });
+
+test('complimentary QR entry uses a generic title or the restored school session',async()=>{
+  const html=await readFile(new URL('../scimentra-teacher-ai-tools.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/id="free-teacher-profile-gate"/);
+  const between=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
+  const entry=[
+    between('  let selectedRole = "";','   const STUDENT_PROFILE_KEY'),
+    between('  function showFreeTeacherTools()','       studentRoleBtn.addEventListener('),
+    between('  questionsAuth.onAuthStateChanged(user','   teacherLogoutBtn.addEventListener('),
+    between('   teacherLogoutBtn.addEventListener(','  const qs ='),
+    between('    function formatTeacherDisplayName()','    function getLessonContext()'),
+    '({ displayName: formatTeacherDisplayName, get schoolName() { return currentSchoolName; } })'
+  ].join('\n');
+  const user={uid:'school-uid'};
+  const profileKey='scimentraTeacherProfile_'+user.uid;
+  const schoolName='Example School';
+
+  function portal(profile){
+    const bindings={};
+    const fields=['roleGate','authGate','mainPage','authError','schoolBrandName','modeBadgeText',
+      'teacherLogoutBtn','schoolEmail','schoolPassword','schoolLoginBtn','teacherName','teacherTitle',
+      'teacherTitleText','teacherRoleBtn','schoolLoginForm'];
+    for(const key of fields){
+      const field={};
+      bindings[key]={style:{},value:'',focus(){},closest:()=>field,addEventListener(event,handler){this[event]=handler;}};
+    }
+    let listener;
+    let loginCalls=0;
+    const storage=new Map(profile?[[profileKey,JSON.stringify(profile)]]:[]);
+    const auth={
+      currentUser:null,
+      onAuthStateChanged(handler){listener=handler;},
+      async signInWithEmailAndPassword(email,password){
+        loginCalls++;
+        assert.equal(email,'school@example.test');
+        assert.equal(password,'test-password');
+        this.currentUser=user;
+        listener(user);
+        return {user};
+      }
+    };
+    const state=runInNewContext(entry,{
+      ...bindings,window:{SCIMENTRA_FREE_ACCESS:{isTeacherChapterFree:()=>true}},
+      TEACHER_CONTEXT:{},questionsAuth:auth,document:{body:{setAttribute(){}}},
+      questionsDb:{collection:()=>({doc:()=>({get:async()=>({exists:true,data:()=>({active:true,schoolName})})})})},
+      localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
+      teacherTitleMenu:{querySelectorAll:()=>[]},applyRoleUI(){},console
+    });
+    return {
+      ...bindings,state,storage,get loginCalls(){return loginCalls;},
+      restore(user){auth.currentUser=user;listener(user);}
+    };
+  }
+
+  const guest=portal();
+  const openGuest=guest.teacherRoleBtn.click();
+  guest.restore(null);
+  await openGuest;
+  assert.equal(guest.mainPage.style.display,'block');
+  assert.equal(guest.authGate.style.display,'none');
+  assert.equal(guest.state.displayName(),'Sir / Madam');
+  assert.equal(guest.state.schoolName,'SciMentra Foundation');
+  assert.equal(guest.teacherLogoutBtn.textContent,'School Login');
+  assert.equal(guest.storage.size,0);
+  await guest.teacherLogoutBtn.click();
+  assert.equal(guest.authGate.style.display,'flex');
+  assert.equal(guest.schoolEmail.required,true);
+  guest.teacherName.value='New Teacher';
+  guest.teacherTitle.value='Sir';
+  guest.schoolEmail.value='school@example.test';
+  guest.schoolPassword.value='test-password';
+  await guest.schoolLoginForm.submit({preventDefault(){}});
+  assert.equal(guest.state.displayName(),'New Teacher Sir');
+  assert.equal(guest.state.schoolName,schoolName);
+  assert.equal(guest.loginCalls,1);
+
+  const signedIn=portal({name:'Example Teacher',title:'Madam'});
+  const openSignedIn=signedIn.teacherRoleBtn.click();
+  signedIn.restore(user);
+  await openSignedIn;
+  assert.equal(signedIn.authGate.style.display,'none');
+  assert.equal(signedIn.mainPage.style.display,'block');
+  assert.equal(signedIn.state.displayName(),'Example Teacher Madam');
+  assert.equal(signedIn.state.schoolName,schoolName);
+  assert.equal(signedIn.teacherLogoutBtn.textContent,'Logout');
+  assert.equal(signedIn.loginCalls,0);
+
+  const needsProfile=portal();
+  const openNeedsProfile=needsProfile.teacherRoleBtn.click();
+  needsProfile.restore(user);
+  await openNeedsProfile;
+  assert.equal(needsProfile.authGate.style.display,'flex');
+  assert.equal(needsProfile.schoolEmail.disabled,true);
+  assert.equal(needsProfile.schoolPassword.required,false);
+  needsProfile.teacherName.value='Example Teacher';
+  needsProfile.teacherTitle.value='Sir';
+  await needsProfile.schoolLoginForm.submit({preventDefault(){}});
+  assert.deepEqual(JSON.parse(needsProfile.storage.get(profileKey)),{name:'Example Teacher',title:'Sir'});
+  assert.equal(needsProfile.mainPage.style.display,'block');
+  assert.equal(needsProfile.loginCalls,0);
+});

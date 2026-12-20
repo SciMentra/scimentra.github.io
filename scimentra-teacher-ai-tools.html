@@ -821,36 +821,6 @@
 </div>
 
 
-<div id="free-teacher-profile-gate" class="auth-gate" style="display:none;">
-  <div class="auth-card">
-    <div class="auth-brand">IIT &amp; NEET FOUNDATION</div>
-    <div class="auth-sub">TEACHER ACCESS</div>
-    <h2 class="auth-title">Teacher Details</h2>
-    <p class="auth-description">Enter your name and title so Teacher Mentor and other tools can address you personally. No school login is required for complimentary access.</p>
-    <form id="free-teacher-profile-form">
-      <div class="auth-field">
-        <label for="free-teacher-name">Teacher Name</label>
-        <input type="text" id="free-teacher-name" class="auth-input" placeholder="Enter teacher name" autocomplete="name" required>
-      </div>
-      <div class="auth-field">
-        <label for="free-teacher-title">Title</label>
-        <select id="free-teacher-title" class="auth-input" required>
-          <option value="">Select Title</option>
-          <option value="Sir">Sir</option>
-          <option value="Madam">Madam</option>
-          <option value="Mr.">Mr.</option>
-          <option value="Ms.">Ms.</option>
-          <option value="Mrs.">Mrs.</option>
-          <option value="Dr.">Dr.</option>
-        </select>
-      </div>
-      <button type="submit" class="auth-login-btn">Continue</button>
-      <div id="free-teacher-profile-error" class="auth-error" role="alert"></div>
-    </form>
-    <button type="button" id="free-teacher-back-btn" class="auth-back-btn">← Back</button>
-  </div>
-</div>
-
 <div id="student-profile-gate" class="auth-gate" style="display:none;">
   <div class="auth-card">
 
@@ -1425,11 +1395,18 @@ const schoolBrandName =
     document.getElementById("teacher-logout-btn");
 
 
-             let selectedRole = "";
-   let isFreeTeacherAccess = false;
-   let currentSchoolName = "";
-   let currentTeacherName = "";
-   let currentTeacherTitle = "";
+  let selectedRole = "";
+  let isFreeTeacherAccess = false;
+  let currentSchoolName = "";
+  let currentTeacherName = "";
+  let currentTeacherTitle = "";
+  let schoolProfileUser = null;
+  let schoolLoginInProgress = false;
+  let finishInitialSchoolAuth;
+  const initialSchoolAuth = new Promise(resolve => {
+    finishInitialSchoolAuth = resolve;
+  });
+  const complimentaryTeacherTitle = "Sir / Madam";
 
    const STUDENT_PROFILE_KEY =
      "scimentraStudentProfile";
@@ -1471,287 +1448,128 @@ const schoolBrandName =
      currentStudentSchoolName = "";
    }
 
-  const freeTeacherProfileGate = document.getElementById("free-teacher-profile-gate");
-  const freeTeacherProfileForm = document.getElementById("free-teacher-profile-form");
-  const freeTeacherNameInput = document.getElementById("free-teacher-name");
-  const freeTeacherTitleInput = document.getElementById("free-teacher-title");
-  const freeTeacherProfileError = document.getElementById("free-teacher-profile-error");
-
-  function openFreeTeacherAccess() {
-    isFreeTeacherAccess = true;
-    selectedRole = "teacher";
-    currentTeacherName = "";
-    currentTeacherTitle = "";
-    currentSchoolName = "";
-    roleGate.style.display = "none";
-    authGate.style.display = "none";
-    mainPage.style.display = "none";
-    freeTeacherProfileForm.reset();
-    freeTeacherProfileError.style.display = "none";
-    freeTeacherProfileError.textContent = "";
-    freeTeacherProfileGate.style.display = "flex";
-    freeTeacherNameInput.focus();
-  }
-
-  freeTeacherProfileForm.addEventListener("submit", event => {
-    event.preventDefault();
-    const name = freeTeacherNameInput.value.trim();
-    const title = freeTeacherTitleInput.value;
-    if (!name || /^teacher$/i.test(name)) {
-      freeTeacherProfileError.textContent = "Please enter your actual name.";
-      freeTeacherProfileError.style.display = "block";
-      freeTeacherNameInput.focus();
-      return;
-    }
-    if (!["Sir", "Madam", "Mr.", "Ms.", "Mrs.", "Dr."].includes(title)) {
-      freeTeacherProfileError.textContent = "Please select your title.";
-      freeTeacherProfileError.style.display = "block";
-      freeTeacherTitleInput.focus();
-      return;
-    }
-    currentTeacherName = name;
-    currentTeacherTitle = title;
-    freeTeacherProfileGate.style.display = "none";
-    showFreeTeacherTools();
-  });
-
-  document.getElementById("free-teacher-back-btn").addEventListener("click", () => {
-    selectedRole = "";
-    isFreeTeacherAccess = false;
-    currentTeacherName = "";
-    currentTeacherTitle = "";
-    freeTeacherProfileGate.style.display = "none";
-    roleGate.style.display = "flex";
-  });
-
   function showFreeTeacherTools() {
+    isFreeTeacherAccess = true;
+    currentTeacherName = "";
+    currentTeacherTitle = "";
     currentSchoolName = "SciMentra Foundation";
-
-    schoolBrandName.textContent =
-      "SciMentra Foundation";
-
-    document.body.setAttribute(
-      "data-school-name",
-      "SciMentra Foundation"
-    );
-
-    document.title =
-      "SciMentra Foundation | Teacher AI Tools";
+    schoolBrandName.textContent = currentSchoolName;
+    document.body.setAttribute("data-school-name", currentSchoolName);
+    document.title = currentSchoolName + " | Teacher AI Tools";
 
     roleGate.style.display = "none";
     authGate.style.display = "none";
-
     applyRoleUI("teacher");
-
-    modeBadgeText.textContent =
-      "👨‍🏫 " + formatTeacherDisplayName() + " · Complimentary Access";
-
-    teacherLogoutBtn.textContent =
-      "School Login";
-
+    modeBadgeText.textContent = "👨‍🏫 " + formatTeacherDisplayName() + " · Complimentary Access";
+    teacherLogoutBtn.textContent = "School Login";
     mainPage.style.display = "block";
   }
 
+  function showSchoolLoginForm(profileUser = null) {
+    schoolProfileUser = profileUser;
+    for (const field of [schoolEmail, schoolPassword]) {
+      field.closest(".auth-field").hidden = Boolean(profileUser);
+      field.disabled = Boolean(profileUser);
+      field.required = !profileUser;
+    }
+    schoolLoginBtn.textContent = profileUser ? "Continue" : "Login";
+    authGate.style.display = "flex";
+  }
 
-  async function handleTeacherAccess(user) {
+  async function handleTeacherAccess(user, enteredProfile) {
     mainPage.style.display = "none";
-
     authError.style.display = "none";
     authError.textContent = "";
 
     if (!user) {
-
-      authGate.style.display = "flex";
+      showSchoolLoginForm();
       return;
     }
 
-
     try {
+      const schoolDoc = await questionsDb.collection("scimentraSchools").doc(user.uid).get();
+      if (selectedRole !== "teacher" || questionsAuth.currentUser?.uid !== user.uid) return;
 
-      const schoolDoc =
-        await questionsDb
-          .collection("scimentraSchools")
-          .doc(user.uid)
-          .get();
-
-
-     if (
-  schoolDoc.exists &&
-  schoolDoc.data() &&
-  schoolDoc.data().active === true
-) {
-
-  const schoolData = schoolDoc.data();
-
-  const schoolName =
-    String(
-      schoolData.schoolName || ""
-    ).trim();
-
-  if (!schoolName) {
-
-    await questionsAuth.signOut();
-
-    authGate.style.display = "flex";
-
-    authError.textContent =
-      "School name is not configured for this account. Please contact the administrator.";
-
-    authError.style.display = "block";
-
-    return;
-  }
-
-    selectedRole = "teacher";
-  isFreeTeacherAccess = false;
-  currentSchoolName = schoolName;
-
-  teacherLogoutBtn.textContent =
-    "Logout";
-
-  const teacherProfileKey =
-    "scimentraTeacherProfile_" + user.uid;
-
-  const savedTeacherProfile =
-    JSON.parse(
-      localStorage.getItem(teacherProfileKey) || "{}"
-    );
-
-  if (!currentTeacherName) {
-    currentTeacherName =
-      String(savedTeacherProfile.name || "").trim();
-  }
-
-    if (!currentTeacherTitle) {
-    currentTeacherTitle =
-      String(savedTeacherProfile.title || "").trim();
-  }
-
-   if (
-    !currentTeacherName ||
-    !currentTeacherTitle
-  ) {
-
-    await questionsAuth.signOut();
-
-    authGate.style.display = "flex";
-
-    authError.textContent =
-      "Please enter your teacher name and select a title before login.";
-
-    authError.style.display = "block";
-
-    return;
-  }
-  localStorage.setItem(
-    teacherProfileKey,
-    JSON.stringify({
-      name: currentTeacherName,
-      title: currentTeacherTitle
-    })
-  );
-
-  teacherName.value =
-    currentTeacherName;
-
-    teacherTitle.value =
-    currentTeacherTitle;
-
-  teacherTitleText.textContent =
-    currentTeacherTitle || "Select Title";
-
-  teacherTitleMenu
-    .querySelectorAll("button")
-    .forEach(option => {
-
-      option.classList.toggle(
-        "selected",
-        option.dataset.value ===
-          currentTeacherTitle
-      );
-
-    });
-
-  schoolBrandName.textContent =
-    schoolName;
-
-  document.body.setAttribute(
-    "data-school-name",
-    schoolName
-  );
-
-  document.title =
-    schoolName + " | Teacher AI Tools";
-
-  roleGate.style.display = "none";
-  authGate.style.display = "none";
-
-  applyRoleUI("teacher");
-
-  mainPage.style.display = "block";
-
-  return;
-}
-
-
-      await questionsAuth.signOut();
-
-      mainPage.style.display = "none";
-      authGate.style.display = "flex";
-
-      authError.textContent =
-       "This school account is not authorised. Please contact the administrator.";
-      authError.style.display = "block";
-
-
-    } catch (error) {
-
-      console.error(
-        "School approval check failed:",
-        error
-      );
-
-      mainPage.style.display = "none";
-      authGate.style.display = "flex";
-
-      authError.textContent =
-       "Unable to verify school access. Please try again.";
-
-      authError.style.display = "block";
-    }
-  }
-
-
- teacherRoleBtn.addEventListener(
-    "click",
-    async () => {
-
-      selectedRole = "teacher";
-      isFreeTeacherAccess = false;
-
-      roleGate.style.display = "none";
-      mainPage.style.display = "none";
-
-      const isFreeChapter =
-        window.SCIMENTRA_FREE_ACCESS &&
-        typeof window.SCIMENTRA_FREE_ACCESS
-          .isTeacherChapterFree === "function" &&
-        window.SCIMENTRA_FREE_ACCESS
-          .isTeacherChapterFree(
-            TEACHER_CONTEXT
-          );
-
-      if (isFreeChapter) {
-        openFreeTeacherAccess();
+      const schoolData = schoolDoc.exists ? schoolDoc.data() : null;
+      const schoolName = String(schoolData?.schoolName || "").trim();
+      if (schoolData?.active !== true || !schoolName) {
+        await questionsAuth.signOut();
+        if (selectedRole !== "teacher") return;
+        showSchoolLoginForm();
+        authError.textContent = schoolData?.active === true
+          ? "School name is not configured for this account. Please contact the administrator."
+          : "This school account is not authorised. Please contact the administrator.";
+        authError.style.display = "block";
         return;
       }
 
-      await handleTeacherAccess(
-        questionsAuth.currentUser
-      );
-    }
-  );
+      const profileKey = "scimentraTeacherProfile_" + user.uid;
+      let profile = enteredProfile;
+      if (!profile) {
+        try {
+          profile = JSON.parse(localStorage.getItem(profileKey) || "{}");
+        } catch (error) {
+          console.warn("Teacher profile could not be read:", error);
+        }
+      }
 
+      const name = String(profile?.name || "").trim();
+      const title = String(profile?.title || "").trim();
+      if (!name || !title) {
+        showSchoolLoginForm(user);
+        teacherName.focus();
+        return;
+      }
+      if (enteredProfile) {
+        localStorage.setItem(profileKey, JSON.stringify({name, title}));
+      }
+
+      isFreeTeacherAccess = false;
+      currentSchoolName = schoolName;
+      currentTeacherName = name;
+      currentTeacherTitle = title;
+      teacherLogoutBtn.textContent = "Logout";
+      teacherName.value = name;
+      teacherTitle.value = title;
+      teacherTitleText.textContent = title;
+      teacherTitleMenu.querySelectorAll("button").forEach(option => {
+        option.classList.toggle("selected", option.dataset.value === title);
+      });
+
+      schoolBrandName.textContent = schoolName;
+      document.body.setAttribute("data-school-name", schoolName);
+      document.title = schoolName + " | Teacher AI Tools";
+      roleGate.style.display = "none";
+      authGate.style.display = "none";
+      applyRoleUI("teacher");
+      mainPage.style.display = "block";
+    } catch (error) {
+      if (selectedRole !== "teacher") return;
+      console.error("School approval check failed:", error);
+      showSchoolLoginForm();
+      authError.textContent = "Unable to verify school access. Please try again.";
+      authError.style.display = "block";
+    }
+  }
+
+  teacherRoleBtn.addEventListener("click", async () => {
+    teacherRoleBtn.disabled = true;
+    await initialSchoolAuth;
+    teacherRoleBtn.disabled = false;
+    if (selectedRole) return;
+
+    selectedRole = "teacher";
+    isFreeTeacherAccess = false;
+    roleGate.style.display = "none";
+    mainPage.style.display = "none";
+
+    const user = questionsAuth.currentUser;
+    if (!user && window.SCIMENTRA_FREE_ACCESS?.isTeacherChapterFree(TEACHER_CONTEXT)) {
+      showFreeTeacherTools();
+      return;
+    }
+    await handleTeacherAccess(user);
+  });
 
        studentRoleBtn.addEventListener(
     "click",
@@ -1925,107 +1743,50 @@ const schoolBrandName =
   );
 
 
- questionsAuth.onAuthStateChanged(
-    user => {
-
-      if (
-        selectedRole === "teacher" &&
-        !isFreeTeacherAccess
-      ) {
-        handleTeacherAccess(user);
-      }
+  questionsAuth.onAuthStateChanged(user => {
+    finishInitialSchoolAuth();
+    if (selectedRole === "teacher" && !schoolLoginInProgress && (user || !isFreeTeacherAccess)) {
+      handleTeacherAccess(user);
     }
-  );
+  }, finishInitialSchoolAuth);
 
+  schoolLoginForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (schoolLoginInProgress) return;
 
-  schoolLoginForm.addEventListener(
-    "submit",
-    async event => {
-
-            event.preventDefault();
-
-           currentTeacherName =
-        teacherName.value.trim();
-
-      currentTeacherTitle =
-        teacherTitle.value.trim();
-
-      if (!currentTeacherName) {
-
-        authError.textContent =
-          "Please enter your teacher name.";
-
-        authError.style.display =
-          "block";
-
-        return;
-      }
-
-      if (!currentTeacherTitle) {
-
-        authError.textContent =
-          "Please select your title.";
-
-        authError.style.display =
-          "block";
-
-        teacherTitleSelect.classList.add(
-          "open"
-        );
-
-        return;
-      }
-
-      const email =
-        schoolEmail.value.trim();
-
-      const password =
-        schoolPassword.value;
-
-      authError.style.display = "none";
-      authError.textContent = "";
-
-      schoolLoginBtn.disabled = true;
-      schoolLoginBtn.textContent =
-        "Checking...";
-
-
-      try {
-
-        await questionsAuth
-          .signInWithEmailAndPassword(
-            email,
-            password
-          );
-
-        schoolPassword.value = "";
-
-
-      } catch (error) {
-
-        console.error(
-          "Login failed:",
-          error
-        );
-
-        authError.textContent =
-          "Invalid email or password. Please check the login provided to your school.";
-
-        authError.style.display =
-          "block";
-
-
-      } finally {
-
-        schoolLoginBtn.disabled =
-          false;
-
-        schoolLoginBtn.textContent =
-          "Login";
-      }
+    const name = teacherName.value.trim();
+    const title = teacherTitle.value.trim();
+    if (!name || !title) {
+      authError.textContent = name ? "Please select your title." : "Please enter your teacher name.";
+      authError.style.display = "block";
+      if (name) teacherTitleSelect.classList.add("open");
+      return;
     }
-  );
 
+    authError.style.display = "none";
+    authError.textContent = "";
+    schoolLoginInProgress = true;
+    schoolLoginBtn.disabled = true;
+    schoolLoginBtn.textContent = "Checking...";
+
+    try {
+      const user = schoolProfileUser || (await questionsAuth.signInWithEmailAndPassword(
+        schoolEmail.value.trim(),
+        schoolPassword.value
+      )).user;
+      schoolPassword.value = "";
+      await handleTeacherAccess(user, {name, title});
+    } catch (error) {
+      if (selectedRole !== "teacher") return;
+      console.error("Login failed:", error);
+      authError.textContent = "Invalid email or password. Please check the login provided to your school.";
+      authError.style.display = "block";
+    } finally {
+      schoolLoginInProgress = false;
+      schoolLoginBtn.disabled = false;
+      schoolLoginBtn.textContent = schoolProfileUser ? "Continue" : "Login";
+    }
+  });
 
    teacherLogoutBtn.addEventListener(
     "click",
@@ -2094,7 +1855,7 @@ const schoolBrandName =
 
         mainPage.style.display = "none";
         roleGate.style.display = "none";
-        authGate.style.display = "flex";
+        showSchoolLoginForm();
 
         schoolEmail.value = "";
         schoolPassword.value = "";
@@ -2353,6 +2114,7 @@ if (qrSubtopicItems.length) {
   }
 
     function formatTeacherDisplayName() {
+      if (isFreeTeacherAccess) return complimentaryTeacherTitle;
       const name = currentTeacherName.trim();
       const title = currentTeacherTitle.trim();
       return /^(Mr\.|Ms\.|Mrs\.|Dr\.)$/.test(title)
@@ -2371,31 +2133,24 @@ if (qrSubtopicItems.length) {
            let text = "";
 
     if (selectedRole === "teacher") {
-
-      if (currentSchoolName) {
+      const address = formatTeacherDisplayName();
+      if (isFreeTeacherAccess) {
+        text += `Address Teacher As: ${address}\n` +
+          `Address the teacher as ${address} when appropriate in the reply.\n\n`;
+      } else {
         text +=
-          `School Name: ${currentSchoolName}\n`;
-      }
-
-      if (currentTeacherName) {
-
-        const teacherDisplayName =
-          formatTeacherDisplayName();
-
-        text +=
+          `School Name: ${currentSchoolName}\n` +
           `Teacher Name: ${currentTeacherName}\n` +
           `Teacher Title: ${currentTeacherTitle}\n` +
-          `Address Teacher As: ${teacherDisplayName}\n`;
+          `Address Teacher As: ${address}\n` +
+          `\nPERSONALISATION RULE:\n` +
+          `- You are assisting the teacher identified above.\n` +
+          `- Address the teacher naturally using the exact value given in "Address Teacher As".\n` +
+          `- Use the teacher's name naturally in the opening and when giving important direct guidance.\n` +
+          `- Do not repeat the teacher's name unnecessarily.\n` +
+          `- Use only the provided Teacher Name, Teacher Title and School Name.\n` +
+          `- Never invent or substitute another teacher name or school name.\n\n`;
       }
-
-           text +=
-        `\nPERSONALISATION RULE:\n` +
-        `- You are assisting the teacher identified above.\n` +
-        `- Address the teacher naturally using the exact value given in "Address Teacher As".\n` +
-        `- Use the teacher's name naturally in the opening and when giving important direct guidance.\n` +
-        `- Do not repeat the teacher's name unnecessarily.\n` +
-        `- Use only the provided Teacher Name, Teacher Title and School Name.\n` +
-        `- Never invent or substitute another teacher name or school name.\n\n`;
     }
 
         if (
@@ -4192,7 +3947,7 @@ async function openChatGPT(promptText) {
   role: selectedRole,
   school: currentSchoolName || "",
   teacher: currentTeacherName || "",
-  teacherTitle: currentTeacherTitle || ""
+  teacherTitle: isFreeTeacherAccess ? complimentaryTeacherTitle : currentTeacherTitle
 });
 
           if (qrSubtopicItems.length) quizParams.set("subtopics", getSelectedQrSubtopics().join("|"));
