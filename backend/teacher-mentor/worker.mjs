@@ -5,6 +5,7 @@ import "../../scimentra-mentor-contract.js";
 import "../../scimentra-lesson-player.js";
 import "../../scimentra-chalk-board.js";
 import "../../scimentra-video-contract.js";
+import "../../scimentra-free-chapters.js";
 import { ConnectionError, connectionReady, teacherIdentity, teacherAccount, connection, readTeacherKey, readTeacherConnection, geminiInteraction } from "./teacher-connection.mjs";
 import { generateText, ProviderError } from './gemini-api.mjs';
 import { settings, validateSettings, usage, ownUsage, lessonKey, savedLessons, failures, subject, subjectGuidance } from './mentor-services.mjs';
@@ -211,22 +212,24 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, HEAD, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview, X-Parent-Token, X-Tutor-Token, Range','Access-Control-Max-Age':'600',Vary:'Origin'}});
   let schoolAuthorization;
   const authorizeSchool = () => schoolAuthorization ??= authorize(request, env, fetcher);
+  const authorizeChapter = scope => {
+    if (!request.headers.has('Authorization') && globalThis.SCIMENTRA_FREE_ACCESS.isComplimentaryMentorScope(scope)) return;
+    return authorizeSchool();
+  };
   if(/^\/videos\/[a-f0-9]{32}\/(media|audio\/\d+)$/.test(path)){
     try{return await publicVideoMedia(request,env,origin);}catch(error){return json({message:error instanceof VideoError?error.message:'Saved video is unavailable.'},error.status||503,origin);}
   }
   if(path==='/videos'||path.startsWith('/videos/')){
     try{
-      const uid=await teacherIdentity(request,env,fetcher,authorizeSchool);
+      const uid=await teacherIdentity(request,env,fetcher,{allowParentAccount:true});
       if(!(await env.REQUEST_LIMIT.limit({key:'teacher-videos:'+uid})).success)fail(429,'Please wait a moment before refreshing video progress.');
-      if(request.method==='POST'&&path==='/videos'){
-        if(request.headers.get('X-Mentor-Preview')==='1')await requireAdmin(request,env,fetcher);else await authorizeSchool();
-        if(!(await env.GENERATION_LIMIT.limit({key:'video-create:'+uid})).success)fail(429,'Please wait a moment before creating another video.');
-      }
       const input=request.method==='POST'?await body(request):undefined;
-      if(path==='/videos'&&request.method==='POST'){
-        const config=await settings(env);if(config.subjects[subject(input?.subject)]===false)fail(403,'Teacher Mentor is disabled for this subject.');
-      }
-      return json(await videos(env,uid,path,request.method,input),200,origin);
+      const authorizeGeneration=async scope=>{
+        if(request.headers.get('X-Mentor-Preview')==='1')await requireAdmin(request,env,fetcher);else await authorizeChapter(scope);
+        if(!(await env.GENERATION_LIMIT.limit({key:'video-create:'+uid})).success)fail(429,'Please wait a moment before creating another video.');
+        const config=await settings(env);if(config.subjects[subject(scope.subject)]===false)fail(403,'Teacher Mentor is disabled for this subject.');
+      };
+      return json(await videos(env,uid,path,request.method,input,authorizeGeneration),200,origin);
     }catch(error){const known=error instanceof VideoError||error instanceof ServiceError||error instanceof ConnectionError;return json({message:known?error.message:'Saved video service is unavailable.'},known?error.status:503,origin);}
   }
   if(path==='/admin/textbook'||path==='/admin/textbook-book'){
@@ -315,14 +318,16 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     if (!env.LESSONS || !env.REQUEST_LIMIT || !env.GENERATION_LIMIT || !env.FIREBASE_PROJECT_ID) fail(503,'The lesson service is not configured yet.');
     if (env.IP_LIMIT && !(await env.IP_LIMIT.limit({key:'ip:'+(request.headers.get('CF-Connecting-IP') || 'unknown')})).success) fail(429,'Too many requests. Please try again shortly.');
     if (path==='/admin' || path==='/admin/preview' || request.headers.get('X-Mentor-Preview')==='1') teacher=await requireAdmin(request,env,fetcher);
-    else if (['/lesson','/question','/live-token','/illustration','/lessons'].includes(path)) {
-      if (['/lesson','/question','/live-token','/illustration'].includes(path) && request.method!=='POST') fail(405,'Use POST for lesson requests.');
-      // Preserve the existing approved-school access requirement.
-    }
+    const chapterRequest=['/lesson','/question','/live-token'].includes(path);
+    if (!teacher && (chapterRequest||path==='/illustration') && request.method!=='POST') fail(405,'Use POST for lesson requests.');
     let input;
     if (request.method==='POST') input=await body(request);
-    if (!teacher && ['/lesson','/question','/live-token','/illustration','/lessons'].includes(path)) await authorizeSchool();
-    if (!teacher) teacher=await teacherIdentity(request,env,fetcher,authorizeSchool);
+    if (!teacher && chapterRequest) await authorizeChapter(input);
+    if (!teacher && ['/illustration','/lessons'].includes(path)) await authorizeSchool();
+    if (!teacher) teacher=await teacherIdentity(request,env,fetcher,{
+      authorizeSchool,
+      allowParentAccount:chapterRequest||['/connection','/usage'].includes(path)
+    });
     if (!(await env.REQUEST_LIMIT.limit({key:'teacher:'+teacher})).success) fail(429,'Too many requests. Please try again shortly.');
     if (path==='/connection') {
       if (!(await env.REQUEST_LIMIT.limit({key:'teacher-connection:'+teacher})).success) fail(429,'Too many connection requests.');

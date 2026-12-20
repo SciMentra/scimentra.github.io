@@ -41,9 +41,12 @@ export async function accountRoles(env,uid){
   if(!env.TEACHER_DB)reject(503,'Account permissions are not configured.');
   return await env.TEACHER_DB.prepare('SELECT parent_allowed,teacher_allowed FROM mentor_account_roles WHERE uid=?').bind(uid).first();
 }
-export async function hasParentSelfRegistration(env, uid) {
+export async function canUseTeacherAsParent(env, uid, roles) {
+  if (roles.parent_allowed === 1) return true;
+  // The first Personal Tutor preview recorded both flags as 0 while sign-up was pending.
+  // Current registrations use another consent version, so a later suspension still applies.
   const row = await env.TEACHER_DB.prepare(
-    "SELECT 1 AS registered FROM parent_self_registrations WHERE uid = ? AND consent_version IN ('parent-preview-v1', 'parent-tutor-v1')"
+    "SELECT 1 AS registered FROM parent_self_registrations WHERE uid = ? AND consent_version = 'parent-preview-v1'"
   ).bind(uid).first();
   return row?.registered === 1;
 }

@@ -1,6 +1,6 @@
 // SciMentra complimentary teacher access: first chapters only.
 // Matches the chapter formats used by both the original and updated QR codes.
-window.SCIMENTRA_FREE_ACCESS = (() => {
+(typeof window === "undefined" ? globalThis : window).SCIMENTRA_FREE_ACCESS = (() => {
   const freeMathChapters = [
     ["6th Class", "Inroduction to Algebra"],
     ["7th Class", "Number System"],
@@ -68,8 +68,12 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
   ];
   const legacyClass7Worksheet = "States of Matter: Assimilation 2 (Subtopics: Pure Substances, Elements, Types of Elements, Physical Properties of Metals and Non-Metals, Metalloids, Radioactive Elements, Compounds)";
 
-  function isChemistrySampleFree(cls, chapter) {
-    const params = new URLSearchParams(window.location.search);
+  function hasSampleTopic(rule, topic) {
+    return !!topic && rule.subtopics.split(",").some(item => normalTopics(item) === normalTopics(topic));
+  }
+
+  function isChemistrySampleFree(cls, chapter, location, topic) {
+    const params = new URLSearchParams(location?.search);
     const match = chapter.match(/^(.*?)\s*(?::|\()\s*Assimilation\s*(\d+)\b/i);
     const embedded = chapter.match(/\(\s*Subtopics\s*:\s*(.*?)\)\s*$/i);
     const base = match ? match[1].trim() : (embedded ? chapter.slice(0, embedded.index).trim() : chapter);
@@ -82,7 +86,7 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
     // Class VII's printed worksheet retains its original Firestore key.
     // Accept only this exact worksheet alias, never other Assimilation 2 keys.
     if (cls === normal("7th Class") &&
-        window.location.pathname.endsWith("/scimentra-book-learning-support.html") &&
+        location?.pathname?.endsWith("/scimentra-book-learning-support.html") &&
         normal(chapter) === normal(legacyClass7Worksheet) &&
         normal(params.get("displayChapter")) === normal("States of Matter: Assimilation 1") &&
         normalTopics(separate) === normalTopics(rule.subtopics)) {
@@ -93,10 +97,10 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
     // Class VIII contains a single assimilation, also encoded as a bare title.
     if (cls === normal("8th Class") && normal(chapter) === normal(rule.chapter)) return true;
     const topics = separate || (embedded ? embedded[1] : "");
-    return !!topics && normalTopics(topics) === normalTopics(rule.subtopics);
+    return topics ? normalTopics(topics) === normalTopics(rule.subtopics) : hasSampleTopic(rule, topic);
   }
 
-  function isTeacherChapterFree(context = {}) {
+  function isTeacherChapterFree(context = {}, location = typeof window === "undefined" ? undefined : window.location, selectedTopic = "") {
     const cls = normal(context.className || context.class);
     const board = normal(context.board);
     const subject = normal(context.subject);
@@ -111,7 +115,7 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
     }
 
     if (subject === normal("Chemistry IIT & NEET")) {
-      return isChemistrySampleFree(cls, chapter);
+      return isChemistrySampleFree(cls, chapter, location, selectedTopic);
     }
 
     if (subject !== normal("Physics IIT & NEET")) return false;
@@ -138,13 +142,17 @@ window.SCIMENTRA_FREE_ACCESS = (() => {
 
     // For older QR codes without an assimilation label, verify their
     // exact first-assimilation subtopics to avoid freeing Assimilation 2.
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(location?.search);
     const separate = params.get("subtopics") || params.get("subtopic") || "";
     const embedded = chapter.match(/\(\s*Subtopics\s*:\s*(.*?)\)\s*$/i);
     const topics = separate || (embedded ? embedded[1] : "");
 
-    return !!topics && normalTopics(topics) === normalTopics(rule.subtopics);
+    return topics ? normalTopics(topics) === normalTopics(rule.subtopics) : hasSampleTopic(rule, selectedTopic);
   }
 
-  return { isTeacherChapterFree };
+  function isComplimentaryMentorScope(scope) {
+    return !!scope?.subtopic && isTeacherChapterFree(scope, null, scope.subtopic);
+  }
+
+  return { isTeacherChapterFree, isComplimentaryMentorScope };
 })();
