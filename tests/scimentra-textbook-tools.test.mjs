@@ -191,7 +191,7 @@ test('quiz copies the matching textbook theory and exact question counts before 
  assert.match(copied[0],/base the questions and answer explanations on its definitions, concepts, formulas/);
  assert.match(copied[0],/Write fresh questions/);
  assert.match(copied[0],/The textbook theory for Roman Numerals/);
- assert.match(copied[0],/Gemini's built-in INTERACTIVE QUIZ/);
+ assert.match(copied[0],/Gemini's built-in interactive quiz/i);
 });
 
 test('if copying fails, quiz keeps the full prompt available with a direct Gemini link',async()=>{

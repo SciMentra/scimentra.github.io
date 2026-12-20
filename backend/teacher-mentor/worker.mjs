@@ -209,15 +209,17 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   if(!origin&&/^\/videos\/[a-f0-9]{32}\/media$/.test(path)&&['GET','HEAD'].includes(request.method))origin=allowed[0]||'';
   if (!origin || !allowed.includes(origin)) return json({message:'Origin is not allowed.'},403);
   if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, HEAD, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview, X-Parent-Token, X-Tutor-Token, Range','Access-Control-Max-Age':'600',Vary:'Origin'}});
+  let schoolAuthorization;
+  const authorizeSchool = () => schoolAuthorization ??= authorize(request, env, fetcher);
   if(/^\/videos\/[a-f0-9]{32}\/(media|audio\/\d+)$/.test(path)){
     try{return await publicVideoMedia(request,env,origin);}catch(error){return json({message:error instanceof VideoError?error.message:'Saved video is unavailable.'},error.status||503,origin);}
   }
   if(path==='/videos'||path.startsWith('/videos/')){
     try{
-      const uid=await teacherIdentity(request,env,fetcher);
+      const uid=await teacherIdentity(request,env,fetcher,authorizeSchool);
       if(!(await env.REQUEST_LIMIT.limit({key:'teacher-videos:'+uid})).success)fail(429,'Please wait a moment before refreshing video progress.');
       if(request.method==='POST'&&path==='/videos'){
-        if(request.headers.get('X-Mentor-Preview')==='1')await requireAdmin(request,env,fetcher);else await authorize(request,env,fetcher);
+        if(request.headers.get('X-Mentor-Preview')==='1')await requireAdmin(request,env,fetcher);else await authorizeSchool();
         if(!(await env.GENERATION_LIMIT.limit({key:'video-create:'+uid})).success)fail(429,'Please wait a moment before creating another video.');
       }
       const input=request.method==='POST'?await body(request):undefined;
@@ -239,7 +241,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   if(path==='/textbook/context'||path==='/textbook/availability'){
     try{
       if(request.method!=='POST')fail(405,'Use POST to select textbook content.');
-      return json(await textbookAccess({request,env,C,input:await body(request,32768),fetcher,authorizeSchool:authorize,availability:path.endsWith('/availability')}),200,origin);
+      return json(await textbookAccess({request,env,C,input:await body(request,32768),fetcher,authorizeSchool,availability:path.endsWith('/availability')}),200,origin);
     }catch(error){const known=error instanceof TextbookError||error instanceof ParentError||error instanceof ConnectionError||error instanceof ServiceError;return json({message:known?error.message:'The textbook service is temporarily unavailable. Please retry.'},known?error.status:503,origin);}
   }
   // Parent-owned student connections have an independent, fail-closed route.
@@ -319,8 +321,8 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     }
     let input;
     if (request.method==='POST') input=await body(request);
-    if (!teacher && ['/lesson','/question','/live-token','/illustration','/lessons'].includes(path)) await authorize(request,env,fetcher);
-    if (!teacher) teacher=await teacherIdentity(request,env,fetcher);
+    if (!teacher && ['/lesson','/question','/live-token','/illustration','/lessons'].includes(path)) await authorizeSchool();
+    if (!teacher) teacher=await teacherIdentity(request,env,fetcher,authorizeSchool);
     if (!(await env.REQUEST_LIMIT.limit({key:'teacher:'+teacher})).success) fail(429,'Too many requests. Please try again shortly.');
     if (path==='/connection') {
       if (!(await env.REQUEST_LIMIT.limit({key:'teacher-connection:'+teacher})).success) fail(429,'Too many connection requests.');
