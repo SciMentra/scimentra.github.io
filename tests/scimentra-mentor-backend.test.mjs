@@ -233,12 +233,30 @@ test('Flash-Lite diagnostic uses fixed model and never stores the key',async()=>
   assert.equal(JSON.stringify([...f.credentials]),before);
 });
 
-test('connection saves the verified generation route inside encrypted teacher credentials',async()=>{
-  const f=await fixture();f.env.GEMINI_MODEL='gemini-3.5-flash-lite';f.env.GEMINI_API_ROUTE='generateContent';
+test('connection reaches Flash-Lite before its deadline and saves only the working route',async t=>{
+  t.mock.timers.enable({apis:['Date']});
+  const f=await fixture();
+  f.env.GEMINI_MODEL='gemini-3.8-flash';f.env.GEMINI_FALLBACK_MODEL='gemini-3.6-flash';
+  f.env.GEMINI_EXTRA_MODELS='gemini-3.5-flash-lite';f.env.GEMINI_API_ROUTE='generateContent';
   const key='AQ.PrivateRouteTestKey123456789abcdef';
-  const fetcher=(url,init)=>url.includes('identitytoolkit')?f.fetcher(url,init):Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'OK'}]}}]});
+  const attempts=[];
+  const fetcher=async(url,init)=>{
+    if(url.includes('identitytoolkit'))return f.fetcher(url,init);
+    const model=/\/models\/([^:]+):generateContent$/.exec(url)?.[1];
+    const {generationConfig}=JSON.parse(init.body);
+    assert.equal(init.headers['x-goog-api-key'],key);
+    assert.equal(f.credentials.has('teacher-route'),false);
+    attempts.push([model,generationConfig.thinkingConfig.thinkingLevel]);
+    if(model!=='gemini-3.5-flash-lite'){
+      t.mock.timers.tick(15000);
+      if(model==='gemini-3.8-flash')return new Response(null,{status:503});
+      throw new DOMException('probe timed out','TimeoutError');
+    }
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'OK'}]}}]});
+  };
   const result=await handle(connectionRequest('POST','teacher-route',key),f.env,{},fetcher);
   assert.equal(result.status,200);assert.equal((await result.json()).api,'generateContent');
+  assert.deepEqual(attempts,[['gemini-3.8-flash','low'],['gemini-3.6-flash','minimal'],['gemini-3.5-flash-lite','minimal']]);
   const {readTeacherConnection}=await import('../backend/teacher-mentor/teacher-connection.mjs');
   const stored=await readTeacherConnection('teacher-route',f.env);
   assert.equal(stored.apiKey,key);assert.deepEqual(stored.route,{model:'gemini-3.5-flash-lite',api:'generateContent'});assert.doesNotMatch(JSON.stringify(f.credentials.get('teacher-route')),/PrivateRouteTestKey/);
