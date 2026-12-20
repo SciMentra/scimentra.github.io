@@ -334,8 +334,8 @@ test('shared Firebase role grants separate parent-only, dual-role and legacy tea
   const teacherReq=uid=>new Request('https://mentor.test/connection',{headers:{...headers,'X-Teacher-Token':token(true,uid)}});
   for(const uid of ['parent-only','dual']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).vaultReady,true);}
   for(const uid of ['disabled','unregistered']){const result=await handle(req(uid),f.env,{},f.fetcher);assert.equal(result.status,200);assert.equal((await result.json()).approvalRequired,false);}
-  for(const uid of ['parent-only','disabled'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,403);
-  for(const uid of ['dual','test-teacher'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,200);
+  assert.equal((await handle(teacherReq('disabled'),f.env,{},f.fetcher)).status,403);
+  for(const uid of ['parent-only','dual','test-teacher'])assert.equal((await handle(teacherReq(uid),f.env,{},f.fetcher)).status,200);
   const crossHeader=new Request('https://mentor.test/parent/connection',{headers:{...headers,'X-Teacher-Token':token(true,'dual')}});
   assert.equal((await handle(crossHeader,f.env,{},f.fetcher)).status,401);
   f.env.PARENT_ROLE_CHECKS='0';
@@ -366,6 +366,15 @@ test('parents connect directly, including pending registrations, while teacher a
   };
   const req=(uid,path='/parent/connection',data)=>new Request('https://mentor.test'+path,{method:data?'POST':'GET',headers:{...headers,'X-Parent-Token':token(true,uid)},...(data?{body:JSON.stringify(data)}:{})});
   const status=async uid=>{const r=await handle(req(uid),f.env,{},fetcher);assert.equal(r.status,200);return r.json();};
+  const teacherReq=(uid,{schoolToken,path='/connection',data}={})=>new Request('https://mentor.test'+path,{
+    method:data?'POST':'GET',
+    headers:{...headers,'X-Teacher-Token':token(true,uid),...(schoolToken?{Authorization:'Bearer '+schoolToken}:{})},
+    ...(data?{body:JSON.stringify(data)}:{})
+  });
+  const schoolToken=token();
+  assert.equal((await handle(teacherReq('pending',{schoolToken}),f.env,{},f.fetcher)).status,200);
+  assert.equal((await handle(teacherReq('approved',{schoolToken}),f.env,{},f.fetcher)).status,200);
+  assert.equal((await handle(teacherReq('blocked',{schoolToken}),f.env,{},f.fetcher)).status,403);
   const registration={guardianDeclaration:true,consentVersion:'parent-preview-v1'};
   const setup={accountId:'a'.repeat(32),apiToken:'parent_own_test_token_123456789',guardianConsent:true,costConsent:true};
   for(const uid of ['new-parent','pending','test-teacher','dual']){
@@ -392,31 +401,24 @@ test('parents connect directly, including pending registrations, while teacher a
   assert.equal(db.prepare('SELECT registered_at FROM parent_self_registrations WHERE uid=?').get('pending').registered_at,'2026-12-16');
   const session=await handle(req('new-parent','/parent/tutor/session',{...scope,language:'English',subtopics:[scope.subtopic],guardianConsent:true,costConsent:true}),f.env,{},fetcher);
   assert.equal(session.status,200);assert.match((await session.json()).token,/^[a-f0-9]{64}$/);
-  const teacherReq=(uid,{schoolToken,path='/connection',data}={})=>new Request('https://mentor.test'+path,{
-    method:data?'POST':'GET',
-    headers:{...headers,'X-Teacher-Token':token(true,uid),...(schoolToken?{Authorization:'Bearer '+schoolToken}:{})},
-    ...(data?{body:JSON.stringify(data)}:{})
-  });
-  const schoolToken=token();
-  const beforeSchool=await handle(teacherReq('new-parent'),f.env,{},f.fetcher);
-  assert.equal(beforeSchool.status,403);
-  assert.match((await beforeSchool.json()).message,/School Login/);
+  const beforeSchool=await handle(teacherReq('new-parent',{path:'/lesson',data:scope}),f.env,{},f.fetcher);
+  assert.equal(beforeSchool.status,401);
+  assert.match((await beforeSchool.json()).message,/approved school account/);
   assert.equal((await handle(teacherReq('test-teacher'),f.env,{},f.fetcher)).status,200);
-  assert.equal((await handle(teacherReq('approved',{schoolToken}),f.env,{},f.fetcher)).status,403);
   const inactiveSchool=(url,init)=>url.includes('firestore.googleapis.com')
     ?Response.json({fields:{active:{booleanValue:false}}}):f.fetcher(url,init);
-  assert.equal((await handle(teacherReq('new-parent',{schoolToken}),f.env,{},inactiveSchool)).status,403);
-  assert.equal((await handle(teacherReq('new-parent',{schoolToken:token(true,'new-parent')}),f.env,{},f.fetcher)).status,401);
+  assert.equal((await handle(teacherReq('new-parent',{schoolToken,path:'/lesson',data:scope}),f.env,{},inactiveSchool)).status,403);
+  assert.equal((await handle(teacherReq('new-parent',{schoolToken:token(true,'new-parent'),path:'/lesson',data:scope}),f.env,{},f.fetcher)).status,401);
   const parentAsTeacher=new Request('https://mentor.test/connection',{
     headers:{...headers,'X-Parent-Token':token(true,'new-parent'),Authorization:'Bearer '+schoolToken}
   });
   assert.equal((await handle(parentAsTeacher,f.env,{},f.fetcher)).status,401);
   assert.equal((await handle(teacherReq('new-parent',{schoolToken,path:'/admin'}),f.env,{},f.fetcher)).status,403);
 
-  const connectTeacher=await handle(teacherReq('new-parent',{schoolToken,data:{apiKey:'test-gemini-key-for-teacher'}}),f.env,{},f.fetcher);
+  const connectTeacher=await handle(teacherReq('new-parent',{data:{apiKey:'test-gemini-key-for-teacher'}}),f.env,{},f.fetcher);
   assert.equal(connectTeacher.status,200);
   assert.equal((await connectTeacher.json()).connected,true);
-  const teacherConnection=await handle(teacherReq('new-parent',{schoolToken}),f.env,{},f.fetcher);
+  const teacherConnection=await handle(teacherReq('new-parent'),f.env,{},f.fetcher);
   assert.equal(teacherConnection.status,200);
   assert.equal((await teacherConnection.json()).connected,true);
   assert.equal((await status('new-parent')).tutorConnected,true);
@@ -424,6 +426,31 @@ test('parents connect directly, including pending registrations, while teacher a
   const dualLesson=await handle(teacherReq('new-parent',{schoolToken,path:'/lesson',data:scope}),f.env,{},f.fetcher);
   assert.equal(dualLesson.status,200);
   assert.equal(f.calls.filter(call=>call.url.includes('firestore.googleapis.com')).length,1);
+
+  const sample={...scope,className:'8th Class',chapter:'Exponents & Powers; Square Roots & Cube Roots',subtopic:'Laws of Exponents'};
+  const jobs=new Map(),videoRequests=[];
+  f.env.VIDEO_BROWSER={};
+  f.env.VIDEO_JOBS={idFromName:id=>id,get:id=>({async fetch(url,init){
+    const path=new URL(url).pathname;
+    videoRequests.push(path);
+    if(path==='/create')jobs.set(id,JSON.parse(init.body));
+    const job=jobs.get(id);
+    return job?Response.json(job):Response.json({message:'Video not found.'},{status:404});
+  }})};
+  const blockedVideo=await handle(teacherReq('new-parent',{path:'/videos',data:scope}),f.env,{},f.fetcher);
+  assert.equal(blockedVideo.status,401);
+  assert.deepEqual(videoRequests,[]);
+  f.calls.length=0;
+  const sampleVideo=await handle(teacherReq('new-parent',{path:'/videos',data:sample}),f.env,{},f.fetcher);
+  assert.equal(sampleVideo.status,200);
+  const job=await sampleVideo.json();
+  assert.equal(job.scope.chapter,sample.chapter);
+  assert.ok(f.calls.every(call=>!call.url.includes('firestore.googleapis.com')));
+  assert.equal((await handle(teacherReq('blocked',{path:'/videos',data:sample}),f.env,{},f.fetcher)).status,403);
+  const paidId='b'.repeat(32);
+  jobs.set(paidId,{scope});
+  assert.equal((await handle(teacherReq('new-parent',{path:'/videos/'+paidId+'/retry',data:{}}),f.env,{},f.fetcher)).status,401);
+  assert.equal(videoRequests.includes('/retry'),false);
   for(let i=0;i<2;i++)assert.equal((await handle(req('new-parent','/parent/register',registration),f.env,{},fetcher)).status,200);
   assert.deepEqual(role('new-parent'),{parent_allowed:1,teacher_allowed:0});
   assert.equal((await handle(req('blocked','/parent/register',registration),f.env,{},fetcher)).status,403);
@@ -433,6 +460,18 @@ test('parents connect directly, including pending registrations, while teacher a
   assert.equal((await handle(req('pending','/parent/tutor/connect',setup),f.env,{},fetcher)).status,403);
   assert.equal((await handle(teacherReq('pending',{schoolToken}),f.env,{},f.fetcher)).status,403);
   assert.equal(providerCalls.length,8);
+});
+
+test('complimentary Teacher Mentor scope matches the published sample chapters',()=>{
+  const sample=globalThis.SCIMENTRA_FREE_ACCESS.isComplimentaryMentorScope;
+  const physics={...scope,subject:'Physics IIT & NEET',chapter:'Units and Measurements',subtopic:'Physical Quantity and its Types'};
+  assert.equal(sample(physics),true);
+  assert.equal(sample({...physics,chapter:'Units and Measurements: Assimilation 1'}),true);
+  assert.equal(sample({...physics,chapter:'Units and Measurements: Assimilation 2'}),false);
+  assert.equal(sample({...physics,subtopic:'Dimensional Analysis'}),false);
+  assert.equal(sample({...physics,board:'Another Board'}),false);
+  assert.equal(sample({...physics,subject:'Biology NEET'}),false);
+  assert.equal(sample({...physics,subject:'Chemistry IIT & NEET',chapter:'Nature of Chemistry: Assimilation 1'}),true);
 });
 
 test('teacher lesson generation and review explicitly require grade-specific Foundation teaching and solved Main and Advanced applications',async()=>{

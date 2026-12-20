@@ -63,6 +63,26 @@ test('creation persists through a server restart, saves before 100%, and isolate
   const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);
   assert.equal(saved.manifest.voice.engine,'gemini-live');assert.deepEqual(saved.manifest.voice,saved.currentVoice);
 });
+test('a dual-use account can render its approved video, and an account suspension stops rendering',async()=>{
+  const f=fixture();
+  let parentAllowed=1;
+  f.env.PARENT_ROLE_CHECKS='1';
+  const prepare=f.env.TEACHER_DB.prepare;
+  f.env.TEACHER_DB.prepare=sql=>{
+    if(sql.includes('mentor_account_roles'))return {bind:()=>({first:async()=>({parent_allowed:parentAllowed,teacher_allowed:0})})};
+    return prepare(sql);
+  };
+  await f.request('/create',f.uid,f.job);
+  await f.core.alarm();
+  assert.equal((await (await f.request('/status')).json()).status,'voice');
+  await f.core.alarm();
+  assert.equal(f.calls.length,1);
+  parentAllowed=0;
+  await f.core.alarm();
+  const stopped=await (await f.request('/status')).json();
+  assert.equal(stopped.status,'failed');
+  assert.match(stopped.message,/no longer authorised/);
+});
 test('updating a saved teacher voice reuses the reviewed lesson and never mixes legacy narration',async()=>{
   const f=fixture({lesson:async()=>{throw Error('The existing reviewed lesson must be reused.');}});
   await f.request('/create',f.uid,{...f.job,sourceLesson:lesson});await f.core.alarm();

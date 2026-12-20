@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
-<script src="scimentra-free-chapters.js?v=20261122-assimilation-fix"></script>
+<script src="scimentra-free-chapters.js?v=20261220"></script>
 
   <style>
     :root{
@@ -4226,7 +4226,7 @@ async function openChatGPT(promptText) {
             displayName: formatTeacherDisplayName(),
             schoolName: currentSchoolName,
             signedInSchoolName: !isFreeTeacherAccess && questionsAuth.currentUser ? currentSchoolName : "",
-            getIdToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
+            getIdToken: async () => !isFreeTeacherAccess && questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
           });
           return;
         }

@@ -1,6 +1,6 @@
 import {approvedTextbook} from './textbook-content.mjs';
 import {readTeacherConnection} from './teacher-connection.mjs';
-import {accountRoles} from './parent-connection.mjs';
+import {accountRoles,canUseTeacherAsParent} from './parent-connection.mjs';
 import {captureNarration,stretchPCM,voiceProfile,VOICE_REVISION,TeacherVoiceError} from './teacher-voice.mjs';
 
 const V=()=>globalThis.SciMentraVideoContract;
@@ -42,7 +42,7 @@ async function rpc(env,id,path,uid,data){
   const response=await object(env,id).fetch('https://video.internal'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json','X-Video-Owner':uid},...(data?{body:JSON.stringify(data)}:{})});
   const value=await response.json();if(!response.ok)fail(response.status,value.message||'Video request failed.');return value;
 }
-export async function videos(env,uid,path,method,input){
+export async function videos(env,uid,path,method,input,authorizeGeneration){
   if(!env.VIDEO_JOBS||!env.VIDEO_BROWSER)fail(503,'Saved video creation is not configured yet.');
   const database=await db(env);
   if(path==='/videos'&&method==='GET'){
@@ -50,7 +50,9 @@ export async function videos(env,uid,path,method,input){
     return {videos:rows.map(row=>videoStatus({...row,scope:JSON.parse(row.scope)}))};
   }
   if(path==='/videos'&&method==='POST'){
-    const scope=C().scope(input),reference=await approvedTextbook(env,C(),scope),sourceRevision=reference?.revision||null;
+    const scope=C().scope(input);
+    await authorizeGeneration?.(scope);
+    const reference=await approvedTextbook(env,C(),scope),sourceRevision=reference?.revision||null;
     const scopeKey=await hash(C().key(scope)+'|video:'+V().revision+(sourceRevision?'|source:'+sourceRevision:''));
     const existing=await database.prepare('SELECT * FROM mentor_videos WHERE uid=? AND scopeKey=? AND status NOT IN (\'failed\',\'cancelled\') ORDER BY createdAt DESC LIMIT 1').bind(uid,scopeKey).first();
     if(existing&&input.regenerate!==true)return await rpc(env,existing.id,'/status',uid);
@@ -69,6 +71,10 @@ export async function videos(env,uid,path,method,input){
   const [,id,action]=match;
   if(!idOK(id))fail(404,'Video not found.');
   if(method!==(action&&action!=='manifest'?'POST':'GET'))fail(405,'Unsupported video request.');
+  if(action==='retry'&&authorizeGeneration){
+    const saved=await rpc(env,id,'/status',uid);
+    await authorizeGeneration(saved.scope);
+  }
   return await rpc(env,id,'/'+(action||'status'),uid,input||undefined);
 }
 function from64(value){const raw=atob(value),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;}
@@ -152,7 +158,10 @@ export class VideoJobCore{
     try{
       if(!job)return;if(['ready','failed','cancelled'].includes(job.status)){await index(this.env,job);return;}
       if(job.plan&&job.voiceProfile?.revision!==VOICE_REVISION){job.plan=V().plan(job.plan.lesson,job.scope);job.durations=[];job.progress=5;job.voiceProfile=voiceProfile(this.env);await this.checkpoint(job);}
-      const roles=await accountRoles(this.env,job.uid);if(roles&&roles.teacher_allowed!==1)fail(403,'This account is no longer authorised for Teacher Mentor.');
+      const roles=await accountRoles(this.env,job.uid);
+      if(roles&&roles.teacher_allowed!==1&&!(await canUseTeacherAsParent(this.env,job.uid,roles))){
+        fail(403,'This account is no longer authorised for Teacher Mentor.');
+      }
       if(!job.plan){
         await this.checkpoint(job,{status:'lesson'});const lesson=job.sourceLesson||await this.services.lesson(job.scope,job.uid,this.env,this.controller.signal,job.textbookReference||null);const plan=V().plan(lesson,job.scope);await this.checkpoint(job,{plan,durations:[],voiceProfile:voiceProfile(this.env),textbookReference:null,status:'voice',progress:5});
       }else if(job.durations.length<job.plan.sections.length){
