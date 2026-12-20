@@ -4,9 +4,11 @@ export const textModels = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-f
 export class ProviderError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
-export function routes(env, preferred) {
+export function routes(env, preferred, connectionCheck = false) {
   const models = [...new Set([preferred?.model, env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL, ...(String(env.GEMINI_EXTRA_MODELS || (textModels.includes(env.GEMINI_MODEL)?'gemini-3.5-flash-lite':'')).split(','))].filter(Boolean))];
   const choices = models.flatMap(model => [{model, api:'generateContent'}, ...(model.includes('flash-lite') ? [] : [{model,api:'interactions'}])]);
+  // Probe each model once before retesting a model on another API.
+  if (connectionCheck) choices.sort((a, b) => Number(a.api === 'interactions') - Number(b.api === 'interactions'));
   if (preferred && ['generateContent','interactions'].includes(preferred.api) && models.includes(preferred.model)) choices.unshift(preferred);
   return choices.filter((r,i,a) => a.findIndex(x=>x.model===r.model && x.api===r.api)===i).slice(0,6);
 }
@@ -19,15 +21,16 @@ export function extractText(result, api) {
   if (result.status !== 'completed') throw new ProviderError(502, 'Gemini did not complete the answer.');
   return (result.steps || []).filter(s=>s.type==='model_output').flatMap(s=>s.content || []).filter(p=>p.type==='text').map(p=>p.text).join('').trim() || result.output_text || '';
 }
-export async function callRoute(env, fetcher, key, route, {input, system='', schema, maxOutputTokens=12000}, timeout=30000) {
+export async function callRoute(env, fetcher, key, route, {input, system='', schema, maxOutputTokens=12000, connectionCheck=false}, timeout=30000) {
   const headers={'Content-Type':'application/json','x-goog-api-key':key};
+  const thinkingLevel=connectionCheck&&textModels.includes(route.model)?(route.model==='gemini-3.8-flash'?'low':'minimal'):null;
   let url, payload;
   if (route.api==='generateContent') {
     url=root+'/models/'+encodeURIComponent(route.model)+':generateContent';
-    payload={contents:[{role:'user',parts:[{text:input}]}], ...(system?{systemInstruction:{parts:[{text:system}]}}:{}),generationConfig:{maxOutputTokens,...(schema?{responseMimeType:'application/json',responseJsonSchema:schema}:{})}};
+    payload={contents:[{role:'user',parts:[{text:input}]}], ...(system?{systemInstruction:{parts:[{text:system}]}}:{}),generationConfig:{maxOutputTokens,...(thinkingLevel?{thinkingConfig:{thinkingLevel}}:{}),...(schema?{responseMimeType:'application/json',responseJsonSchema:schema}:{})}};
   } else {
     url=root+'/interactions'; headers['Api-Revision']=env.GEMINI_API_REVISION || '2026-05-20';
-    payload={model:route.model,input,store:false,...(system?{system_instruction:system}:{}),...(schema?{response_format:{type:'text',mime_type:'application/json',schema}}:{})};
+    payload={model:route.model,input,store:false,...(thinkingLevel?{generation_config:{thinking_level:thinkingLevel}}:{}),...(system?{system_instruction:system}:{}),...(schema?{response_format:{type:'text',mime_type:'application/json',schema}}:{})};
   }
   let response;
   try { response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)}); }
@@ -43,17 +46,18 @@ export async function callRoute(env, fetcher, key, route, {input, system='', sch
 }
 export async function generateText(env, fetcher, key, options, preferred, budget=60000) {
   const end=Date.now()+budget; let last;const attempts=[];
-  const choices=routes(env,preferred);
+  const choices=routes(env,preferred,options.connectionCheck);
+  const shortTimeout=options.connectionCheck?15000:20000;
   for (let i=0;i<choices.length && Date.now()<end;i++) {
     // A structured visual lesson is much larger than the short connection probe.
     // Long structured lessons need a meaningful per-attempt budget. Do not start
     // another large request with only a few seconds left.
     const remaining=end-Date.now();if(i>0&&options.schema&&remaining<20000)break;
-    const routeTimeout=options.schema?90000:20000;
+    const routeTimeout=options.schema?90000:shortTimeout;
     try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(routeTimeout,Math.max(1,end-Date.now()))); }
     catch(error) {
       last=error;
-      attempts.push(choices[i].model+' '+choices[i].api+': '+error.status);
+      attempts.push(choices[i].model+' '+choices[i].api+': '+(error.timedOut?'timed out':error.status));
       // Credential, permission and quota errors need a teacher/project decision, never a model loop.
       if ([401,402,403,429].includes(error.status)) throw error;
       if (![400,404,408,500,502,503,504].includes(error.status)) throw error;

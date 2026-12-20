@@ -126,7 +126,7 @@ export async function connection(request, env, uid, fetcher, parseBody) {
   // Test the configured model with the teacher's key; this is a small billable/quota-consuming request if their project is paid.
   let verifiedRoute=null, response;
   if (textModels.includes(env.GEMINI_MODEL) || env.GEMINI_API_ROUTE === 'generateContent') {
-    try { verifiedRoute=(await generateText(env,fetcher,key,{input:'Reply with OK only.',maxOutputTokens:1024},null,55000)).route; }
+    try { verifiedRoute=(await generateText(env,fetcher,key,{input:'Reply with OK only.',maxOutputTokens:1024,connectionCheck:true},null,55000)).route; }
     catch(error) { reject(error.status===429?429:error.status>=500?503:400,error.message); }
   } else response = await geminiInteraction(env,fetcher,key,{input:"Reply with OK only."},20000);
   if (response && !response.ok) {
