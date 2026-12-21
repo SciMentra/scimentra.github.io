@@ -1577,6 +1577,19 @@ authError.textContent = "";
     chapter: firstParam(["chapter", "ch"])
   };
 
+  // Biology textbooks use different presentation labels and omit multiple-correct
+  // and numerical question types. Keep all Firestore level/type keys unchanged.
+  const IS_BIOLOGY = BOOK_CONTEXT.subject === "Biology NEET";
+  if (IS_BIOLOGY) {
+    LEVEL_LABELS["Level 2"] = "Foundation Application";
+    LEVEL_LABELS["Level 3"] = "Foundation Mastery";
+    for (const level of Object.keys(LEVEL_TYPES)) {
+      LEVEL_TYPES[level] = LEVEL_TYPES[level]
+        .filter(item => item.value !== "MCQ (Multiple)" && item.value !== "Numerical")
+        .map(item => item.value === "MCQ (Single)" ? { ...item, label: "MCQ" } : item);
+    }
+  }
+
   const infoClass = document.getElementById("info-class");
   const infoBoard = document.getElementById("info-board");
   const infoSubject = document.getElementById("info-subject");
@@ -1612,6 +1625,16 @@ authError.textContent = "";
 
   const typeMenu =
     document.getElementById("type-menu");
+
+  // Keep native and custom dropdown labels in sync with the subject.
+  for (const option of levelSelect.options) {
+    if (LEVEL_LABELS[option.value]) option.textContent = LEVEL_LABELS[option.value];
+  }
+  levelMenu.querySelectorAll(".modern-select-option").forEach(option => {
+    const label = LEVEL_LABELS[option.dataset.value];
+    const text = option.querySelector("span");
+    if (label && text) text.textContent = label;
+  });
 
   infoClass.textContent = BOOK_CONTEXT.className || "Not provided";
   infoBoard.textContent = BOOK_CONTEXT.board || "Not provided";
@@ -1694,6 +1717,7 @@ authError.textContent = "";
     }
 
     if (
+      (IS_BIOLOGY && t === "mcq") ||
       t === "mcq (single)" ||
       t === "mcq single" ||
       t.includes("single correct")
@@ -1746,7 +1770,7 @@ authError.textContent = "";
                data-id="${escapeAttribute(docId)}">
         <div class="question-meta">
           Q${number} &nbsp;•&nbsp; ${escapeHtml(LEVEL_LABELS[data.difficulty || data.level] || data.difficulty || data.level || "")}
-          &nbsp;•&nbsp; ${escapeHtml(normalizedType)}
+          &nbsp;•&nbsp; ${escapeHtml(IS_BIOLOGY ? ((LEVEL_TYPES[data.difficulty || data.level] || []).find(item => item.value === normalizedType)?.label || normalizedType) : normalizedType)}
         </div>
         <div class="question-text">${bodyHtml}</div>
         <button type="button" class="ask-ai-btn">${selectedRole === "student" ? "💡 Get a Hint" : "💡 Explain It"}</button>
