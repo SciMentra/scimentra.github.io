@@ -8,6 +8,14 @@
     ["9th Class", "Theory of Numbers - Basics"]
   ];
 
+  // Biology sample edition: one complete first chapter per class.
+  const freeBiologyChapters = [
+    ["6th Class", "Nutrition in Plants"],
+    ["7th Class", "Living World"],
+    ["8th Class", "Biological Classification"],
+    ["9th Class", "Origin & Evolution (Evolution)"]
+  ];
+
   const firstPhysicsAssimilations = [
     {
       className: "6th Class",
@@ -110,6 +118,12 @@
 
     if (subject === normal("Math IIT")) {
       return freeMathChapters.some(([c, title]) =>
+        cls === normal(c) && normal(chapter) === normal(title)
+      );
+    }
+
+    if (subject === normal("Biology NEET")) {
+      return freeBiologyChapters.some(([c, title]) =>
         cls === normal(c) && normal(chapter) === normal(title)
       );
     }
