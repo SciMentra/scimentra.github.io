@@ -1942,7 +1942,14 @@ const topicInput =
 
 // Parse subheadings from modern and older QR destinations.
 const qrSubtopics = firstParam(["subtopics", "subtopic"]);
+const qrDisplayChapter = firstParam(["displayChapter"], TEACHER_CONTEXT.chapter);
 function parseQrSubtopics(raw) {
+  // Explicit newline-delimited textbook headings preserve punctuation within each heading.
+  if (firstParam(["subtopicsFormat"]) === "lines") {
+    const seen = new Set();
+    return String(raw || "").split(/\r\n|\r|\n/).map(item => item.trim())
+      .filter(item => { const key = item.toLowerCase(); if (!item || seen.has(key)) return false; seen.add(key); return true; });
+  }
   const source = String(raw || "").replace(/\\r\\n|\\n|\\r/g, "\n")
     .replace(/\r\n?/g, "\n").replace(/<br\s*\/?>/gi, "\n")
     .replace(/\s*(?:\||;|•|●|▪)\s*/g, "\n")
@@ -2093,7 +2100,7 @@ if (qrSubtopicItems.length) {
   infoClass.textContent = TEACHER_CONTEXT.className || "Not provided";
   infoBoard.textContent = TEACHER_CONTEXT.board || "Not provided";
   infoSubject.textContent = TEACHER_CONTEXT.subject || "Not provided";
-  infoChapter.textContent = TEACHER_CONTEXT.chapter || "Not provided";
+  infoChapter.textContent = qrDisplayChapter || "Not provided";
 
   const missingFields = [];
 
@@ -2172,7 +2179,7 @@ if (qrSubtopicItems.length) {
       `Class: ${TEACHER_CONTEXT.className}\n` +
       `Board: ${TEACHER_CONTEXT.board}\n` +
       `Subject: ${TEACHER_CONTEXT.subject}\n` +
-      `Chapter: ${TEACHER_CONTEXT.chapter}\n`;
+      `Chapter: ${qrDisplayChapter}\n`;
 
 
     if (qrSubtopicItems.length) {
