@@ -645,7 +645,7 @@
       }
     }
   </style>
-<script src="scimentra-textbook-tools.js?v=3"></script>
+<script src="scimentra-textbook-tools.js?v=4"></script>
 </head>
 
 <body data-school-name="">
@@ -3957,7 +3957,10 @@ async function openChatGPT(promptText) {
   teacherTitle: isFreeTeacherAccess ? complimentaryTeacherTitle : currentTeacherTitle
 });
 
-          if (qrSubtopicItems.length) quizParams.set("subtopics", getSelectedQrSubtopics().join("|"));
+          if (qrSubtopicItems.length) {
+            quizParams.set("subtopics", getSelectedQrSubtopics().join("\n"));
+            quizParams.set("subtopicsFormat", "lines");
+          }
 
           const quizUrl =
             "scimentra-interactive-quiz.html?" +
