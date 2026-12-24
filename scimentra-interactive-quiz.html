@@ -360,7 +360,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
 <script src="scimentra-mentor-config.js?v=8"></script>
-<script src="scimentra-textbook-tools.js?v=3"></script>
+<script src="scimentra-textbook-tools.js?v=4"></script>
 </head>
 
 <body>
@@ -475,12 +475,7 @@
   teacherTitle: firstParam(["teacherTitle"])
 };
 
-const quizSubtopics = QUIZ_CONTEXT.subtopics
-  .replace(/\\r\\n|\\n|\\r/g, "\n")
-  .replace(/<br\s*\/?>/gi, "\n")
-  .split(/[\r\n|;•●▪]+/)
-  .map(topic => topic.trim().replace(/^\d{1,2}[.)]\s*/, ""))
-  .filter(Boolean);
+const quizSubtopics = window.SciMentraTextbookTools.parseQrSubtopics(QUIZ_CONTEXT.subtopics, firstParam(["subtopicsFormat"]), true);
 
   const schoolBrandName =
   document.getElementById("school-brand-name");
