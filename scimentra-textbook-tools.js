@@ -39,7 +39,24 @@
     return {dialog,state,body,close,remove:()=>{dialog.close();dialog.remove();}};
   }
   let readerAuth,readerReady;
-  const topicList=value=>String(value||'').replace(/\\r\\n|\\n|\\r/g,'\n').replace(/<br\s*\/?>/gi,'\n').split(/[|\n;]+/).map(s=>s.trim().replace(/^\d{1,2}[.)]\s*/, '')).filter(Boolean);
+  // Modern chapter QR headings use lines, older worksheet links use pipes.
+  // Preserve commas and semicolons inside named headings; only use legacy
+  // semicolon/bullet separators when there is no explicit line/pipe format.
+  function parseQrSubtopics(value,format='',legacy=false){
+    const source=String(value||'').replace(/\\r\\n|\\n|\\r/g,'\n').replace(/\r\n?/g,'\n').replace(/<br\s*\/?>/gi,'\n');
+    const explicitLines=String(format).trim().toLowerCase()==='lines';
+    const separated=explicitLines?source.split(/\n+/):/[\n|]/.test(source)?source.split(/[\n|]+/):legacy?source.split(/[;•●▪]+/):[source];
+    const seen=new Set();
+    return separated.map(item=>explicitLines?item.trim():item.trim().replace(/^(?:\d{1,2}[.)]\s*|[-*]\s+)/,'').trim()).filter(item=>{
+      const key=normal(item);
+      if(!key||seen.has(key))return false;
+      seen.add(key);return true;
+    });
+  }
+  function topicListFromURL(){
+    const params=new URLSearchParams(global.location?.search||'');
+    return parseQrSubtopics(params.get('subtopics')||params.get('subtopic'),params.get('subtopicsFormat'),true);
+  }
   function getReaderAuth(){
     if(readerAuth)return readerAuth;
     const config=global.SciMentraMentorConfig?.teacherFirebase;
@@ -73,7 +90,7 @@
     }else{const token=tutorToken(context,subtopics);if(token)return {'X-Tutor-Token':token};}
     return {'X-Parent-Token':await readerToken(role,targetWindow)};
   }
-  async function loadSource({context=scopeFromURL(),subtopics=topicList(new URLSearchParams(global.location?.search||'').get('subtopics')),role='teacher',schoolToken,targetWindow}={}){
+  async function loadSource({context=scopeFromURL(),subtopics=topicListFromURL(),role='teacher',schoolToken,targetWindow}={}){
     if(!['className','subject','chapter'].every(k=>String(context[k]||'').trim()))return null;
     const input={...context,subtopics:[...new Set(subtopics.map(String).map(s=>s.trim()).filter(Boolean))]};
     const available=await request('/textbook/availability',input);
@@ -115,5 +132,5 @@
   if(typeof document!=='undefined'){
     const style=document.createElement('style');style.textContent='.sc-textbook-dialog{box-sizing:border-box;width:min(620px,94vw);max-height:90vh;overflow:auto;padding:22px;border:1px solid #b7cebf;border-radius:14px;color:#183e33;background:#fff;font:16px/1.5 system-ui}.sc-textbook-dialog::backdrop{background:#08221caa}.sc-textbook-dialog h2{font-size:21px;margin:0 0 10px}.sc-textbook-dialog button{font:600 15px system-ui;min-height:44px;padding:10px 14px;margin:8px 8px 0 0;border:1px solid #aec9b8;border-radius:8px;background:#f3f8f4;color:#174e3a;cursor:pointer}';document.head.append(style);
   }
-  global.SciMentraTextbookTools=Object.freeze({prepare,openChatGPT,sourcePrompt,scopeFromURL});
+  global.SciMentraTextbookTools=Object.freeze({prepare,openChatGPT,sourcePrompt,scopeFromURL,parseQrSubtopics});
 })(typeof window==='undefined'?globalThis:window);
