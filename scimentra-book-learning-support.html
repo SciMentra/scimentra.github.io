@@ -722,7 +722,7 @@
 }
 </style>
 <script src="scimentra-mentor-config.js?v=8"></script>
-<script src="scimentra-textbook-tools.js?v=3"></script>
+<script src="scimentra-textbook-tools.js?v=4"></script>
 </head>
 
 <body>
@@ -1641,7 +1641,8 @@ authError.textContent = "";
   infoSubject.textContent = BOOK_CONTEXT.subject || "Not provided";
   // Display metadata is independent of the exact Firestore chapter key.
   const displayChapter = firstParam(["displayChapter"]);
-  const displaySubtopics = firstParam(["subtopics"]);
+  const worksheetSubtopics = window.SciMentraTextbookTools.parseQrSubtopics(firstParam(["subtopics", "subtopic"]), firstParam(["subtopicsFormat"]));
+  const displaySubtopics = worksheetSubtopics.join("\n");
   infoChapter.textContent = displayChapter || BOOK_CONTEXT.chapter || "Not provided";
   const infoSubtopics = document.getElementById("info-subtopics");
   if (displaySubtopics) {
@@ -2346,7 +2347,7 @@ const promptText =
 
 
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
-    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: (qs.get("subtopics") || "").split("|").filter(Boolean), role: "student", targetWindow: chatWindow});
+    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: worksheetSubtopics, role: "student", targetWindow: chatWindow});
 
   } catch (error) {
 
@@ -2481,7 +2482,7 @@ const promptText =
   const chatWindow = window.open("about:blank", "_blank");
   try {
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
-    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: (qs.get("subtopics") || "").split("|").filter(Boolean), role: "teacher", schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null, targetWindow: chatWindow});
+    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: worksheetSubtopics, role: "teacher", schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null, targetWindow: chatWindow});
   } catch (error) {try {chatWindow?.close();} catch (_) {} alert(error.message);}
 
 });
@@ -2581,7 +2582,10 @@ const promptText =
         "chapter",
         displayChapter || BOOK_CONTEXT.chapter
       );
-      if (qs.get("subtopics")) params.set("subtopics", qs.get("subtopics"));
+      if (worksheetSubtopics.length) {
+        params.set("subtopics", worksheetSubtopics.join("\n"));
+        params.set("subtopicsFormat", "lines");
+      }
       params.set("role", selectedRole === "teacher" ? "teacher" : "student");
 
       const quizUrl =
