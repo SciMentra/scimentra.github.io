@@ -92,26 +92,76 @@
     const app=global.firebase.apps.find(a=>a.name==='scimentraTextbookReader')||global.firebase.initializeApp(config,'scimentraTextbookReader');
     return readerAuth=app.auth();
   }
-  async function readerToken({role,context,targetWindow,access,displayName}){
+  // Firebase LOCAL persistence shares the reader identity across QR tabs and pages.
+  // The school marker is only a UI transition flag: backend source permissions
+  // still depend on signed Firebase tokens, never on this browser-local value.
+  const schoolSessionStorageKey='scimentra:textbook-reader-school-session:v1';
+  let memorySchoolSession=null,readerSignInScope='';
+  function schoolSession(){
+    try{if(global.localStorage){const raw=global.localStorage.getItem(schoolSessionStorageKey);return raw?JSON.parse(raw):null;}}catch(_){}
+    return memorySchoolSession;
+  }
+  function saveSchoolSession(value){
+    memorySchoolSession=value;
+    try{if(value)global.localStorage?.setItem(schoolSessionStorageKey,JSON.stringify(value));else global.localStorage?.removeItem(schoolSessionStorageKey);}catch(_){}
+  }
+  async function beginSchoolSession(user){
+    if(!user?.uid)throw Error('School login could not be verified.');
+    // authTime remains unchanged during token refresh or a different chapter;
+    // a newly authenticated school session has its own identity.
+    const authTime=typeof user.getIdTokenResult==='function'?(await user.getIdTokenResult()).authTime:user.metadata?.lastSignInTime;
+    const key=JSON.stringify([user.uid,String(authTime||'')]);
+    if(schoolSession()?.key!==key)saveSchoolSession({key,connected:false});
+  }
+  async function readyReaderAuth(){
     const auth=getReaderAuth();
-    if(!readerReady)readerReady=new Promise((resolve,reject)=>{let stop=()=>{};stop=auth.onAuthStateChanged(()=>{stop();resolve();},reject);});
-    await readerReady;
-    if(auth.currentUser)return auth.currentUser.getIdToken();
+    if(!readerReady)readerReady=new Promise((resolve,reject)=>{let stop=()=>{};stop=auth.onAuthStateChanged(()=>{stop();resolve();},reject);}).then(async()=>{
+      const persistence=global.firebase.auth.Auth.Persistence;
+      if(typeof auth.setPersistence==='function'){
+        // Migrate a still-valid previous session rather than forcing another login.
+        try{await auth.setPersistence(persistence.LOCAL||persistence.SESSION);}
+        catch(error){if(!persistence.SESSION)throw error;await auth.setPersistence(persistence.SESSION);}
+      }
+      return auth;
+    }).catch(error=>{readerReady=null;throw error;});
+    return readerReady;
+  }
+  async function readerToken({role,context,targetWindow,access,displayName}){
+    const auth=await readyReaderAuth(),school=role==='teacher'?schoolSession():null;
+    const pending=school?.key&&!school.connected?school.key:'';
+    if(auth.currentUser&&!pending)return auth.currentUser.getIdToken();
     try{targetWindow?.close();}catch(_){}
-    if(readerSignIn)return readerSignIn;
-    readerSignIn=new Promise((resolve,reject)=>{
-      const complimentary=access==='complimentary'||(!access&&role==='teacher'&&global.SCIMENTRA_FREE_ACCESS?.isTeacherChapterFree(context));
-      const m=modal({role,context,access:complimentary?'complimentary':access,displayName}),button=document.createElement('button');
+    const signInScope=pending||'reader';
+    if(readerSignIn){
+      if(readerSignInScope===signInScope)return readerSignIn;
+      try{await readerSignIn;}catch(_){}
+      return readerToken({role,context,targetWindow,access,displayName});
+    }
+    readerSignInScope=signInScope;
+    readerSignIn=(async()=>{
+      // A free-access Google connection must be renewed exactly once after
+      // successful school login; subsequent free/paid chapter scans reuse it.
+      if(pending&&auth.currentUser)await auth.signOut();
+      return new Promise((resolve,reject)=>{
+      const effectiveAccess=school?'school':access;
+      const complimentary=effectiveAccess==='complimentary'||(!effectiveAccess&&role==='teacher'&&global.SCIMENTRA_FREE_ACCESS?.isTeacherChapterFree(context));
+      const m=modal({role,context,access:complimentary?'complimentary':effectiveAccess,displayName}),button=document.createElement('button');
       button.type='button';button.className='sc-textbook-primary';button.textContent='Continue with Google';button.autofocus=true;m.body.append(button,m.close);
       const cancel=()=>{m.remove();reject(Object.assign(Error('Textbook connection cancelled.'),{cancelled:true}));};
       m.close.onclick=cancel;m.dismiss.onclick=cancel;m.dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
       button.onclick=async()=>{button.disabled=true;button.textContent='Connecting…';m.state.textContent='Opening Google sign-in…';m.state.classList.remove('is-error');try{
-        await auth.setPersistence(global.firebase.auth.Auth.Persistence.SESSION);
         const provider=new global.firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
-        await auth.signInWithPopup(provider);const token=await auth.currentUser.getIdToken();m.remove();resolve(token);
+        await auth.signInWithPopup(provider);const token=await auth.currentUser.getIdToken();
+        // Only acknowledge the same verified school session that opened this dialog.
+        if(pending){
+          if(schoolSession()?.key!==pending)throw Error('School login changed. Close this dialog and try again.');
+          saveSchoolSession({key:pending,connected:true});
+        }
+        m.remove();resolve(token);
       }catch(error){m.state.textContent=error.code==='auth/popup-closed-by-user'?'Sign-in was closed. You can try again when you’re ready.':error.code==='auth/popup-blocked'?'Allow pop-ups for SciMentra, then try again.':error.message||'We could not connect to Google. Please try again.';m.state.classList.add('is-error');button.disabled=false;button.textContent='Continue with Google';}};
       m.dialog.showModal();
-    }).finally(()=>{readerSignIn=null;});
+      });
+    })().finally(()=>{readerSignIn=null;readerSignInScope='';});
     return readerSignIn;
   }
   async function readerHeaders(options){
@@ -126,7 +176,8 @@
   }
   async function disconnect(){
     if(!global.firebase?.auth||!global.SciMentraMentorConfig?.teacherFirebase?.projectId)return;
-    await getReaderAuth().signOut();
+    await (await readyReaderAuth()).signOut();
+    saveSchoolSession(null);
   }
   async function headersFor(options){
     const {role,schoolToken}=options;
@@ -194,5 +245,5 @@
       @media(max-width:360px){.sc-textbook-dialog{padding:22px 18px}.sc-textbook-brand{gap:8px}.sc-textbook-companion{width:36px;height:40px}.sc-textbook-wordmark strong{font-size:23px}.sc-textbook-wordmark small{max-width:140px}.sc-textbook-dialog .sc-textbook-title{font-size:23px}}
     `;document.head.append(style);
   }
-  global.SciMentraTextbookTools=Object.freeze({prepare,openChatGPT,ensureAccess,disconnect,sourcePrompt,scopeFromURL,parseQrSubtopics});
+  global.SciMentraTextbookTools=Object.freeze({prepare,openChatGPT,ensureAccess,disconnect,beginSchoolSession,sourcePrompt,scopeFromURL,parseQrSubtopics});
 })(typeof window==='undefined'?globalThis:window);
