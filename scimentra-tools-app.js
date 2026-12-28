@@ -116,6 +116,11 @@
       if (!visible && doc.fullscreenElement === root) doc.exitFullscreen().catch(() => {});
       if (visible) { filterTools(); updateScope(); scheduleNavigation(); }
     }).observe(page, {attributes: true, attributeFilter: ['style']});
+    // Select All, Clear All and history restoration update the checklist in code.
+    // Their existing count is the shared signal for both scripted and direct changes.
+    new global.MutationObserver(updateScope).observe(doc.getElementById('subtopics-count'), {
+      subtree: true, childList: true, characterData: true
+    });
   }
   doc.body.classList.toggle('tools-app-visible', page.style.display !== 'none');
   filterTools();

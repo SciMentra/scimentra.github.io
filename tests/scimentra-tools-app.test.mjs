@@ -121,6 +121,10 @@ test('collapsed lesson scope reports selected subtopics or a custom topic accura
   const f = fixture(); assert.equal(f.el('app-scope-summary').textContent, 'All 2 subheadings');
   f.checkboxes[0].checked = false; await f.el('main-page').emit('change');
   assert.equal(f.el('app-scope-summary').textContent, '1 of 2 selected');
+  f.checkboxes[1].checked = false; f.observers[2].callback();
+  assert.equal(f.el('app-scope-summary').textContent, '0 of 2 selected');
+  f.checkboxes.forEach(check => { check.checked = true; }); f.observers[2].callback();
+  assert.equal(f.el('app-scope-summary').textContent, 'All 2 subheadings');
   const custom = fixture({checks: [], topic: 'Stomata'});
   assert.equal(custom.el('app-scope-summary').textContent, 'Custom topic');
   custom.el('topic-input').value = ''; await custom.el('topic-input').emit('input');
