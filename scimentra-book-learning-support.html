@@ -722,7 +722,7 @@
 }
 </style>
 <script src="scimentra-mentor-config.js?v=8"></script>
-<script src="scimentra-textbook-tools.js?v=5"></script>
+<script src="scimentra-textbook-tools.js?v=6"></script>
 </head>
 
 <body>
@@ -1085,6 +1085,8 @@ questionsAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
   });
 
 const roleGate = document.getElementById("role-gate");
+let finishInitialSchoolAuth;
+const initialSchoolAuth = new Promise(resolve => { finishInitialSchoolAuth = resolve; });
 const teacherRoleBtn = document.getElementById("role-teacher-btn");
 const studentRoleBtn = document.getElementById("role-student-btn");
 
@@ -1266,6 +1268,9 @@ if (
   return;
 }
 
+await window.SciMentraTextbookTools?.beginSchoolSession?.(user);
+if (selectedRole !== "teacher" || questionsAuth.currentUser?.uid !== user.uid) return;
+
 teacherName.value =
   currentTeacherName;
 
@@ -1327,6 +1332,10 @@ document.title =
 
 
 teacherRoleBtn.addEventListener("click", async () => {
+  teacherRoleBtn.disabled = true;
+  await initialSchoolAuth;
+  teacherRoleBtn.disabled = false;
+  if (selectedRole) return;
 
   selectedRole = "teacher";
   isFreeTeacherAccess = false;
@@ -1345,7 +1354,7 @@ const isFreeChapter =
       );
 
 
-  if (isFreeChapter) {
+  if (isFreeChapter && !questionsAuth.currentUser) {
     openFreeTeacherAccess();
     return;
   }
@@ -1375,6 +1384,7 @@ studentRoleBtn.addEventListener("click", () => {
 
 
 questionsAuth.onAuthStateChanged(user => {
+  finishInitialSchoolAuth();
 
   if (
     selectedRole === "teacher" &&
@@ -1383,7 +1393,7 @@ questionsAuth.onAuthStateChanged(user => {
     handleTeacherAccess(user);
   }
 
-});
+}, finishInitialSchoolAuth);
 
 const teacherLogoutBtn =
   document.getElementById("teacher-logout-btn");
@@ -1424,6 +1434,7 @@ if (teacherLogoutBtn) {
 
     try {
 
+      await window.SciMentraTextbookTools?.disconnect();
       selectedRole = "";
       isFreeTeacherAccess = false;
 
