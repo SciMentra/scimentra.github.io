@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>IIT & NEET Foundation | Teacher AI Tools</title>
+  <title>SciMentra | AI Tools</title>
    <meta name="theme-color" content="#0f3d6b">
 
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
@@ -645,6 +645,7 @@
       }
     }
   </style>
+<link rel="stylesheet" href="scimentra-tools-app.css?v=1">
 <script src="scimentra-textbook-tools.js?v=6"></script>
 </head>
 
@@ -886,8 +887,25 @@
 </div>
 
 
-<div class="page" id="main-page" style="display:none;">
-  <header>
+<div class="page tools-app" id="main-page" style="display:none;">
+  <header class="tools-app-header">
+    <div class="app-topbar">
+      <div class="app-identity" aria-label="SciMentra AI Tools">
+        <span class="app-mark" aria-hidden="true">S<span>✦</span></span>
+        <div><span class="app-brand-name">Sci<span>Mentra</span></span><span class="app-brand-caption">YOUR AI WORKSPACE</span></div>
+      </div>
+      <details class="app-account-menu" id="app-account-menu">
+        <summary aria-label="Account options">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2.5A5.5 5.5 0 0 1 10.5 13h3a5.5 5.5 0 0 1 5.5 5.5V21"/></svg>
+          <span class="app-sr-only">Account options</span>
+        </summary>
+        <div class="header-actions">
+        <a id="textbook-manager-link" class="header-logout" href="scimentra-mentor-admin.html#book-manager" style="text-decoration:none" hidden>Textbook Manager</a>
+        <button type="button" id="teacher-logout-btn" class="header-logout">Logout</button>
+        </div>
+      </details>
+    </div>
+    <div class="app-school-context">
   <h1
   class="brand"
   id="school-brand-name"
@@ -898,20 +916,12 @@
   IIT &amp; NEET FOUNDATION
 </div>
 
-    <div class="header-actions">
-      <a id="textbook-manager-link" class="header-logout" href="scimentra-mentor-admin.html#book-manager" style="text-decoration:none" hidden>Textbook Manager</a>
-    <button
-      type="button"
-      id="teacher-logout-btn"
-      class="header-logout">
-      Logout
-    </button>
     </div>
   </header>
 
-  <main>
+  <main id="app-main">
 
-    <section class="panel">
+    <section class="panel app-chapter-panel" id="chapter-panel" tabindex="-1" aria-labelledby="page-title">
            <div class="teacher-badge">
         <span id="mode-badge-text">👨‍🏫 Teacher Copy</span>
       </div>
@@ -944,6 +954,8 @@
         </div>
       </div>
 
+      <details class="app-lesson-scope" id="lesson-scope">
+        <summary><span>Lesson scope</span><span class="app-scope-summary" id="app-scope-summary">Whole chapter</span></summary>
             <div class="topic-wrap">
         <label
           class="topic-label"
@@ -978,20 +990,30 @@
           Leave this blank to use the whole chapter.
         </p>
       </div>
+      </details>
 
       <div id="configuration-error" class="status error"></div>
     </section>
 
-       <section class="panel">
+       <section class="panel app-tools-panel" id="tools-panel" tabindex="-1" aria-labelledby="tools-title">
 
+      <div class="app-section-heading">
       <h3 class="section-title" id="tools-title">
         Choose a Teacher Tool
       </h3>
+      <span id="app-tool-count" class="app-tool-count"></span>
+      </div>
 
       <p class="section-note" id="tools-note">
         Tap a tool to open ChatGPT with the chapter details already included.
       </p>
 
+      <label class="app-search" for="app-tool-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <span class="app-sr-only">Find an AI tool</span>
+        <input type="search" id="app-tool-search" placeholder="Find a tool…" autocomplete="off">
+      </label>
+      <p id="app-no-tools" class="app-no-tools" role="status" hidden>No tools match your search. Try another word.</p>
       <div class="tools-grid">
 
                <article class="tool-card" id="tool-card-1">
@@ -1199,6 +1221,21 @@
 
     </section>
   </main>
+  <nav class="app-navigation" aria-label="Tool page navigation">
+    <button type="button" class="app-nav-button" data-app-section="chapter-panel" aria-controls="chapter-panel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5.5C9 3.5 5 3.5 3 4.5v15c2-1 6-1 9 1 3-2 7-2 9-1v-15c-2-1-6-1-9 1Zm0 0v15"/></svg>
+      <span>Chapter</span>
+    </button>
+    <button type="button" class="app-nav-button" data-app-section="tools-panel" aria-controls="tools-panel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+      <span>AI Tools</span>
+    </button>
+    <button type="button" class="app-nav-button" id="app-fullscreen-button" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+      <span id="app-fullscreen-label">Full screen</span>
+    </button>
+  </nav>
+  <p id="app-live-message" class="app-live-message" role="status" aria-live="polite" hidden></p>
 </div>
 
 <script>
@@ -4042,6 +4079,7 @@ async function openChatGPT(promptText) {
                const tool = button.dataset.tool || "";
                if (qrSubtopicItems.length && !getSelectedQrSubtopics().length) {
                  showUiNotice("Please select at least one subheading before opening an AI tool.");
+                 document.getElementById("lesson-scope").open = true;
                  subtopicsPicker.scrollIntoView({behavior:"smooth",block:"center"});
                  return;
                }
@@ -4140,6 +4178,7 @@ async function openChatGPT(promptText) {
 <script src="scimentra-mentor-storage.js?v=11"></script>
 <script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=19"></script><script src="scimentra-video-contract.js?v=4"></script><script src="scimentra-explanation-popup.js?v=3"></script><script src="scimentra-saved-videos.js?v=8"></script><script src="scimentra-personal-player.js?v=4"></script><script src="scimentra-parent-tutor.js?v=10"></script><script src="scimentra-mentor-ui.js?v=32"></script>
 <script src="scimentra-teacher-mentor.js?v=16"></script>
+<script src="scimentra-tools-app.js?v=1"></script>
 <script>window.SciMentraSelect.enhance(document);</script>
 </body>
 </html>
