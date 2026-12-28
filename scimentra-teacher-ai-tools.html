@@ -4021,14 +4021,13 @@ default:
   );
     }
   }
-async function openChatGPT(promptText, targetWindow = null) {
+async function openChatGPT(promptText) {
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
     return window.SciMentraTextbookTools.openChatGPT(promptText, {
       context: TEACHER_CONTEXT,
       subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
       role: selectedRole,
-      schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null,
-      ...(targetWindow ? { targetWindow } : {})
+      schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
     });
   }
 
@@ -4106,17 +4105,6 @@ async function openChatGPT(promptText, targetWindow = null) {
         }
         const prompt = buildPrompt(tool);
 
-        if (tool === "board-work" && selectedRole === "teacher" && window.SciMentraBoardWorkPilot) {
-          window.SciMentraBoardWorkPilot.open({
-            context: { ...TEACHER_CONTEXT, chapter: qrDisplayChapter || TEACHER_CONTEXT.chapter },
-            subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
-            topic: String(topicInput.value || "").trim(),
-            displayName: formatTeacherDisplayName(),
-            launch: targetWindow => openChatGPT(prompt, targetWindow)
-          });
-          return;
-        }
-
         await openChatGPT(prompt);
 
       } catch (error) {
@@ -4135,7 +4123,6 @@ async function openChatGPT(promptText, targetWindow = null) {
   restoreToolsSession();
 </script>
 
-<script src="scimentra-board-work-pilot.js?v=1"></script>
 <script src="scimentra-handwriting-engine.js?v=4"></script>
 <script src="scimentra-math-engine.js?v=4"></script>
 <script src="scimentra-math-lessons.js?v=3"></script>
