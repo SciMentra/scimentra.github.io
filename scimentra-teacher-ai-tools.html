@@ -645,7 +645,7 @@
       }
     }
   </style>
-<script src="scimentra-textbook-tools.js?v=5"></script>
+<script src="scimentra-textbook-tools.js?v=6"></script>
 </head>
 
 <body data-school-name="">
@@ -1526,6 +1526,9 @@ const schoolBrandName =
         localStorage.setItem(profileKey, JSON.stringify({name, title}));
       }
 
+      await window.SciMentraTextbookTools?.beginSchoolSession?.(user);
+      if (selectedRole !== "teacher" || questionsAuth.currentUser?.uid !== user.uid) return;
+
       isFreeTeacherAccess = false;
       currentSchoolName = schoolName;
       currentTeacherName = name;
@@ -1798,7 +1801,8 @@ const schoolBrandName =
     async () => {
 
       try {
-        await window.SciMentraTextbookTools?.disconnect();
+        // School Login is a transition, not a logout. Keep free Google access until school credentials succeed.
+        if (!isFreeTeacherAccess) await window.SciMentraTextbookTools?.disconnect();
       } catch (error) {
         showUiNotice("Could not clear textbook sign-in. Please try again.");
         return;
