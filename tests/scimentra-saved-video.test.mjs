@@ -183,7 +183,7 @@ test('complimentary QR entry uses a generic title or the restored school session
   const between=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
   const entry=[
     between('  let selectedRole = "";','   const STUDENT_PROFILE_KEY'),
-    between('  function showFreeTeacherTools()','       studentRoleBtn.addEventListener('),
+    between('  function showFreeTeacherTools()','  function openStudentTools()'),
     between('  questionsAuth.onAuthStateChanged(user','   teacherLogoutBtn.addEventListener('),
     between('   teacherLogoutBtn.addEventListener(','  const qs ='),
     between('    function formatTeacherDisplayName()','    function getLessonContext()'),
@@ -222,7 +222,7 @@ test('complimentary QR entry uses a generic title or the restored school session
       TEACHER_CONTEXT:{},questionsAuth:auth,document:{body:{setAttribute(){}}},
       questionsDb:{collection:()=>({doc:()=>({get:async()=>({exists:true,data:()=>({active:true,schoolName})})})})},
       localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
-      teacherTitleMenu:{querySelectorAll:()=>[]},applyRoleUI(){},console
+      teacherTitleMenu:{querySelectorAll:()=>[]},applyRoleUI(){},rememberToolsSession(){},forgetToolsSession(){},console
     });
     return {
       ...bindings,state,storage,get loginCalls(){return loginCalls;},

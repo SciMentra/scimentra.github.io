@@ -1463,9 +1463,11 @@ const schoolBrandName =
     modeBadgeText.textContent = "👨‍🏫 " + formatTeacherDisplayName() + " · Complimentary Access";
     teacherLogoutBtn.textContent = "School Login";
     mainPage.style.display = "block";
+    rememberToolsSession();
   }
 
   function showSchoolLoginForm(profileUser = null) {
+    forgetToolsSession();
     schoolProfileUser = profileUser;
     for (const field of [schoolEmail, schoolPassword]) {
       field.closest(".auth-field").hidden = Boolean(profileUser);
@@ -1543,6 +1545,7 @@ const schoolBrandName =
       authGate.style.display = "none";
       applyRoleUI("teacher");
       mainPage.style.display = "block";
+      rememberToolsSession();
     } catch (error) {
       if (selectedRole !== "teacher") return;
       console.error("School approval check failed:", error);
@@ -1571,9 +1574,7 @@ const schoolBrandName =
     await handleTeacherAccess(user);
   });
 
-       studentRoleBtn.addEventListener(
-    "click",
-    () => {
+  function openStudentTools() {
 
       selectedRole = "student";
 
@@ -1593,6 +1594,7 @@ const schoolBrandName =
 
         mainPage.style.display =
           "block";
+        rememberToolsSession();
 
         return;
       }
@@ -1621,8 +1623,8 @@ const schoolBrandName =
         }
 
       }, 50);
-    }
-  );
+  }
+  studentRoleBtn.addEventListener("click", openStudentTools);
 
 
   studentProfileForm.addEventListener(
@@ -1695,6 +1697,7 @@ const schoolBrandName =
 
       mainPage.style.display =
         "block";
+      rememberToolsSession();
     }
   );
 
@@ -1702,6 +1705,7 @@ const schoolBrandName =
     "click",
     () => {
 
+      forgetToolsSession();
       selectedRole = "";
 
       studentProfileGate.style.display =
@@ -1725,6 +1729,7 @@ const schoolBrandName =
     "click",
     () => {
 
+      forgetToolsSession();
      selectedRole = "";
       isFreeTeacherAccess = false;
 
@@ -1792,6 +1797,7 @@ const schoolBrandName =
     "click",
     async () => {
 
+      forgetToolsSession();
            if (selectedRole === "student") {
 
         localStorage.removeItem(
@@ -1979,6 +1985,92 @@ function getSelectedQrSubtopics() {
   return Array.from(subtopicsList.querySelectorAll(".subtopic-check:checked"))
     .map(input => qrSubtopicItems[Number(input.dataset.index)]);
 }
+
+// Keep return state on this history entry, so Back restores the same tools
+// while a fresh QR scan still starts with Choose Access. Never store credentials.
+function rememberToolsSession() {
+  if (!selectedRole || mainPage.style.display !== "block") return;
+  try {
+    history.replaceState({
+      ...history.state,
+      scimentraTools: {
+        version: 1,
+        scope: location.pathname + location.search,
+        role: selectedRole,
+        access: isFreeTeacherAccess ? "complimentary" : "school",
+        topic: topicInput.value,
+        subtopics: getSelectedQrSubtopics(),
+        scrollY: window.scrollY
+      }
+    }, "");
+  } catch (error) {
+    console.warn("Tools return state could not be saved:", error);
+  }
+}
+
+function forgetToolsSession() {
+  try {
+    const state = {...history.state};
+    delete state.scimentraTools;
+    history.replaceState(state, "");
+  } catch (error) {
+    console.warn("Tools return state could not be cleared:", error);
+  }
+}
+
+async function restoreToolsSession() {
+  let saved;
+  try {
+    saved = history.state?.scimentraTools;
+  } catch (error) {
+    return;
+  }
+  if (saved?.version !== 1 || saved.scope !== location.pathname + location.search ||
+      !["teacher", "student"].includes(saved.role)) return;
+
+  topicInput.value = typeof saved.topic === "string" ? saved.topic : "";
+  if (qrSubtopicItems.length && Array.isArray(saved.subtopics)) {
+    subtopicsList.querySelectorAll(".subtopic-check").forEach(input => {
+      input.checked = saved.subtopics.includes(qrSubtopicItems[Number(input.dataset.index)]);
+    });
+    refreshSubtopicSelection();
+  }
+
+  roleGate.style.display = "none";
+  if (saved.role === "student") {
+    // Read the current profile again on a browser-cache return after Change Details.
+    try {
+      const profile = JSON.parse(localStorage.getItem(STUDENT_PROFILE_KEY) || "{}");
+      currentStudentName = String(profile.name || "").trim();
+      currentStudentSchoolName = String(profile.schoolName || "").trim();
+    } catch (error) {
+      currentStudentName = "";
+      currentStudentSchoolName = "";
+    }
+    openStudentTools();
+  } else {
+    await initialSchoolAuth;
+    selectedRole = "teacher";
+    const user = questionsAuth.currentUser;
+    // History remembers the screen, not approval: school accounts are verified
+    // again, and complimentary access must still match this chapter's free rules.
+    if (!user && saved.access === "complimentary" &&
+        window.SCIMENTRA_FREE_ACCESS?.isTeacherChapterFree(TEACHER_CONTEXT)) {
+      showFreeTeacherTools();
+    } else {
+      await handleTeacherAccess(user);
+    }
+  }
+
+  if (mainPage.style.display === "block") {
+    window.requestAnimationFrame(() => {
+      if (mainPage.style.display !== "block" || selectedRole !== saved.role) return;
+      window.scrollTo(0, Number.isFinite(saved.scrollY) ? Math.max(0, saved.scrollY) : 0);
+      rememberToolsSession();
+    });
+  }
+}
+
 function refreshSubtopicSelection() {
   const selected = getSelectedQrSubtopics().length, total = qrSubtopicItems.length;
   subtopicsList.querySelectorAll(".subtopic-check").forEach(input => {
@@ -1990,6 +2082,7 @@ function refreshSubtopicSelection() {
   subtopicsCount.classList.toggle("is-empty", selected === 0);
   selectAllSubtopicsBtn.disabled = selected === total;
   clearAllSubtopicsBtn.disabled = selected === 0;
+  rememberToolsSession();
 }
 if (qrSubtopicItems.length) {
   subtopicsPicker.hidden = false;
@@ -3942,6 +4035,7 @@ async function openChatGPT(promptText) {
                  subtopicsPicker.scrollIntoView({behavior:"smooth",block:"center"});
                  return;
                }
+               rememberToolsSession();
                if (
           tool === "interactive-quiz"
         ) {
@@ -4006,6 +4100,12 @@ async function openChatGPT(promptText) {
       }
     });
   });
+  mainPage.addEventListener("input", rememberToolsSession);
+  window.addEventListener("pagehide", rememberToolsSession);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) restoreToolsSession();
+  });
+  restoreToolsSession();
 </script>
 
 <script src="scimentra-handwriting-engine.js?v=4"></script>
@@ -4024,4 +4124,3 @@ async function openChatGPT(promptText) {
 <script>window.SciMentraSelect.enhance(document);</script>
 </body>
 </html>
-
