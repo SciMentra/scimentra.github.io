@@ -526,7 +526,7 @@
     }
   </style>
 <script src="scimentra-mentor-config.js?v=8"></script>
-<script src="scimentra-textbook-tools.js?v=5"></script>
+<script src="scimentra-textbook-tools.js?v=6"></script>
 </head>
 
 <body data-school-name="">
@@ -700,6 +700,8 @@
     .catch(error => console.error("Auth persistence error:", error));
 
   const roleGate = document.getElementById("role-gate");
+  let finishInitialSchoolAuth;
+  const initialSchoolAuth = new Promise(resolve => { finishInitialSchoolAuth = resolve; });
   const teacherRoleBtn = document.getElementById("role-teacher-btn");
   const studentRoleBtn = document.getElementById("role-student-btn");
   const authGate = document.getElementById("auth-gate");
@@ -895,6 +897,9 @@
           JSON.stringify({name:currentTeacherName,title:currentTeacherTitle})
         );
 
+        await window.SciMentraTextbookTools?.beginSchoolSession?.(user);
+        if (selectedRole !== "teacher" || questionsAuth.currentUser?.uid !== user.uid) return;
+
         teacherName.value = currentTeacherName;
         teacherTitle.value = currentTeacherTitle;
         teacherTitleText.textContent = currentTeacherTitle || "Select Title";
@@ -929,6 +934,10 @@
   }
 
   teacherRoleBtn.addEventListener("click", async () => {
+    teacherRoleBtn.disabled = true;
+    await initialSchoolAuth;
+    teacherRoleBtn.disabled = false;
+    if (selectedRole) return;
     selectedRole = "teacher";
     isFreeTeacherAccess = false;
     roleGate.style.display = "none";
@@ -1000,8 +1009,9 @@
   });
 
   questionsAuth.onAuthStateChanged(user => {
+    finishInitialSchoolAuth();
     if (selectedRole === "teacher" && !isFreeTeacherAccess) handleTeacherAccess(user);
-  });
+  }, finishInitialSchoolAuth);
 
   schoolLoginForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1062,6 +1072,8 @@
       return;
     }
 
+    try { await window.SciMentraTextbookTools?.disconnect(); }
+    catch (error) { alert("Could not clear textbook sign-in. Please try again."); return; }
     selectedRole = "";
     currentSchoolName = "";
     currentTeacherName = "";
