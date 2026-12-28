@@ -52,7 +52,10 @@ test('availability never exposes source text; reading sources requires a verifie
  assert.equal(broken.status,503);assert.doesNotMatch(await broken.text(),/Private storage diagnostic/);
 });
 function browser(fetcher,extra={}){
- const sandbox={URL,URLSearchParams,AbortSignal,fetch:fetcher,location:{search:''},SciMentraMentorConfig:{endpoint:'https://mentor.test/'},...extra};
+ const reader={currentUser:{getIdToken:async()=> 'reader-google-token'},onAuthStateChanged(callback){queueMicrotask(()=>callback(this.currentUser));return ()=>{};}};
+ const sandbox={URL,URLSearchParams,AbortSignal,fetch:fetcher,location:{search:''},
+  firebase:{apps:[{name:'scimentraTextbookReader',auth:()=>reader}],auth:{Auth:{Persistence:{SESSION:'session'}}}},
+  SciMentraMentorConfig:{endpoint:'https://mentor.test/',teacherFirebase:{projectId:'reader-project'}},...extra};
  runInNewContext(readFileSync(new URL('../scimentra-textbook-tools.js',import.meta.url),'utf8'),sandbox);return sandbox;
 }
 test('external tools retain their role rules and receive actual textbook content through the existing teacher identity',async()=>{
@@ -62,7 +65,7 @@ test('external tools retain their role rules and receive actual textbook content
  assert.match(value,/Give only ONE hint/);assert.match(value,/PRIMARY academic source/);assert.match(value,/Preserve the requested format, selected subtopics, role and answer restrictions/);assert.ok(value.includes(text));assert.doesNotMatch(value,/teacher-token/);
  assert.equal(calls[1].options.headers['X-Teacher-Token'],'teacher-token');assert.equal(calls[0].options.cache,'no-store');
 });
-test('a student uses the parent chapter ticket; a genuine missing source permits general fallback without sign-in',async()=>{
+test('a student uses the parent chapter ticket; a connected textbook account permits general fallback for a missing source',async()=>{
  const saved={token:'parent-chapter-ticket',expires:Date.now()+60000,scope,subtopics:[scope.subtopic]},calls=[];
  const sessionStorage={length:1,key:()=> 'scimentra-parent-tutor:chapter',getItem:()=>JSON.stringify(saved)};
  const b=browser(async(url,options)=>{calls.push({url,options});return Response.json({mode:'textbook',missing:[],references:[{scope,title:'Book',text}]});},{sessionStorage,SciMentraGeminiConnection:{token:()=>{throw Error('Student must never use teacher identity');}}});

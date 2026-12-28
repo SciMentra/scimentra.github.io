@@ -40,8 +40,8 @@ class Element {
   scrollIntoView() {}
 }
 
-async function page({state = null, url = chapterURL, storage = new Map(), user = null, active = true, blockedHistory = false} = {}) {
-  const elements = new Map(), events = {}, checks = [], opened = [], warnings = [];
+async function page({state = null, url = chapterURL, storage = new Map(), user = null, active = true, blockedHistory = false, bookAccess = async () => {}} = {}) {
+  const elements = new Map(), events = {}, checks = [], opened = [], warnings = [], bookConnections = [];
   const el = id => {
     if (!elements.has(id)) elements.set(id, new Element(id));
     return elements.get(id);
@@ -92,7 +92,7 @@ async function page({state = null, url = chapterURL, storage = new Map(), user =
     addEventListener: (name, handler) => (events[name] ||= []).push(handler),
     requestAnimationFrame: callback => callback(),
     scrollTo: (x, y) => { sandbox.scrollY = y; },
-    SciMentraTextbookTools: {openChatGPT: async (prompt, options) => {
+    SciMentraTextbookTools: {ensureAccess: async options => {bookConnections.push(options);await bookAccess(options);}, disconnect: async () => {}, openChatGPT: async (prompt, options) => {
       opened.push({prompt, role: options.role, subtopics: options.subtopics, state: structuredClone(history.state)});
       sandbox.location.href = 'https://chatgpt.com/';
     }}
@@ -104,7 +104,7 @@ async function page({state = null, url = chapterURL, storage = new Map(), user =
   authChanged(user);
   await flush();
   return {
-    el, history, sandbox, storage, checks, opened, warnings,
+    el, history, sandbox, storage, checks, opened, warnings, bookConnections,
     value: expression => runInContext(expression, context),
     click: async id => { await el(id).emit('click'); await flush(); },
     event: async (name, event = {}) => { await Promise.all((events[name] || []).map(fn => fn(event))); await flush(); },
@@ -239,4 +239,32 @@ test('history-storage failures leave the existing tool launch usable', async () 
   assert.equal(p.el('main-page').style.display, 'block');
   assert.equal(p.opened.length, 1);
   assert.ok(p.warnings.length > 0);
+});
+
+test('free and school tools wait for textbook sign-in before opening either an internal or external tool', async () => {
+  for (const school of [false, true]) {
+    let connect;
+    const storage = new Map([['scimentraTeacherProfile_school-one', JSON.stringify(teacherProfile)]]);
+    const p = await page({storage, user: school ? {uid: 'school-one'} : null, bookAccess: () => new Promise(resolve => {connect = resolve;})});
+    await p.click('role-teacher-btn');
+    const opening = p.click(school ? 'tool-btn-1' : 'tool-btn-9');
+    await flush();
+    assert.equal(p.bookConnections[0].access, school ? 'school' : 'complimentary');
+    assert.equal(p.bookConnections[0].context.chapter, 'Nutrition in Plants');
+    assert.equal(p.opened.length, 0);
+    assert.match(p.sandbox.location.href, /scimentra-teacher-ai-tools/);
+    connect();await opening;
+    if (school) assert.equal(p.opened.length, 1);
+    else assert.match(p.sandbox.location.href, /scimentra-interactive-quiz/);
+  }
+});
+
+test('cancelling the textbook connection keeps the same tools page and draft', async () => {
+  const p = await page({bookAccess: async () => {throw Object.assign(Error('Cancelled'), {cancelled: true});}});
+  await p.click('role-teacher-btn');
+  await p.click('tool-btn-1');
+  assert.equal(p.opened.length, 0);
+  assert.equal(p.el('main-page').style.display, 'block');
+  assert.equal(p.history.state.scimentraTools.role, 'teacher');
+  assert.equal(p.el('scimentra-toast').textContent, '');
 });

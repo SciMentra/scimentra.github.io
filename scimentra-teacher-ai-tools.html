@@ -645,7 +645,7 @@
       }
     }
   </style>
-<script src="scimentra-textbook-tools.js?v=4"></script>
+<script src="scimentra-textbook-tools.js?v=5"></script>
 </head>
 
 <body data-school-name="">
@@ -1797,6 +1797,12 @@ const schoolBrandName =
     "click",
     async () => {
 
+      try {
+        await window.SciMentraTextbookTools?.disconnect();
+      } catch (error) {
+        showUiNotice("Could not clear textbook sign-in. Please try again.");
+        return;
+      }
       forgetToolsSession();
            if (selectedRole === "student") {
 
@@ -4036,6 +4042,14 @@ async function openChatGPT(promptText) {
                  return;
                }
                rememberToolsSession();
+               if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
+               await window.SciMentraTextbookTools.ensureAccess({
+                 context: TEACHER_CONTEXT,
+                 subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
+                 role: selectedRole,
+                 access: selectedRole === "student" ? "student" : isFreeTeacherAccess ? "complimentary" : "school",
+                 displayName: selectedRole === "teacher" && !isFreeTeacherAccess ? formatTeacherDisplayName() : ""
+               });
                if (
           tool === "interactive-quiz"
         ) {
@@ -4095,6 +4109,7 @@ async function openChatGPT(promptText) {
 
       } catch (error) {
 
+        if (error?.cancelled) return;
         showUiNotice(error && error.message ? error.message : "Could not open the AI learning tool.");
 
       }

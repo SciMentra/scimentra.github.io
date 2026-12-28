@@ -31,14 +31,42 @@
       if(s?.token&&s.expires>Date.now()&&sameChapter(s.scope,context)&&(!subtopics.length||subtopics.every(t=>s.subtopics?.some(x=>normal(x)===normal(t)))))return s.token;
     }}catch(_){}return null;
   }
-  function modal(title){
-    const dialog=document.createElement('dialog');dialog.className='sc-textbook-dialog';
-    const heading=document.createElement('h2'),state=document.createElement('p'),body=document.createElement('div'),close=document.createElement('button');
-    heading.textContent=title;state.setAttribute('role','status');close.type='button';close.textContent='Cancel';
-    dialog.append(heading,state,body,close);document.body.append(dialog);dialog.showModal();
-    return {dialog,state,body,close,remove:()=>{dialog.close();dialog.remove();}};
+  let dialogSequence=0;
+  function modal({role,context,access,displayName}){
+    const make=(tag,className,text)=>{const node=document.createElement(tag);node.className=className;if(text)node.textContent=text;return node;};
+    const student=role==='student',free=!student&&access==='complimentary';
+    const id='sc-textbook-signin-'+(++dialogSequence);
+    const dialog=make('dialog','sc-textbook-dialog');
+    dialog.setAttribute('aria-labelledby',id);dialog.setAttribute('aria-describedby',id+'-description');
+    const header=make('div','sc-textbook-header'),brand=make('div','sc-textbook-brand');
+    const icon=make('img','sc-textbook-companion');icon.src='assets/scimentra-mentor-robot.webp';icon.alt='';icon.width=44;icon.height=44;
+    const wordmark=make('div','sc-textbook-wordmark'),name=make('strong','','Sci');
+    name.append(make('span','','Mentra'));wordmark.append(name,make('small','','IIT & NEET FOUNDATION'));
+    brand.append(icon,wordmark);
+    const dismiss=make('button','sc-textbook-dismiss','×');dismiss.type='button';dismiss.setAttribute('aria-label','Close SciMentra sign-in');
+    header.append(brand,dismiss);
+    const badge=make('div','sc-textbook-badge',free?'COMPLIMENTARY CHAPTER':'SCIMENTRA TEXTBOOK ACCESS');
+    const heading=make('h2','sc-textbook-title',free?'Welcome to SciMentra':'Your SciMentra textbook');heading.id=id;
+    const greeting=make('p','sc-textbook-greeting',student?'Welcome, Parent / Guardian.':'Hello, '+(String(displayName||'').trim()||'Sir / Madam')+'.');
+    const description=make('p','sc-textbook-description',student
+      ?'Sign in with a parent’s Google account to access your child’s SciMentra textbook and chapter content.'
+      :free?'Sign in with Google to access this chapter from your SciMentra textbook.'
+      :access==='school'?'Your school login is complete. Sign in with Google to access your SciMentra textbook and chapter content.'
+      :'Sign in with Google to access your SciMentra textbook and chapter content.');description.id=id+'-description';
+    const chapter=make('div','sc-textbook-chapter');
+    const chapterTitle=new URLSearchParams(global.location?.search||'').get('displayChapter')||context?.chapter;
+    if(chapterTitle){
+      chapter.append(make('span','sc-textbook-chapter-meta',[context?.className,context?.subject].filter(Boolean).join(' · ')),
+        make('strong','sc-textbook-chapter-name',chapterTitle),
+        make('span','sc-textbook-chapter-scope',free?'Complimentary access for this chapter':'Your selected chapter'));
+    }else chapter.hidden=true;
+    const state=make('p','sc-textbook-status');state.setAttribute('role','status');state.setAttribute('aria-live','polite');
+    const body=make('div','sc-textbook-actions'),close=make('button','sc-textbook-return',free?'Go back':'Back to tools');close.type='button';
+    dialog.append(header,badge,heading,greeting,description,chapter,state,body,make('div','sc-textbook-motto','Every Step Forward Counts'));
+    document.body.append(dialog);
+    return {dialog,state,body,close,dismiss,remove:()=>{dialog.close();dialog.remove();}};
   }
-  let readerAuth,readerReady;
+  let readerAuth,readerReady,readerSignIn;
   // Modern chapter QR headings use lines, older worksheet links use pipes.
   // Preserve commas and semicolons inside named headings; only use legacy
   // semicolon/bullet separators when there is no explicit line/pipe format.
@@ -64,38 +92,60 @@
     const app=global.firebase.apps.find(a=>a.name==='scimentraTextbookReader')||global.firebase.initializeApp(config,'scimentraTextbookReader');
     return readerAuth=app.auth();
   }
-  async function readerToken(role,targetWindow){
+  async function readerToken({role,context,targetWindow,access,displayName}){
     const auth=getReaderAuth();
     if(!readerReady)readerReady=new Promise((resolve,reject)=>{let stop=()=>{};stop=auth.onAuthStateChanged(()=>{stop();resolve();},reject);});
     await readerReady;
     if(auth.currentUser)return auth.currentUser.getIdToken();
     try{targetWindow?.close();}catch(_){}
-    return new Promise((resolve,reject)=>{
-      const m=modal(role==='student'?'Parent textbook connection':'Teacher textbook connection'),button=document.createElement('button');
-      m.state.textContent=role==='student'?'A parent can sign in once to use the uploaded textbook in this chapter’s AI tools.':'Sign in once to use the uploaded textbook with your AI tools.';
-      button.type='button';button.textContent='Sign in with Google';m.body.append(button);
+    if(readerSignIn)return readerSignIn;
+    readerSignIn=new Promise((resolve,reject)=>{
+      const complimentary=access==='complimentary'||(!access&&role==='teacher'&&global.SCIMENTRA_FREE_ACCESS?.isTeacherChapterFree(context));
+      const m=modal({role,context,access:complimentary?'complimentary':access,displayName}),button=document.createElement('button');
+      button.type='button';button.className='sc-textbook-primary';button.textContent='Continue with Google';button.autofocus=true;m.body.append(button,m.close);
       const cancel=()=>{m.remove();reject(Object.assign(Error('Textbook connection cancelled.'),{cancelled:true}));};
-      m.close.onclick=cancel;m.dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
-      button.onclick=async()=>{button.disabled=true;try{
+      m.close.onclick=cancel;m.dismiss.onclick=cancel;m.dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
+      button.onclick=async()=>{button.disabled=true;button.textContent='Connecting…';m.state.textContent='Opening Google sign-in…';m.state.classList.remove('is-error');try{
         await auth.setPersistence(global.firebase.auth.Auth.Persistence.SESSION);
         const provider=new global.firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
         await auth.signInWithPopup(provider);const token=await auth.currentUser.getIdToken();m.remove();resolve(token);
-      }catch(error){m.state.textContent=error.message;button.disabled=false;}};
-    });
+      }catch(error){m.state.textContent=error.code==='auth/popup-closed-by-user'?'Sign-in was closed. You can try again when you’re ready.':error.code==='auth/popup-blocked'?'Allow pop-ups for SciMentra, then try again.':error.message||'We could not connect to Google. Please try again.';m.state.classList.add('is-error');button.disabled=false;button.textContent='Continue with Google';}};
+      m.dialog.showModal();
+    }).finally(()=>{readerSignIn=null;});
+    return readerSignIn;
   }
-  async function headersFor({context,subtopics,role,schoolToken,targetWindow}){
+  async function readerHeaders(options){
+    if(options.role==='student'){
+      const token=tutorToken(options.context,options.subtopics||[]);
+      if(token)return {'X-Tutor-Token':token};
+    }
+    return {'X-Parent-Token':await readerToken(options)};
+  }
+  async function ensureAccess({context=scopeFromURL(),subtopics=topicListFromURL(),role='teacher',...options}={}){
+    await readerHeaders({...options,context,subtopics,role});
+  }
+  async function disconnect(){
+    if(!global.firebase?.auth||!global.SciMentraMentorConfig?.teacherFirebase?.projectId)return;
+    await getReaderAuth().signOut();
+  }
+  async function headersFor(options){
+    const {role,schoolToken}=options;
+    const school=role==='teacher'&&typeof schoolToken==='function'?await schoolToken():null;
+    // Google connects the textbook separately from school access. Keep the
+    // existing server-verified school/teacher/parent permissions for source reads.
+    const reader=await readerHeaders({...options,access:options.access||(school?'school':undefined)});
     if(role==='teacher'){
-      if(typeof schoolToken==='function'){const token=await schoolToken();if(token)return {Authorization:'Bearer '+token};}
+      if(school)return {Authorization:'Bearer '+school};
       try{if(global.SciMentraGeminiConnection){const token=await global.SciMentraGeminiConnection.token();if(token)return {'X-Teacher-Token':token};}}catch(_){}
-    }else{const token=tutorToken(context,subtopics);if(token)return {'X-Tutor-Token':token};}
-    return {'X-Parent-Token':await readerToken(role,targetWindow)};
+    }
+    return reader;
   }
-  async function loadSource({context=scopeFromURL(),subtopics=topicListFromURL(),role='teacher',schoolToken,targetWindow}={}){
+  async function loadSource({context=scopeFromURL(),subtopics=topicListFromURL(),role='teacher',...options}={}){
     if(!['className','subject','chapter'].every(k=>String(context[k]||'').trim()))return null;
     const input={...context,subtopics:[...new Set(subtopics.map(String).map(s=>s.trim()).filter(Boolean))]};
+    const headers=await headersFor({...options,context,subtopics:input.subtopics,role});
     const available=await request('/textbook/availability',input);
     if(available.mode==='general')return available;
-    const headers=await headersFor({context,subtopics:input.subtopics,role,schoolToken,targetWindow});
     return request('/textbook/context',input,headers);
   }
   async function prepare(prompt,options){
@@ -130,7 +180,19 @@
     if(options.targetWindow&&!options.targetWindow.closed)options.targetWindow.location.href=url;else global.location.href=url;
   }
   if(typeof document!=='undefined'){
-    const style=document.createElement('style');style.textContent='.sc-textbook-dialog{box-sizing:border-box;width:min(620px,94vw);max-height:90vh;overflow:auto;padding:22px;border:1px solid #b7cebf;border-radius:14px;color:#183e33;background:#fff;font:16px/1.5 system-ui}.sc-textbook-dialog::backdrop{background:#08221caa}.sc-textbook-dialog h2{font-size:21px;margin:0 0 10px}.sc-textbook-dialog button{font:600 15px system-ui;min-height:44px;padding:10px 14px;margin:8px 8px 0 0;border:1px solid #aec9b8;border-radius:8px;background:#f3f8f4;color:#174e3a;cursor:pointer}';document.head.append(style);
+    const style=document.createElement('style');style.textContent=`
+      .sc-textbook-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;margin:auto;padding:26px;border:1px solid #dce7eb;border-radius:22px;color:#102a43;background:#fff;box-shadow:0 20px 70px #071d3140;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light}
+      .sc-textbook-dialog *{box-sizing:border-box}.sc-textbook-dialog::backdrop{background:#071d31b8;backdrop-filter:blur(3px)}
+      .sc-textbook-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:24px}.sc-textbook-brand{display:flex;align-items:center;gap:10px;min-width:0}
+      .sc-textbook-companion{width:44px;height:44px;object-fit:contain;flex:none}.sc-textbook-wordmark strong{display:block;font-size:25px;font-weight:750;line-height:1.1;letter-spacing:-1px;color:#102a43}.sc-textbook-wordmark strong span{color:#086c65}.sc-textbook-wordmark small{display:block;max-width:156px;margin-top:5px;font-size:11px;line-height:1.4;letter-spacing:.65px;font-weight:650;color:#566b7c}
+      .sc-textbook-dialog button{font-family:inherit;cursor:pointer;letter-spacing:normal;text-transform:none}.sc-textbook-dialog .sc-textbook-dismiss{display:grid;place-items:center;width:36px;min-height:44px;flex:none;padding:0;border:0;background:transparent;color:#566b7c;font-size:27px;border-radius:8px}
+      .sc-textbook-badge{color:#086c65;font-size:11px;font-weight:750;letter-spacing:1.05px;margin-bottom:10px}.sc-textbook-dialog .sc-textbook-title{margin:0 0 16px;color:#102a43;font-size:25px;line-height:1.25;letter-spacing:-.6px;font-weight:700}
+      .sc-textbook-dialog .sc-textbook-greeting{margin:0 0 7px;color:#102a43;font-size:15px;font-weight:600}.sc-textbook-dialog .sc-textbook-description{margin:0 0 20px;color:#566b7c;font-size:14px;line-height:1.65}
+      .sc-textbook-chapter{padding:14px 16px;border-radius:12px;background:#eff7f5;margin-bottom:20px;overflow-wrap:anywhere}.sc-textbook-chapter-meta{display:block;color:#566b7c;font-size:11px}.sc-textbook-chapter-name{display:block;color:#102a43;font-size:14px;font-weight:650;margin-top:3px}.sc-textbook-chapter-scope{display:block;color:#086c65;font-size:11px;margin-top:4px}
+      .sc-textbook-actions{display:grid;gap:5px}.sc-textbook-dialog .sc-textbook-primary{width:100%;min-height:48px;padding:12px 14px;border:0;border-radius:10px;background:#086c65;color:#fff;font-size:14px;font-weight:650}.sc-textbook-dialog .sc-textbook-primary:disabled{opacity:.65;cursor:wait}.sc-textbook-dialog .sc-textbook-return{width:100%;min-height:44px;padding:10px;border:0;border-radius:8px;background:transparent;color:#566b7c;font-size:13px;font-weight:500}
+      .sc-textbook-dialog .sc-textbook-status{margin:0 0 14px;color:#086c65;font-size:13px;overflow-wrap:anywhere}.sc-textbook-status:empty{display:none}.sc-textbook-dialog .sc-textbook-status.is-error{color:#b42318}.sc-textbook-motto{border-top:1px solid #dce7eb;margin-top:10px;padding-top:17px;text-align:center;font-size:11px;font-weight:550;color:#086c65}
+      @media(max-width:360px){.sc-textbook-dialog{padding:22px 18px}.sc-textbook-brand{gap:8px}.sc-textbook-companion{width:36px;height:40px}.sc-textbook-wordmark strong{font-size:23px}.sc-textbook-wordmark small{max-width:140px}.sc-textbook-dialog .sc-textbook-title{font-size:23px}}
+    `;document.head.append(style);
   }
-  global.SciMentraTextbookTools=Object.freeze({prepare,openChatGPT,sourcePrompt,scopeFromURL,parseQrSubtopics});
+  global.SciMentraTextbookTools=Object.freeze({prepare,openChatGPT,ensureAccess,disconnect,sourcePrompt,scopeFromURL,parseQrSubtopics});
 })(typeof window==='undefined'?globalThis:window);
