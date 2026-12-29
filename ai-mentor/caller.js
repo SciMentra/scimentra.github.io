@@ -1,7 +1,17 @@
 'use strict';
 const $=id=>document.getElementById(id), el=(tag,css,text)=>{const x=document.createElement(tag);if(css)x.className=css;if(text!==undefined)x.textContent=text;return x};
 const safeError=e=>e instanceof Error?e.message:'Something went wrong.';
-let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
+// Anonymous browser-local indicator only: not an account, tracking ID or proof of identity.
+const VISIT_HINT='ariv-previous-voice-session';
+function isReturningBrowser(){try{return localStorage.getItem(VISIT_HINT)==='1'}catch{return false}}
+function rememberVoiceVisit(){try{localStorage.setItem(VISIT_HINT,'1')}catch{}}
+function greetingInstruction(returning){
+ return returning
+  ? 'Open with: Welcome back! I’m Ariv, your SciMentra AI Mentor. Are you following up on a previous enquiry, or is there something new I can help you with? You can speak in the language you’re comfortable with. Do not imply that you know the caller’s identity, earlier conversation details, or enquiry status. Do not use a title in the greeting.'
+  : 'Open with a friendly greeting: Hi! I’m Ariv, your SciMentra AI Mentor. How can I help you today? You can speak in the language you’re comfortable with. Do not use a title in the opening greeting or ask how to address me. Do not assume my role.';
+}
+
+let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returningBrowser:false,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
 function addBubble(){return null}
@@ -84,7 +94,8 @@ async function handleMessage(event,session){
   state.connecting=false;state.active=true;state.ready=true;state.startedAt=Date.now();state.endAt=state.startedAt+1000*state.limitSeconds;ui();requestScreen();
   state.timer=setInterval(()=>{const n=Math.max(0,Math.floor((Date.now()-state.startedAt)/1000));$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')+' elapsed';if(Date.now()>=state.endAt)stop('The voice provider has reached its connection limit. You can start another conversation.')},250);
   status('voiceError','Connected. You can speak now.');
-  send({clientContent:{turns:[{role:'user',parts:[{text:'Open with a friendly greeting: Hi! I’m Ariv, your SciMentra AI Mentor. How can I help you today? You can speak in the language you’re comfortable with. Do not use a title in the opening greeting or ask how to address me. Do not assume my role.'}]}],turnComplete:true}});
+  if(state.publicMode)rememberVoiceVisit();
+  send({clientContent:{turns:[{role:'user',parts:[{text:greetingInstruction(state.publicMode&&state.returningBrowser)}]}],turnComplete:true}});
   await wireMic(session);return
  }
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
@@ -148,7 +159,8 @@ async function start(){
   requestScreen();
   const lang='auto';
   $('key').value='';status('voiceError','Requesting a short-lived Gemini voice connection…');
-  const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true});key='';
+  state.returningBrowser=state.publicMode&&isReturningBrowser();
+  const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true,...(state.publicMode?{returningBrowser:state.returningBrowser}:{})});key='';
   if(session!==state.session)return;
   state.sessionId=res.sessionId||null;state.sessionKey=res.sessionKey||null;state.limitSeconds=res.limitSeconds||3600;let token=res.token;
   const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token));token='';res.token='';
@@ -215,4 +227,4 @@ $('installConfirm').onclick=async()=>{
 maybeOfferInstall();
 
 
-ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
+ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers only whether you previously connected, not your identity or contact details. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
