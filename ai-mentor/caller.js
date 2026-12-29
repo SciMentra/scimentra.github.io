@@ -1,0 +1,155 @@
+'use strict';
+const $=id=>document.getElementById(id), el=(tag,css,text)=>{const x=document.createElement(tag);if(css)x.className=css;if(text!==undefined)x.textContent=text;return x};
+const safeError=e=>e instanceof Error?e.message:'Something went wrong.';
+let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
+const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
+async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
+function addBubble(){return null}
+function chunk(){}
+function ui(){const connected=state.ready&&state.active;const busy=state.connecting||state.active;
+ $('start').disabled=busy||!state.serverKeyConfigured;
+ $('end').disabled=!busy;$('mute').disabled=!connected;$('ownerSetupHint').hidden=busy||state.serverKeyConfigured||!state.owner;
+ $('key').disabled=busy;$('language').disabled=busy;$('consent').disabled=busy;
+ $('voiceState').textContent=state.connecting?'Connecting to Gemini…':connected?(state.muted?'Microphone muted':'Connected. Speak naturally.'):'Ready to talk';
+ $('connectionLabel').textContent=state.connecting?'Connecting':connected?'Gemini Live connected':'Not connected';
+ $('onlineDot').classList.toggle('on',connected);$('orb').classList.toggle('on',connected);$('meter').classList.toggle('on',connected&&!state.muted);
+ $('mute').textContent=state.muted?'Unmute microphone':'Mute microphone';
+ if(!busy)$('timer').textContent='Ready when you are';syncScreenStatus();
+}
+function syncScreenStatus(){
+ const active=state.connecting||state.active;
+ $('screenStatus').textContent=!active?'Screen stays awake during calls if supported.':!$('keepAwake').checked?'Automatic screen sleep enabled.':state.wakeLock&&!state.wakeLock.released?'Screen awake during this call.':'Screen may sleep; keep this page visible for reliable audio.';
+}
+function releaseScreen(){
+ const lock=state.wakeLock;state.wakeLock=null;if(lock&&!lock.released)lock.release().catch(()=>{});syncScreenStatus();
+}
+async function requestScreen(){
+ if(!navigator.wakeLock||document.hidden||(!$('keepAwake').checked)||(!state.active&&!state.connecting)||state.wakePending||state.wakeLock&&!state.wakeLock.released){syncScreenStatus();return}
+ const session=state.session;state.wakePending=true;
+ try{
+  const lock=await navigator.wakeLock.request('screen');
+  if(session!==state.session||document.hidden||!$('keepAwake').checked||(!state.active&&!state.connecting)){await lock.release();return}
+  state.wakeLock=lock;
+  lock.addEventListener('release',()=>{if(state.wakeLock===lock){state.wakeLock=null;syncScreenStatus()}});
+ }catch{}finally{state.wakePending=false;syncScreenStatus()}
+}
+function testExpired(){if(state.active&&state.endAt&&Date.now()>=state.endAt){stop('The voice provider has reached its connection limit. You can start another conversation.');return true}return false}
+function handleVisibility(){
+ if(document.hidden){releaseScreen();return;}
+ if(testExpired())return;
+ if(state.active||state.connecting){requestScreen();if(state.audio?.state==='suspended'||state.audio?.state==='interrupted')state.audio.resume().catch(()=>{});}
+}
+function speakPCM(data,mime){if(!state.audio||!state.active||!/^audio\/pcm(?:;|$)/i.test(mime||''))return;const raw=atob(data);if(raw.length%2||raw.length>2e6)return;
+ const rate=Number(/rate=(\d+)/i.exec(mime)?.[1]||24000);if(rate<8000||rate>48000)return;
+ const arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);
+ const view=new DataView(arr.buffer);const audio=state.audio,b=audio.createBuffer(1,arr.length/2,rate);const dst=b.getChannelData(0);
+ for(let i=0;i<dst.length;i++)dst[i]=view.getInt16(i*2,true)/32768;
+ const src=audio.createBufferSource();src.buffer=b;src.connect(audio.destination);state.playback.add(src);
+ const start=Math.max(audio.currentTime+0.02,state.queuedUntil);state.queuedUntil=start+b.duration;
+ src.onended=()=>{state.playback.delete(src);try{src.disconnect()}catch{}};
+ src.start(start)
+}
+function stopPlayback(){for(const p of state.playback){try{p.stop();p.disconnect()}catch{}}state.playback.clear();state.queuedUntil=state.audio?.currentTime||0}
+function send(value){if(state.ws?.readyState===WebSocket.OPEN)state.ws.send(JSON.stringify(value));else throw Error('The voice session is not connected.')}
+function stop(reason='Call ended.',error=false){
+ const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;
+ clearInterval(state.timer);state.timer=null;state.sessionId=null;state.sessionKey=null;releaseScreen();stopPlayback();
+ if(state.ws){const w=state.ws;state.ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch{}}
+ if(state.mic){if(state.mic.port)state.mic.port.onmessage=null; state.mic.onaudioprocess=null;try{state.mic.disconnect()}catch{};state.mic=null;}
+ if(state.source){try{state.source.disconnect()}catch{};state.source=null}
+ if(state.gain){try{state.gain.disconnect()}catch{};state.gain=null}
+ if(state.stream){state.stream.getTracks().forEach(t=>t.stop());state.stream=null}
+ if(state.audio){state.audio.close().catch(()=>{});state.audio=null}
+ state.currentUser=null;state.currentBot=null;state.muted=false;state.endAt=0;state.startedAt=0;state.queuedUntil=0;
+ if(reason){status('voiceError',reason,error);if(had)addBubble('system',reason)}
+ ui()
+}
+const workletCode="class MitraMic extends AudioWorkletProcessor {constructor(){super();this.pending=[];this.offset=0;} process(inputs){const a=inputs[0]?.[0];if(!a)return true;const ratio=sampleRate/16000;let at=this.offset;for(;at<a.length;at+=ratio)this.pending.push(a[Math.min(a.length-1,Math.floor(at))]);this.offset=at-a.length;while(this.pending.length>=512){const f=this.pending.splice(0,512),b=new ArrayBuffer(1024),v=new DataView(b);for(let i=0;i<512;i++)v.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(f[i]*32767))),true);this.port.postMessage(b,[b]);}return true;}}registerProcessor('mitra-mic',MitraMic);";
+function base64(buf){const a=new Uint8Array(buf);let s='';for(let i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)}
+async function wireMic(session){
+ if(session!==state.session||!state.audio||!state.stream)return;
+ state.source=state.audio.createMediaStreamSource(state.stream);
+ state.gain=state.audio.createGain();state.gain.gain.value=0;
+ const sendBuffer=b=>{if(testExpired())return;if(state.session===session&&state.ready&&state.active&&!state.muted&&state.ws?.readyState===WebSocket.OPEN){try{if(state.ws.bufferedAmount>250000)return;send({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:base64(b)}}})}catch{}}};
+ if(state.audio.audioWorklet && window.AudioWorkletNode){
+  const uri=URL.createObjectURL(new Blob([workletCode],{type:'text/javascript'}));try{await state.audio.audioWorklet.addModule(uri);if(state.session!==session)return;state.mic=new AudioWorkletNode(state.audio,'mitra-mic');state.mic.port.onmessage=e=>sendBuffer(e.data);}catch{state.mic=null}finally{URL.revokeObjectURL(uri)}
+ }
+ if(!state.mic){const ratio=state.audio.sampleRate/16000;let offset=0;state.mic=state.audio.createScriptProcessor(2048,1,1);state.mic.onaudioprocess=e=>{const f=e.inputBuffer.getChannelData(0);const samples=[];let i=offset;for(;i<f.length;i+=ratio)samples.push(f[Math.min(f.length-1,Math.floor(i))]);offset=i-f.length;const b=new ArrayBuffer(samples.length*2);let dv=new DataView(b);samples.forEach((x,i)=>dv.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(x*32767))),true));if(samples.length)sendBuffer(b)}}
+ state.source.connect(state.mic);state.mic.connect(state.gain);state.gain.connect(state.audio.destination);
+}
+async function handleMessage(event,session){
+ if(session!==state.session||testExpired())return;const value=JSON.parse(typeof event.data==='string'?event.data:await event.data.text());
+ if(value.error){stop('Gemini returned a service error. Check quota and project access.',true);return}
+ if(value.setupComplete){
+  state.connecting=false;state.active=true;state.ready=true;state.startedAt=Date.now();state.endAt=state.startedAt+1000*state.limitSeconds;ui();requestScreen();
+  state.timer=setInterval(()=>{const n=Math.max(0,Math.floor((Date.now()-state.startedAt)/1000));$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')+' elapsed';if(Date.now()>=state.endAt)stop('The voice provider has reached its connection limit. You can start another conversation.')},250);
+  status('voiceError','Connected. You can speak now.');
+  send({clientContent:{turns:[{role:'user',parts:[{text:'Please welcome me as a school director, introduce yourself as SciMentra AI Mentor, and ask how you can help.'}]}],turnComplete:true}});
+  await wireMic(session);return
+ }
+ if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
+ if(value.toolCall?.functionCalls){
+  const responses=[];for(const call of value.toolCall.functionCalls){
+   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{}})}
+   else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
+   else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
+   else result={error:'Unsupported tool.'}
+   if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
+   }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
+  }if(session===state.session&&state.ready)send({toolResponse:{functionResponses:responses}})
+ }
+ const c=value.serverContent;if(!c)return;
+ if(c.interrupted){stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
+ if(c.inputTranscription?.text)chunk('user',c.inputTranscription.text);
+ if(c.outputTranscription?.text)chunk('assistant',c.outputTranscription.text);
+ for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data)speakPCM(p.inlineData.data,p.inlineData.mimeType);
+ if(c.turnComplete){state.currentUser=null;state.currentBot=null;}
+}
+async function start(){
+ if(state.active||state.connecting||!$('consent').checked)return;
+ let key=state.serverKeyConfigured?'':$('key').value.trim();if(!state.serverKeyConfigured&&key.length<20)return;
+ if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext){status('voiceError','This browser does not support secure microphone/audio access.',true);return}
+ const session=++state.session;state.connecting=true;state.active=false;state.ready=false;state.muted=false;ui();status('voiceError','Requesting microphone permission…');
+ let audio,stream;
+ try{
+  audio=new AudioContext();state.audio=audio;await audio.resume();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  if(session!==state.session){stream.getTracks().forEach(t=>t.stop());return;}state.stream=stream;requestScreen();
+  const lang='auto';
+  $('key').value='';status('voiceError','Requesting a short-lived Gemini voice connection…');
+  const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true});key='';
+  if(session!==state.session)return;
+  state.sessionId=res.sessionId||null;state.sessionKey=res.sessionKey||null;state.limitSeconds=res.limitSeconds||3600;let token=res.token;
+  const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token));token='';res.token='';
+  state.ws=ws;state.msgChain=Promise.resolve();
+  const timeout=setTimeout(()=>{if(session===state.session&&!state.ready)stop('Gemini voice connection timed out. Check the project key and quota.',true)},18000);
+  ws.onopen=()=>{if(session===state.session)send({setup:res.setup})};
+  ws.onmessage=e=>{state.msgChain=state.msgChain.then(async()=>{if(session===state.session){await handleMessage(e,session);if(state.ready)clearTimeout(timeout)}}).catch(()=>{if(session===state.session)stop('The voice message could not be processed safely.',true)})};
+  ws.onerror=()=>{clearTimeout(timeout);if(session===state.session)stop('Gemini voice service could not connect. Please start another call if needed.',true)};
+  ws.onclose=()=>{clearTimeout(timeout);if(session===state.session)stop('Conversation ended. Start another call if needed.')};
+ }catch(e){key='';$('key').value='';if(session===state.session)stop(safeError(e),true);else if(stream)stream.getTracks().forEach(t=>t.stop());}
+}
+$('start').onclick=start;$('end').onclick=()=>stop('Call ended.');$('consent').onchange=ui;$('key').oninput=ui;
+$('mute').onclick=()=>{state.muted=!state.muted;state.stream?.getAudioTracks().forEach(t=>t.enabled=!state.muted);ui()};
+$('keepAwake').onchange=()=>{$('keepAwake').checked?requestScreen():releaseScreen()};
+document.addEventListener('visibilitychange',handleVisibility);window.addEventListener('pagehide',()=>stop(''));
+let installPrompt=null;
+function installedMentor(){return Boolean(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true)}
+function showInstallInstructions(){
+ $('installHelp').hidden=false;
+ const ua=navigator.userAgent||'';
+ const ios=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
+ $('installStatus').textContent=ios?'Open in Safari, tap Share, then Add to Home Screen (choose Open as Web App if offered).':/Android/.test(ua)?'Open in Chrome, tap the three-dot menu, then Add to Home screen or Install app.':'In Chrome or Edge, use the browser menu to install this site as an app, or bookmark it.';
+}
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
+window.addEventListener('appinstalled',()=>{installPrompt=null;$('installCard').hidden=true});
+$('openMentor').href=location.origin+'/ai-mentor/';
+$('installMentor').onclick=async()=>{
+ if(installedMentor()){$('installCard').hidden=true;return}
+ if(!installPrompt){showInstallInstructions();return}
+ const current=installPrompt;installPrompt=null;
+ try{await current.prompt();const result=await current.userChoice;if(result?.outcome==='accepted')$('installCard').hidden=true;else showInstallInstructions()}catch{showInstallInstructions()}
+};
+if(installedMentor())$('installCard').hidden=true;
+
+
+ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
