@@ -14,6 +14,25 @@ function greetingInstruction(returning){
 let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returningBrowser:false,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
+// The card is rendered from plain text only, local to the current voice session.
+function hideTeachingCard(){
+ const c=$('teachingCard');if(c)c.hidden=true;
+ const list=$('teachingPoints');if(list)list.replaceChildren?.();
+}
+function showTeachingCard(card){
+ if(!state.publicMode||!state.active||!card||!Array.isArray(card.points)||!card.points.length)return false;
+ const root=$('teachingCard');if(!root)return false;
+ $('teachingContext').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.tool;
+ $('teachingTitle').textContent=card.chapter;
+ $('teachingTopic').textContent=card.subtopic||'';
+ $('teachingTopic').hidden=!card.subtopic;
+ $('teachingPoints').replaceChildren(...card.points.slice(0,4).map(point=>el('li','',String(point))));
+ root.hidden=false;
+ // Bring the compact card into view without taking keyboard focus or pausing audio.
+ root.scrollIntoView?.({block:'nearest',behavior:'smooth'});
+ return true;
+}
+if($('closeTeachingCard'))$('closeTeachingCard').onclick=()=>{hideTeachingCard();};
 function addBubble(){return null}
 function chunk(){}
 function ui(){const connected=state.ready&&state.active;const busy=state.connecting||state.active;
@@ -62,7 +81,7 @@ function speakPCM(data,mime){if(!state.audio||!state.active||!/^audio\/pcm(?:;|$
 function stopPlayback(){for(const p of state.playback){try{p.stop();p.disconnect()}catch{}}state.playback.clear();state.queuedUntil=state.audio?.currentTime||0}
 function send(value){if(state.ws?.readyState===WebSocket.OPEN)state.ws.send(JSON.stringify(value));else throw Error('The voice session is not connected.')}
 function stop(reason='Call ended.',error=false){
- const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;
+ const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;hideTeachingCard();
  clearInterval(state.timer);state.timer=null;state.sessionId=null;state.sessionKey=null;releaseScreen();stopPlayback();
  if(state.ws){const w=state.ws;state.ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch{}}
  if(state.mic){if(state.mic.port)state.mic.port.onmessage=null; state.mic.onaudioprocess=null;try{state.mic.disconnect()}catch{};state.mic=null;}
@@ -105,6 +124,7 @@ async function handleMessage(event,session){
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
+   if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
    if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
    }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
   }if(session===state.session&&state.ready)send({toolResponse:{functionResponses:responses}})
@@ -160,7 +180,7 @@ async function start(){
   const lang='auto';
   $('key').value='';status('voiceError','Requesting a short-lived Gemini voice connection…');
   state.returningBrowser=state.publicMode&&isReturningBrowser();
-  const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true,...(state.publicMode?{returningBrowser:state.returningBrowser}:{})});key='';
+  const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true,...(state.publicMode?{returningBrowser:state.returningBrowser,visualCards:!!$('teachingCard')}:{})});key='';
   if(session!==state.session)return;
   state.sessionId=res.sessionId||null;state.sessionKey=res.sessionKey||null;state.limitSeconds=res.limitSeconds||3600;let token=res.token;
   const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token));token='';res.token='';
