@@ -84,7 +84,7 @@ async function handleMessage(event,session){
   state.connecting=false;state.active=true;state.ready=true;state.startedAt=Date.now();state.endAt=state.startedAt+1000*state.limitSeconds;ui();requestScreen();
   state.timer=setInterval(()=>{const n=Math.max(0,Math.floor((Date.now()-state.startedAt)/1000));$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')+' elapsed';if(Date.now()>=state.endAt)stop('The voice provider has reached its connection limit. You can start another conversation.')},250);
   status('voiceError','Connected. You can speak now.');
-  send({clientContent:{turns:[{role:'user',parts:[{text:'Open with a friendly greeting: Hello! How can I help you, Sir or Madam? You can speak in the language you are comfortable with. Do not assume my role.'}]}],turnComplete:true}});
+  send({clientContent:{turns:[{role:'user',parts:[{text:'Open with a friendly greeting: Welcome to SciMentra! How can I help you today? You can speak in the language you are comfortable with. Do not use a title in the opening greeting or ask how to address me. Do not assume my role.'}]}],turnComplete:true}});
   await wireMic(session);return
  }
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
