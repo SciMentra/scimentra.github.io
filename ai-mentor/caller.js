@@ -16,6 +16,7 @@ const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
 // Format-specific, local tool demonstration. All generated content is rendered as text nodes.
 function hideTeachingCard(){
+ clearTeamTour();
  const c=$('teachingCard');if(c)c.hidden=true;
  const list=$('teachingPoints');if(list)list.replaceChildren?.();
  const dialog=$('brochureDialog');if(dialog?.open)dialog.close();
@@ -55,6 +56,7 @@ function renderDemo(card,list){
 function showTeachingCard(card){
  if(!state.publicMode||!state.active||!card||!Array.isArray(card.points)||!card.points.length)return false;
  const root=$('teachingCard');if(!root)return false;
+ clearTeamTour();
  $('teachingContext').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.tool;
  $('teachingTitle').textContent=card.chapter;
  $('teachingTopic').textContent=card.subtopic||'';
@@ -67,9 +69,48 @@ function showTeachingCard(card){
 }
 const BROCHURE_BASE='https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site/brochure/';
 const BROCHURE_KINDS=new Set(['tools','team','covers','catalogue','prabhu','raj','surya']);
-function showBrochurePanel(card,imageData){
+let teamTour=null;
+function clearTeamTour(){if(teamTour){for(const timer of teamTour.timers)clearTimeout(timer);teamTour=null;}}
+function stopTeamSpeech(){if(teamTour){teamTour.listening=false;for(const timer of teamTour.timers)clearTimeout(timer);teamTour.timers=[];}}
+function chooseTeamPage(index,manual=false){
+ const tour=teamTour;if(!tour||!state.active||index<0||index>=tour.cards.length)return false;
+ if(manual)stopTeamSpeech();
+ tour.index=index;
+ const card=tour.cards[index];
+ return showBrochurePanel(card,tour.images[card.kind],true);
+}
+function startTeamTour(group,groupImage,profiles,images){
+ clearTeamTour();
+ if(!Array.isArray(profiles)||profiles.map(p=>p.kind).join(',')!=='prabhu,raj,surya'||!images)return showBrochurePanel(group,groupImage);
+ teamTour={cards:[group,...profiles],images:{team:groupImage,...images},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session};
+ return chooseTeamPage(0);
+}
+const teamNames=[
+ /prabhu|prabhoo|nireeksh|neeriksh|ప్రభు|నిరీక్షణ|प्रभु|निरीक्षण/iu,
+ /raj\s*(kishor|kishore)|raaj\s*kishor|రాజ్\s*కిషోర్|రాజ్\s*కిశోర్|राज\s*किशोर/iu,
+ /surya\s*teja|soorya\s*teja|suryateja|సూర్య\s*తేజ|सूर्य\s*तेज/iu
+];
+function followTeamSpeech(text){
+ const tour=teamTour;if(!tour?.listening||!state.active||tour.session!==state.session||!text)return;
+ const combined=(tour.tail+' '+String(text)).replace(/\s+/g,' ');
+ const found=[];
+ teamNames.forEach((pattern,i)=>{if(tour.heard.has(i))return;const m=pattern.exec(combined);if(m){tour.heard.add(i);found.push({index:i+1,at:m.index});}});
+ tour.tail=combined.slice(-48);
+ found.sort((a,b)=>a.at-b.at);
+ const buffered=Math.max(0,((state.queuedUntil||0)-(state.audio?.currentTime||0))*1000);
+ found.forEach((hit,j)=>{
+  // Live transcript chunks can lead the audio playback. Use the current
+  // audio queue and keep a minimum visual dwell if several names arrive together.
+  const delay=state.audio?Math.min(buffered,15000)+j*1500:0;
+  const apply=()=>{if(teamTour===tour&&state.active&&tour.session===state.session)chooseTeamPage(hit.index);};
+  if(delay>50)tour.timers.push(setTimeout(apply,delay));else apply();
+ });
+}
+function showBrochurePanel(card,imageData,preserveTeam=false){
  if(!state.publicMode||!state.active||!card||!BROCHURE_KINDS.has(card.kind))return false;
  const root=$('teachingCard');if(!root)return false;
+ if(!preserveTeam)clearTeamTour();
+ const dialog=$('brochureDialog');if(dialog?.open)dialog.close();
  $('teachingContext').textContent=card.subtitle||'SciMentra brochure';
  $('teachingTitle').textContent=card.title;
  $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
@@ -82,6 +123,12 @@ function showBrochurePanel(card,imageData){
  const problem=el('p','brochure-load-error','The image could not load. Please ask Ariv to show it again.');problem.hidden=true;
  img.onerror=()=>{img.hidden=true;open.disabled=true;problem.hidden=false;};
  open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);
+ if(preserveTeam&&teamTour){
+  const nav=el('div','demo-nav team-nav'),prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),count=el('span','demo-counter',teamTour.index===0?'Team overview':teamTour.index+' / 3');
+  prev.type=next.type='button';prev.disabled=teamTour.index===0;next.disabled=teamTour.index===3;
+  prev.onclick=()=>chooseTeamPage(teamTour.index-1,true);next.onclick=()=>chooseTeamPage(teamTour.index+1,true);
+  nav.append(prev,count,next);panel.append(nav);
+ }
  list.replaceChildren(panel);$('teachingCardLabel').textContent=card.details?'Academic team':'Original brochure';
  $('teachingCardSource').textContent='From the published SciMentra brochure.';
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
@@ -175,16 +222,17 @@ async function handleMessage(event,session){
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
  if(value.toolCall?.functionCalls){
   const responses=[];for(const call of value.toolCall.functionCalls){
-   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel'})}
+   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel'})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
    if(call.name==='show_brochure_panel'){
     // The image is delivered to this browser, NEVER to Gemini. Remove it before
     // building the real-time model tool response, including if a call ended.
-    const imageData=result.imageData;delete result.imageData;
+    const imageData=result.imageData,teamImages=result.teamImageData;delete result.imageData;delete result.teamImageData;
     if(result.visualBrochure&&session===state.session){
-     if(!showBrochurePanel(result.visualBrochure,imageData))result={error:'Brochure not displayed. Continue speaking normally.'};
+     const displayed=result.visualBrochure.kind==='team'&&teamImages?startTeamTour(result.visualBrochure,imageData,result.teamProfiles,teamImages):showBrochurePanel(result.visualBrochure,imageData);
+     if(!displayed)result={error:'Brochure not displayed. Continue speaking normally.'};
     }
    }
    if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
@@ -193,11 +241,11 @@ async function handleMessage(event,session){
   }if(session===state.session&&state.ready)send({toolResponse:{functionResponses:responses}})
  }
  const c=value.serverContent;if(!c)return;
- if(c.interrupted){stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
+ if(c.interrupted){stopTeamSpeech();stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
  if(c.inputTranscription?.text)chunk('user',c.inputTranscription.text);
- if(c.outputTranscription?.text)chunk('assistant',c.outputTranscription.text);
+ if(c.outputTranscription?.text){followTeamSpeech(c.outputTranscription.text);chunk('assistant',c.outputTranscription.text);}
  for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data)speakPCM(p.inlineData.data,p.inlineData.mimeType);
- if(c.turnComplete){state.currentUser=null;state.currentBot=null;}
+ if(c.turnComplete){if(teamTour)teamTour.listening=false;state.currentUser=null;state.currentBot=null;}
 }
 let micGrantedOnce=false,micPermission=null;
 function showMicrophonePermission(blocked=false,reason=''){
