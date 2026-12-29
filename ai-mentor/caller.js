@@ -14,10 +14,42 @@ function greetingInstruction(returning){
 let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returningBrowser:false,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
-// The card is rendered from plain text only, local to the current voice session.
+// Format-specific, local tool demonstration. All generated content is rendered as text nodes.
 function hideTeachingCard(){
  const c=$('teachingCard');if(c)c.hidden=true;
  const list=$('teachingPoints');if(list)list.replaceChildren?.();
+}
+function demoPart(line){const at=line.indexOf('|');return at<0?['',line.trim()]:[line.slice(0,at).trim(),line.slice(at+1).trim()]}
+function renderDemo(card,list){
+ const entries=card.points.slice(0,8).map(p=>demoPart(String(p)));
+ const format=card.format||'legacy';
+ list.className='demo-surface demo-'+format;
+ if(format==='legacy'){list.replaceChildren(...card.points.slice(0,4).map(p=>el('li','',String(p))));return}
+ const row=(tag,cls,title,body)=>{const n=el(tag,cls);if(title)n.append(el('strong','demo-label',title));n.append(el('div','demo-content',body));return n};
+ if(format==='mindmap'){
+  const centre=el('div','map-centre',card.subtopic||card.chapter);
+  const branches=el('div','map-branches');
+  entries.forEach(([label,body],i)=>{const branch=el('li','map-branch map-colour-'+(i%6));branch.append(el('strong','map-heading',label||body));if(label)body.split(';').filter(Boolean).forEach(x=>branch.append(el('span','map-leaf',x.trim())));branches.append(branch)});
+  list.replaceChildren(centre,branches);return;
+ }
+ if(format==='board'){
+  const board=el('li','board-sample');board.append(el('div','board-title',card.subtopic||card.chapter));
+  entries.forEach(([label,body],i)=>board.append(row('div','board-step',label||'Step '+(i+1),body)));
+  list.replaceChildren(board);return;
+ }
+ if(['slides','animation','lesson','flashcards'].includes(format)){
+  let index=0,flipped=false;const stage=el('li','demo-stage'),frame=el('div','demo-frame'),nav=el('div','demo-nav'),prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),count=el('span','demo-counter'),flip=el('button','demo-btn demo-flip','Flip card');
+  prev.type=next.type=flip.type='button';
+  const paint=()=>{const [label,body]=entries[index];frame.replaceChildren();if(format==='flashcards'){frame.append(el('span','demo-kicker',flipped?'Answer':'Question'),el('strong','flash-face',flipped?body:label||body));flip.textContent=flipped?'Show question':'Flip card';}else{frame.append(el('span','demo-kicker',format==='slides'?'Slide preview':format==='animation'?'Animation stage':'Lesson step'),el('strong','demo-frame-title',label||'Step '+(index+1)),el('div','demo-frame-content',body));}count.textContent=(index+1)+' / '+entries.length;prev.disabled=index===0;next.disabled=index===entries.length-1;};
+  prev.onclick=()=>{if(index>0){index--;flipped=false;paint()}};next.onclick=()=>{if(index<entries.length-1){index++;flipped=false;paint()}};flip.onclick=()=>{flipped=!flipped;paint()};
+  nav.append(prev,count,next);stage.append(frame);if(format==='flashcards')stage.append(flip);stage.append(nav);list.replaceChildren(stage);paint();return;
+ }
+ if(format==='quiz'||format==='challenge'){
+  const panel=el('li','quiz-sample');panel.append(el('span','demo-kicker',format==='challenge'?'Stage 1 · Concepts':'Sample quiz'));
+  entries.forEach(([label,body],i)=>{const q=el('div','quiz-question');q.append(el('strong','demo-label',label||'Question '+(i+1)));const choices=body.split(';').filter(Boolean);if(choices.length>1){const opts=el('div','quiz-options');choices.forEach((choice,j)=>{const b=el('button','quiz-option',String.fromCharCode(65+j)+'. '+choice.trim());b.type='button';b.onclick=()=>{for(const other of opts.children){other.className='quiz-option';other.setAttribute('aria-pressed','false')}b.className='quiz-option selected';b.setAttribute('aria-pressed','true');feedback.textContent='Selected. Ask Ariv to discuss your attempt.'};b.setAttribute('aria-pressed','false');opts.append(b)});q.append(opts);const feedback=el('div','demo-counter','Choose an option to try.');q.append(feedback)}else q.append(el('div','demo-content',body));panel.append(q)});list.replaceChildren(panel);return;
+ }
+ const panels=entries.map(([label,body],i)=>row('li','demo-block panel-'+(i%4),label||('Example '+(i+1)),body));
+ list.replaceChildren(...panels);
 }
 function showTeachingCard(card){
  if(!state.publicMode||!state.active||!card||!Array.isArray(card.points)||!card.points.length)return false;
@@ -26,10 +58,8 @@ function showTeachingCard(card){
  $('teachingTitle').textContent=card.chapter;
  $('teachingTopic').textContent=card.subtopic||'';
  $('teachingTopic').hidden=!card.subtopic;
- $('teachingPoints').replaceChildren(...card.points.slice(0,4).map(point=>el('li','',String(point))));
- root.hidden=false;
- // Bring the compact card into view without taking keyboard focus or pausing audio.
- root.scrollIntoView?.({block:'nearest',behavior:'smooth'});
+ renderDemo(card,$('teachingPoints'));
+ root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});
  return true;
 }
 if($('closeTeachingCard'))$('closeTeachingCard').onclick=()=>{hideTeachingCard();};
