@@ -1,8 +1,8 @@
 {
   "id": "/ai-mentor/",
-  "name": "SciMentra AI Mentor",
-  "short_name": "AI Mentor",
-  "description": "Speak directly with SciMentra AI Mentor in your preferred language.",
+  "name": "Ariv · SciMentra AI Mentor",
+  "short_name": "Ariv",
+  "description": "Speak directly with Ariv, your SciMentra AI Mentor in your preferred language.",
   "start_url": "/ai-mentor/",
   "scope": "/ai-mentor/",
   "display": "standalone",
