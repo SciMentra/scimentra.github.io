@@ -162,11 +162,24 @@ function showInstallInstructions(){
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
 window.addEventListener('appinstalled',()=>{installPrompt=null;$('installCard').hidden=true});
 $('openMentor').href=location.origin+'/ai-mentor/';
-$('installMentor').onclick=async()=>{
+const installDialog=$('installConfirmDialog');
+function closeInstallDialog(){if(installDialog.open)installDialog.close()}
+$('installCancel').onclick=closeInstallDialog;
+$('installMentor').onclick=()=>{
  if(installedMentor()){$('installCard').hidden=true;return}
- if(!installPrompt){showInstallInstructions();return}
- const current=installPrompt;installPrompt=null;
- try{await current.prompt();const result=await current.userChoice;if(result?.outcome==='accepted')$('installCard').hidden=true;else showInstallInstructions()}catch{showInstallInstructions()}
+ $('installConfirmHelp').hidden=true;$('installConfirm').hidden=false;$('installCancel').textContent='Cancel';
+ if(!installDialog.open)installDialog.showModal();
+};
+function showInstallDialogHelp(){
+ showInstallInstructions();$('installConfirmHelp').textContent=$('installStatus').textContent;
+ $('installConfirmHelp').hidden=false;$('installConfirm').hidden=true;$('installCancel').textContent='Close';
+ if(!installDialog.open)installDialog.showModal();
+}
+$('installConfirm').onclick=async()=>{
+ if(installedMentor()){closeInstallDialog();$('installCard').hidden=true;return}
+ if(!installPrompt){showInstallDialogHelp();return}
+ const current=installPrompt;installPrompt=null;closeInstallDialog();
+ try{await current.prompt();const result=await current.userChoice;if(result?.outcome==='accepted')$('installCard').hidden=true;else $('installCard').hidden=false}catch{showInstallDialogHelp()}
 };
 if(installedMentor())$('installCard').hidden=true;
 
