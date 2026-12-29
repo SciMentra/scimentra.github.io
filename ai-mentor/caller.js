@@ -172,17 +172,34 @@ function showInstallInstructions(){
  const ios=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
  $('installStatus').textContent=ios?'Open in Safari, tap Share, then Add to Home Screen (choose Open as Web App if offered).':/Android/.test(ua)?'Google app: tap the three-dot menu and choose Open in browser or Open in Chrome. Then in Chrome, tap the three-dot menu and choose Install and create shortcut, Install app, or Add to Home screen. If you already opened Ariv in Chrome, start with the Chrome menu.':'In Chrome or Edge, use the browser menu to install this site as an app, or bookmark it.';
 }
-window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
-window.addEventListener('appinstalled',()=>{installPrompt=null;$('installCard').hidden=true});
-$('openMentor').href=location.origin+'/ai-mentor/';
+// A user-facing invitation on first opening; the browser stays in control of installation.
 const installDialog=$('installConfirmDialog');
+const readInstallHint=(kind,key)=>{try{return (kind==='local'?localStorage:sessionStorage).getItem(key)==='1'}catch{return false}};
+const writeInstallHint=(kind,key,on)=>{try{const storage=kind==='local'?localStorage:sessionStorage;if(on)storage.setItem(key,'1');else storage.removeItem(key)}catch{}};
 function closeInstallDialog(){if(installDialog.open)installDialog.close()}
-$('installCancel').onclick=closeInstallDialog;
-$('installMentor').onclick=()=>{
+function dismissInstall(){writeInstallHint('session','ariv-install-dismissed',true);closeInstallDialog()}
+function openInstallDialog(){
  if(installedMentor()){$('installCard').hidden=true;return}
- $('installConfirmHelp').hidden=true;$('installConfirm').hidden=false;$('installCancel').textContent='Cancel';
+ $('installConfirmHelp').hidden=true;$('installConfirm').hidden=false;$('installCancel').textContent='Not Now';
  if(!installDialog.open)installDialog.showModal();
-};
+}
+function maybeOfferInstall(){
+ if(installedMentor()){$('installCard').hidden=true;return}
+ if(readInstallHint('session','ariv-install-dismissed')||readInstallHint('local','ariv-install-confirmed'))return;
+ if(state.active||state.connecting||$('micPermissionDialog').open||installDialog.open)return;
+ openInstallDialog();
+}
+window.addEventListener('beforeinstallprompt',event=>{
+ event.preventDefault();installPrompt=event;
+ // The browser reports install eligibility again; a previous installation may have been removed.
+ writeInstallHint('local','ariv-install-confirmed',false);
+ if(installDialog.open&&$('installConfirmHelp').hidden===false){$('installConfirmHelp').textContent='Ariv is ready to install. Tap Add.';$('installConfirm').hidden=false;}
+ else maybeOfferInstall();
+});
+window.addEventListener('appinstalled',()=>{installPrompt=null;writeInstallHint('local','ariv-install-confirmed',true);$('installCard').hidden=true;closeInstallDialog()});
+$('openMentor').href=location.origin+'/ai-mentor/';
+$('installCancel').onclick=dismissInstall;installDialog.oncancel=()=>writeInstallHint('session','ariv-install-dismissed',true);
+$('installMentor').onclick=openInstallDialog;
 function showInstallDialogHelp(){
  showInstallInstructions();$('installConfirmHelp').textContent=$('installStatus').textContent;
  $('installConfirmHelp').hidden=false;$('installConfirm').hidden=true;$('installCancel').textContent='Close';
@@ -191,10 +208,11 @@ function showInstallDialogHelp(){
 $('installConfirm').onclick=async()=>{
  if(installedMentor()){closeInstallDialog();$('installCard').hidden=true;return}
  if(!installPrompt){showInstallDialogHelp();return}
- const current=installPrompt;installPrompt=null;closeInstallDialog();
- try{await current.prompt();const result=await current.userChoice;if(result?.outcome==='accepted')$('installCard').hidden=true;else $('installCard').hidden=false}catch{showInstallDialogHelp()}
+ const current=installPrompt;installPrompt=null;closeInstallDialog();writeInstallHint('session','ariv-install-dismissed',true);
+ try{await current.prompt();const result=await current.userChoice;if(result?.outcome==='accepted'){writeInstallHint('local','ariv-install-confirmed',true);$('installCard').hidden=true;}else $('installCard').hidden=false}catch{showInstallDialogHelp()}
 };
-if(installedMentor())$('installCard').hidden=true;
+// Script runs after the page has been parsed, so no scrolling or extra tap is required.
+maybeOfferInstall();
 
 
 ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
