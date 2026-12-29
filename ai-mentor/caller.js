@@ -68,7 +68,7 @@ function showTeachingCard(card){
  return true;
 }
 const BROCHURE_BASE='https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site/brochure/';
-const BROCHURE_KINDS=new Set(['tools','team','covers','catalogue','prabhu','raj','surya']);
+const BROCHURE_KINDS=new Set(['tools','team','covers','catalogue','messiah','prabhu','raj','surya']);
 let teamTour=null;
 function clearTeamTour(){if(teamTour){for(const timer of teamTour.timers)clearTimeout(timer);teamTour=null;}}
 function stopTeamSpeech(){if(teamTour){teamTour.listening=false;for(const timer of teamTour.timers)clearTimeout(timer);teamTour.timers=[];}}
@@ -81,20 +81,21 @@ function chooseTeamPage(index,manual=false){
 }
 function startTeamTour(group,groupImage,profiles,images){
  clearTeamTour();
- if(!Array.isArray(profiles)||profiles.map(p=>p.kind).join(',')!=='prabhu,raj,surya'||!images)return showBrochurePanel(group,groupImage);
+ if(!Array.isArray(profiles)||!['prabhu,raj,surya','messiah,prabhu,raj,surya'].includes(profiles.map(p=>p.kind).join(','))||!images)return showBrochurePanel(group,groupImage);
  teamTour={cards:[group,...profiles],images:{team:groupImage,...images},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session};
  return chooseTeamPage(0);
 }
-const teamNames=[
- /prabhu|prabhoo|nireeksh|neeriksh|ప్రభు|నిరీక్షణ|प्रभु|निरीक्षण/iu,
- /raj\s*(kishor|kishore)|raaj\s*kishor|రాజ్\s*కిషోర్|రాజ్\s*కిశోర్|राज\s*किशोर/iu,
- /surya\s*teja|soorya\s*teja|suryateja|సూర్య\s*తేజ|सूर्य\s*तेज/iu
-];
+const teamNames={
+ messiah:/messiah\s*sastry|messiah\s*shastri|messiah\s*sastri|మెస్సయ్య\s*శాస్త్రి|మెసయ్య\s*శాస్త్రి|मसीहा\s*शास्त्री/iu,
+ prabhu:/prabhu|prabhoo|nireeksh|neeriksh|ప్రభు|నిరీక్షణ|प्रभु|निरीक्षण/iu,
+ raj:/raj\s*(kishor|kishore)|raaj\s*kishor|రాజ్\s*కిషోర్|రాజ్\s*కిశోర్|राज\s*किशोर/iu,
+ surya:/surya\s*teja|soorya\s*teja|suryateja|సూర్య\s*తేజ|सूर्य\s*तेज/iu
+};
 function followTeamSpeech(text){
  const tour=teamTour;if(!tour?.listening||!state.active||tour.session!==state.session||!text)return;
  const combined=(tour.tail+' '+String(text)).replace(/\s+/g,' ');
  const found=[];
- teamNames.forEach((pattern,i)=>{if(tour.heard.has(i))return;const m=pattern.exec(combined);if(m){tour.heard.add(i);found.push({index:i+1,at:m.index});}});
+ tour.cards.forEach((card,index)=>{const pattern=teamNames[card.kind];if(!pattern||tour.heard.has(index))return;const m=pattern.exec(combined);if(m){tour.heard.add(index);found.push({index,at:m.index});}});
  tour.tail=combined.slice(-48);
  found.sort((a,b)=>a.at-b.at);
  const buffered=Math.max(0,((state.queuedUntil||0)-(state.audio?.currentTime||0))*1000);
@@ -116,21 +117,21 @@ function showBrochurePanel(card,imageData,preserveTeam=false){
  $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
  const list=$('teachingPoints');list.className='demo-surface brochure-surface';
  const panel=el('li',card.details?'profile-panel':'brochure-panel');
- const img=el('img',card.details?'profile-photo':'brochure-image');img.alt=card.alt;img.src=typeof imageData==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imageData)?imageData:BROCHURE_BASE+card.kind+'.jpg';img.decoding='async';
- panel.append(img);
+ let img=null;
+ if(!card.noPhoto){img=el('img',card.details?'profile-photo':'brochure-image');img.alt=card.alt;img.src=typeof imageData==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imageData)?imageData:BROCHURE_BASE+card.kind+'.jpg';img.decoding='async';panel.append(img);}
  if(card.details){const detail=el('div','profile-details');card.details.forEach(t=>detail.append(el('p','profile-detail',t)));panel.append(detail)}
- const open=el('button','demo-btn brochure-enlarge',card.details?'Enlarge Photo':'View Full Page');open.type='button';
+ if(img){const open=el('button','demo-btn brochure-enlarge',card.details?'Enlarge Photo':'View Full Page');open.type='button';
  const problem=el('p','brochure-load-error','The image could not load. Please ask Ariv to show it again.');problem.hidden=true;
  img.onerror=()=>{img.hidden=true;open.disabled=true;problem.hidden=false;};
- open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);
+ open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);}
  if(preserveTeam&&teamTour){
-  const nav=el('div','demo-nav team-nav'),prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),count=el('span','demo-counter',teamTour.index===0?'Team overview':teamTour.index+' / 3');
-  prev.type=next.type='button';prev.disabled=teamTour.index===0;next.disabled=teamTour.index===3;
+  const nav=el('div','demo-nav team-nav'),prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),count=el('span','demo-counter',teamTour.index===0?'Team overview':teamTour.index+' / '+(teamTour.cards.length-1));
+  prev.type=next.type='button';prev.disabled=teamTour.index===0;next.disabled=teamTour.index===teamTour.cards.length-1;
   prev.onclick=()=>chooseTeamPage(teamTour.index-1,true);next.onclick=()=>chooseTeamPage(teamTour.index+1,true);
   nav.append(prev,count,next);panel.append(nav);
  }
  list.replaceChildren(panel);$('teachingCardLabel').textContent=card.details?'Academic team':'Original brochure';
- $('teachingCardSource').textContent='From the published SciMentra brochure.';
+ $('teachingCardSource').textContent=card.noPhoto?'SciMentra academic leadership · Approved professional details.':'From the published SciMentra brochure.';
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
 }
 if($('brochureClose'))$('brochureClose').onclick=()=>{$('brochureDialog').close()};
