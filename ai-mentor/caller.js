@@ -139,7 +139,7 @@ const SAMPLE_ROOT='https://scimentra.github.io/ai-mentor/';
 let sampleView=null,pdfModule=null;
 function closeSample(){
  const v=sampleView;sampleView=null;
- if(v){v.renderTask?.cancel?.();v.loadingTask?.destroy?.().catch?.(()=>{});}
+ if(v){destroyPaper(v);v.renderTask?.cancel?.();v.prepareTask?.cancel?.();v.loadingTask?.destroy?.().catch?.(()=>{});v.images=[];}
  const dialog=$('sampleDialog');if(dialog?.open)dialog.close();
  if(v?.book&&v?.panel&&!v.panel.contains(v.book))v.panel.append(v.book);
 }
@@ -147,11 +147,86 @@ function samplePdfLibrary(){
  if(!pdfModule)pdfModule=import(SAMPLE_ROOT+'pdfjs/pdf.min.mjs').then(lib=>{lib.GlobalWorkerOptions.workerSrc=SAMPLE_ROOT+'pdfjs/pdf.worker.min.mjs';return lib}).catch(e=>{pdfModule=null;throw e;});
  return pdfModule;
 }
+let paperModule=null;
+function paperLibrary(){
+ if(!paperModule)paperModule=import(SAMPLE_ROOT+'pageflip/page-flip.mjs').catch(e=>{paperModule=null;throw e;});
+ return paperModule;
+}
+function destroyPaper(v){
+ if(v?.gestureCleanup){v.gestureCleanup();v.gestureCleanup=null;}
+ if(v?.flip){try{v.flip.destroy()}catch{}v.flip=null;}
+ if(v?.viewport){v.viewport.classList.remove('paper-mode');v.viewport.style.height='';}
+}
+function sampleButtons(v){
+ const busy=!v.imagesReady||v.flipping;
+ v.prev.disabled=busy||v.page<=1;v.next.disabled=busy||v.page>=v.card.pageCount;
+ v.counter.textContent=v.page+' / '+v.card.pageCount;
+}
+function mountPaper(v){
+ if(sampleView!==v||!v.imagesReady||v.zoom!==1)return false;
+ destroyPaper(v);
+ const wide=Math.max(180,v.viewport.clientWidth||320);
+ const heightLimit=Math.max(200,Math.floor(window.innerHeight*(v.enlarged?.68:.67)));
+ const w=Math.max(150,Math.floor(Math.min(wide-2,heightLimit/v.ratio)));
+ const h=Math.round(w*v.ratio);
+ const host=el('div','paper-host');host.style.width=w+'px';host.style.height=h+'px';
+ v.viewport.classList.add('paper-mode');v.viewport.style.height=(h+2)+'px';v.viewport.replaceChildren(host);
+ const pages=v.images.map((data,i)=>{const page=el('div','paper-sheet');page.dataset.density='soft';const img=el('img','paper-image');img.src=data;img.alt='Sample page '+(i+1)+' of '+v.images.length;img.draggable=false;page.append(img);return page;});
+ try{
+  const flip=new v.PageFlip(host,{width:w,height:h,size:'fixed',autoSize:false,usePortrait:true,startPage:v.page-1,showCover:false,drawShadow:true,maxShadowOpacity:.45,flippingTime:650,mobileScrollSupport:false,useMouseEvents:true,swipeDistance:28,showPageCorners:true,clickEventForward:false});
+  v.flip=flip;v.flipping=false;
+  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;v.page=event.data+1;v.displayedPage=v.page;sampleButtons(v);});
+  flip.on('changeState',event=>{if(sampleView!==v||v.flip!==flip)return;v.flipping=event.data==='flipping'||event.data==='user_fold';sampleButtons(v);});
+  flip.loadFromHTML(pages);
+  // The flip library tracks the actual dragged fold. Also handle horizontal
+  // swipes that the browser does not pass through as a complete corner gesture.
+  let dragStart=null,gestureTimer=null;
+  const start=(x,y)=>{if(gestureTimer)clearTimeout(gestureTimer);dragStart={x,y,page:v.page};};
+  const end=(x,y)=>{const origin=dragStart;dragStart=null;if(!origin)return;const dx=x-origin.x,dy=y-origin.y;if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy)*.65)return;
+   const direction=dx<0?1:-1;if(origin.page+direction<1||origin.page+direction>v.card.pageCount)return;
+   const check=()=>{if(sampleView!==v||v.flip!==flip||v.page!==origin.page)return;if(flip.getState()!=='read'){gestureTimer=setTimeout(()=>{if(sampleView===v&&v.flip===flip&&v.page===origin.page&&flip.getState()==='read'){if(direction>0)flip.flipNext('bottom');else flip.flipPrev('bottom');}},700);return;}if(direction>0)flip.flipNext('bottom');else flip.flipPrev('bottom');};
+   gestureTimer=setTimeout(check,120);
+  };
+  const mouseStart=e=>start(e.clientX,e.clientY),mouseEnd=e=>end(e.clientX,e.clientY);
+  const touchStart=e=>{if(e.touches.length===1)start(e.touches[0].clientX,e.touches[0].clientY);else dragStart=null;},touchEnd=e=>{const t=e.changedTouches[0];if(t)end(t.clientX,t.clientY);};
+  host.addEventListener('mousedown',mouseStart,true);window.addEventListener('mouseup',mouseEnd,true);
+  host.addEventListener('touchstart',touchStart,{capture:true,passive:true});window.addEventListener('touchend',touchEnd,{capture:true,passive:true});
+  v.gestureCleanup=()=>{if(gestureTimer)clearTimeout(gestureTimer);host.removeEventListener('mousedown',mouseStart,true);window.removeEventListener('mouseup',mouseEnd,true);host.removeEventListener('touchstart',touchStart,true);window.removeEventListener('touchend',touchEnd,true);};
+  v.displayedPage=v.page;sampleButtons(v);v.status.textContent='Drag a page corner or swipe left/right to turn pages.';return true;
+ }catch(e){destroyPaper(v);v.status.textContent='Paper turn could not start. Use Previous or Next to read the sample.';return false;}
+}
+async function preparePaper(v){
+ if(sampleView!==v||!v.doc)return;
+ try{
+  const lib=await paperLibrary();if(sampleView!==v)return;v.PageFlip=lib.PageFlip;
+  v.images=[];v.imagesReady=false;
+  v.status.textContent='Preparing paper turns…';sampleButtons(v);
+  for(let i=1;i<=v.doc.numPages;i++){
+   if(sampleView!==v)return;
+   const page=await v.doc.getPage(i);
+   if(sampleView!==v)return;
+   const base=page.getViewport({scale:1});if(i===1)v.ratio=base.height/base.width;
+   const viewport=page.getViewport({scale:Math.min(2.4,1250/base.width)});
+   const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+   const task=page.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport});v.prepareTask=task;await task.promise;
+   if(sampleView!==v)return;
+   v.images.push(canvas.toDataURL('image/jpeg',.94));canvas.width=canvas.height=0;
+  }
+  if(sampleView!==v)return;
+  v.imagesReady=true;v.flipping=false;
+  if(v.zoom===1){if(!mountPaper(v))paintSample(v);}else sampleButtons(v);
+ }catch(e){if(sampleView!==v)return;v.imagesReady=true;v.flipping=false;sampleButtons(v);v.status.textContent='Paper turn unavailable; you can still read the original sample pages.';}
+}
+function switchSampleZoom(v,zoom){
+ if(sampleView!==v)return;
+ v.zoom=Math.max(1,Math.min(2.5,zoom));
+ if(v.zoom===1&&v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount){mountPaper(v);return;}
+ destroyPaper(v);paintSample(v);
+}
 async function paintSample(v){
  if(sampleView!==v||!v.doc)return false;
  const revision=++v.revision;try{v.renderTask?.cancel?.()}catch{}
- v.status.textContent='Loading page '+v.page+'…';v.prev.disabled=v.page<=1;v.next.disabled=v.page>=v.doc.numPages;
- v.counter.textContent=v.page+' / '+v.doc.numPages;
+ v.status.textContent='Loading page '+v.page+'…';sampleButtons(v);
  try{
   const page=await v.doc.getPage(v.page);if(sampleView!==v||revision!==v.revision)return false;
   const natural=page.getViewport({scale:1});
@@ -162,45 +237,52 @@ async function paintSample(v){
   const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.width=cssWidth+'px';canvas.style.height='auto';canvas.className='flipbook-page';canvas.setAttribute('aria-label','Sample page '+v.page+' of '+v.doc.numPages);
   const task=page.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport});v.renderTask=task;await task.promise;
   if(sampleView!==v||revision!==v.revision)return false;
-  v.viewport.replaceChildren(canvas);v.displayedPage=v.page;v.viewport.scrollTop=0;v.viewport.scrollLeft=0;v.status.textContent='';return true;
+  v.viewport.replaceChildren(canvas);v.displayedPage=v.page;v.viewport.scrollTop=0;v.viewport.scrollLeft=0;v.status.textContent=v.imagesReady?'':'Preparing paper turns…';return true;
  }catch(e){if(sampleView!==v||revision!==v.revision||e?.name==='RenderingCancelledException')return false;v.status.textContent='Unable to render this page. Try again or open the sample PDF.';return false}
 }
-function turnSample(v,step){if(sampleView!==v||!v.doc)return;const next=Math.min(v.doc.numPages,Math.max(1,v.page+step));if(next!==v.page){v.page=next;paintSample(v);}}
+function turnSample(v,step){
+ if(sampleView!==v||!v.doc||v.flipping||!v.imagesReady)return;
+ const next=Math.min(v.doc.numPages,Math.max(1,v.page+step));if(next===v.page)return;
+ if(!v.flip&&v.images?.length===v.card.pageCount){v.zoom=1;mountPaper(v);}
+ if(v.flip){if(step>0)v.flip.flipNext('bottom');else v.flip.flipPrev('bottom');return;}
+ v.page=next;paintSample(v);
+}
 function closeSampleDialog(){
  const v=sampleView,dialog=$('sampleDialog');if(dialog?.open)dialog.close();
- if(v?.book&&v.panel){v.panel.append(v.book);v.zoom=1;paintSample(v)}
+ if(v?.book&&v.panel){v.panel.append(v.book);v.enlarged=false;v.zoom=1;if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v)}
 }
 async function showSampleBook(card){
- if(!state.publicMode||!state.active||!card||! /^(mathematics|physics|chemistry|biology)-[6-9]$/.test(card.key)||!Number.isInteger(card.pageCount)||card.pageCount<1||card.pageCount>100)return false;
+ if(!state.publicMode||!state.active||!card||! /^(?:contents-)?(mathematics|physics|chemistry|biology)-[6-9]$/.test(card.key)||!Number.isInteger(card.pageCount)||card.pageCount<1||card.pageCount>100)return false;
  clearTeamTour();closeSample();
  const root=$('teachingCard');if(!root)return false;
- $('teachingCardLabel').textContent='Original sample chapter';
+ const isContents=card.kind==='contents'||card.key.startsWith('contents-');
+ $('teachingCardLabel').textContent=isContents?'Original textbook contents':'Original sample chapter';
  $('teachingContext').textContent='Class '+card.classNumber+' · '+card.subject;
  $('teachingTitle').textContent=card.title;
  $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
- $('teachingCardSource').textContent='Approved SciMentra sample edition · Original excerpt, not full textbook.';
+ $('teachingCardSource').textContent=isContents?'Original textbook contents · Chapters and subtopics.':'Approved SciMentra sample edition · Original excerpt, not full textbook.';
  const list=$('teachingPoints');list.className='demo-surface sample-surface';
  const panel=el('li','sample-panel'),book=el('div','sample-book'),nav=el('div','demo-nav sample-nav');
  const prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),counter=el('span','demo-counter','1 / '+card.pageCount);
- const controls=el('div','sample-zoom'),minus=el('button','demo-btn','−'),plus=el('button','demo-btn','+'),expand=el('button','demo-btn','Enlarge');
+ const controls=el('div','sample-zoom'),minus=el('button','demo-btn','−'),plus=el('button','demo-btn','+'),expand=el('button','demo-btn','Full screen');
  const viewport=el('div','sample-viewport'),status=el('p','sample-status','Loading sample chapter…');
- const download=el('a','sample-pdf-link','Open sample PDF');download.href=SAMPLE_ROOT+'samples/'+card.key+'.pdf';download.target='_blank';download.rel='noopener noreferrer';
+ const download=el('a','sample-pdf-link',isContents?'Download original contents PDF':'Download original sample PDF');download.href=SAMPLE_ROOT+'samples/'+card.key+'.pdf';download.download=card.key+'.pdf';download.rel='noopener noreferrer';
  for(const b of [prev,next,minus,plus,expand])b.type='button';prev.disabled=next.disabled=true;minus.setAttribute('aria-label','Zoom out');plus.setAttribute('aria-label','Zoom in');
  nav.append(prev,counter,next);controls.append(minus,plus,expand);book.append(nav,controls,viewport,status,download);panel.append(book);list.replaceChildren(panel);root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});
- const v={card,panel,book,prev,next,counter,viewport,status,page:1,zoom:1,revision:0,doc:null,session:state.session};sampleView=v;
+ const v={card,panel,book,prev,next,counter,viewport,status,page:1,zoom:1,revision:0,doc:null,session:state.session,imagesReady:false,images:[],flip:null,flipping:false,enlarged:false};sampleView=v;
  prev.onclick=()=>turnSample(v,-1);next.onclick=()=>turnSample(v,1);
- minus.onclick=()=>{v.zoom=Math.max(1,v.zoom-.25);paintSample(v)};
- plus.onclick=()=>{v.zoom=Math.min(2.5,v.zoom+.25);paintSample(v)};
- expand.onclick=()=>{const dialog=$('sampleDialog');$('sampleDialogTitle').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.title;$('sampleDialogBody').append(book);if(!dialog.open)dialog.showModal();v.zoom=1;paintSample(v);};
- let touch=null;viewport.addEventListener('touchstart',e=>{if(e.touches.length===1)touch={x:e.touches[0].clientX,y:e.touches[0].clientY};else touch=null},{passive:true});
- viewport.addEventListener('touchend',e=>{if(!touch||v.zoom!==1)return;const end=e.changedTouches[0],dx=end.clientX-touch.x,dy=end.clientY-touch.y;touch=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)turnSample(v,dx<0?1:-1)},{passive:true});
+ minus.onclick=()=>switchSampleZoom(v,v.zoom-.25);
+ plus.onclick=()=>switchSampleZoom(v,v.zoom+.25);
+ expand.onclick=()=>{const dialog=$('sampleDialog');$('sampleDialogTitle').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.title;$('sampleDialogBody').append(book);if(!dialog.open)dialog.showModal();v.enlarged=true;v.zoom=1;if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v);};
+ let touch=null;viewport.addEventListener('touchstart',e=>{if(!v.flip&&e.touches.length===1)touch={x:e.touches[0].clientX,y:e.touches[0].clientY};else touch=null},{passive:true});
+ viewport.addEventListener('touchend',e=>{if(v.flip||!touch||v.zoom!==1)return;const end=e.changedTouches[0],dx=end.clientX-touch.x,dy=end.clientY-touch.y;touch=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)turnSample(v,dx<0?1:-1)},{passive:true});
  try{
   const lib=await samplePdfLibrary();if(sampleView!==v||state.session!==v.session)return false;
   v.loadingTask=lib.getDocument({url:download.href,isEvalSupported:false,useSystemFonts:true});v.doc=await v.loadingTask.promise;
   if(sampleView!==v||state.session!==v.session)return false;
   if(v.doc.numPages!==card.pageCount)throw Error('Sample page count mismatch.');
-  return await paintSample(v);
- }catch(e){if(sampleView===v){status.textContent='The flipbook could not load. You can still open the approved sample PDF below.';};return false;}
+  const shown=await paintSample(v);if(shown&&sampleView===v)preparePaper(v);return shown;
+ }catch(e){if(sampleView===v){status.textContent='The flipbook could not load. You can still download the approved sample PDF below.';};return false;}
 }
 if($('sampleClose'))$('sampleClose').onclick=closeSampleDialog;
 if($('sampleDialog'))$('sampleDialog').oncancel=e=>{e.preventDefault();closeSampleDialog();};
@@ -306,7 +388,7 @@ async function handleMessage(event,session){
      if(!displayed)result={error:'Brochure not displayed. Continue speaking normally.'};
     }
    }
-   if(call.name==='show_sample_book'&&result.sampleBook&&session===state.session){if(!await showSampleBook(result.sampleBook))result={error:'The flipbook could not load. Let the caller know they can open the sample PDF shown on the screen.'};}
+   if((call.name==='show_sample_book'||call.name==='show_contents_pages')&&result.sampleBook&&session===state.session){if(!await showSampleBook(result.sampleBook))result={error:'The flipbook could not load. Let the caller know they can open the sample PDF shown on the screen.'};}
    if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
    if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
    }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
