@@ -157,7 +157,7 @@ function showInstallInstructions(){
  $('installHelp').hidden=false;
  const ua=navigator.userAgent||'';
  const ios=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
- $('installStatus').textContent=ios?'Open in Safari, tap Share, then Add to Home Screen (choose Open as Web App if offered).':/Android/.test(ua)?'Open in Chrome, tap the three-dot menu, then Add to Home screen or Install app.':'In Chrome or Edge, use the browser menu to install this site as an app, or bookmark it.';
+ $('installStatus').textContent=ios?'Open in Safari, tap Share, then Add to Home Screen (choose Open as Web App if offered).':/Android/.test(ua)?'Google app: tap the three-dot menu and choose Open in browser or Open in Chrome. Then in Chrome, tap the three-dot menu and choose Install and create shortcut, Install app, or Add to Home screen. If you already opened Ariv in Chrome, start with the Chrome menu.':'In Chrome or Edge, use the browser menu to install this site as an app, or bookmark it.';
 }
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
 window.addEventListener('appinstalled',()=>{installPrompt=null;$('installCard').hidden=true});
