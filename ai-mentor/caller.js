@@ -162,7 +162,7 @@ async function paintSample(v){
   const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.width=cssWidth+'px';canvas.style.height='auto';canvas.className='flipbook-page';canvas.setAttribute('aria-label','Sample page '+v.page+' of '+v.doc.numPages);
   const task=page.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport});v.renderTask=task;await task.promise;
   if(sampleView!==v||revision!==v.revision)return false;
-  v.viewport.replaceChildren(canvas);v.viewport.scrollTop=0;v.viewport.scrollLeft=0;v.status.textContent='';return true;
+  v.viewport.replaceChildren(canvas);v.displayedPage=v.page;v.viewport.scrollTop=0;v.viewport.scrollLeft=0;v.status.textContent='';return true;
  }catch(e){if(sampleView!==v||revision!==v.revision||e?.name==='RenderingCancelledException')return false;v.status.textContent='Unable to render this page. Try again or open the sample PDF.';return false}
 }
 function turnSample(v,step){if(sampleView!==v||!v.doc)return;const next=Math.min(v.doc.numPages,Math.max(1,v.page+step));if(next!==v.page){v.page=next;paintSample(v);}}
@@ -293,7 +293,7 @@ async function handleMessage(event,session){
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
  if(value.toolCall?.functionCalls){
   const responses=[];for(const call of value.toolCall.functionCalls){
-   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel'})}
+   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
