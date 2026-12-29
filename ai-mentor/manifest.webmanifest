@@ -1,0 +1,19 @@
+{
+  "id": "/ai-mentor/",
+  "name": "SciMentra AI Mentor",
+  "short_name": "AI Mentor",
+  "description": "Speak directly with SciMentra AI Mentor in your preferred language.",
+  "start_url": "/ai-mentor/",
+  "scope": "/ai-mentor/",
+  "display": "standalone",
+  "background_color": "#f2f6f7",
+  "theme_color": "#12344b",
+  "icons": [
+    {
+      "src": "mentor.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
