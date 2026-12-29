@@ -106,21 +106,28 @@ async function handleMessage(event,session){
  if(c.turnComplete){state.currentUser=null;state.currentBot=null;}
 }
 let micGrantedOnce=false,micPermission=null;
-function showMicrophonePermission(blocked=false){
- const dialog=$('micPermissionDialog');
- $('micPermissionTitle').textContent=blocked?'Enable microphone access':'Allow microphone access';
+function showMicrophonePermission(blocked=false,reason=''){
+ const dialog=$('micPermissionDialog'),ua=navigator.userAgent||'';
+ const ios=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),android=/Android/.test(ua);
+ $('micPermissionTitle').textContent=blocked?'Microphone access needed':'Allow microphone access';
  $('micPermissionHelp').hidden=!blocked;
- $('micPermissionText').textContent=blocked?'After updating permissions, tap Try again.':'Ariv needs your microphone to hear you during the conversation. Tap Allow Microphone, then choose Allow if your browser asks.';
+ $('micAndroidHelp').hidden=!android;$('micIosHelp').hidden=!ios;$('micDesktopHelp').hidden=android||ios;
+ $('micPermissionReason').textContent=reason||'The browser has not allowed this website to use your microphone.';
+ $('micPermissionText').textContent=blocked?'If you already gave your phone permission, check the website permission below. Then tap Try again.':'Ariv needs your microphone to hear you. Tap Allow Microphone, then allow access if your browser asks.';
  $('micAllow').textContent=blocked?'Try again':'Allow Microphone';
  if(!dialog.open)dialog.showModal();
 }
 function onStartClick(){
  if(state.active||state.connecting||$('start').disabled)return;
- if(micPermission?.state==='denied'){showMicrophonePermission(true);return;}
- if(micPermission?.state==='granted'||micGrantedOnce){start();return;}
+ // PermissionStatus is only a hint, never a reason to prevent a fresh browser request.
+ // A previously denied result can become stale after the user leaves for device settings.
+ if(micGrantedOnce||micPermission?.state==='granted'||micPermission?.state==='denied'){start();return;}
  showMicrophonePermission();
 }
-if(navigator.permissions?.query)navigator.permissions.query({name:'microphone'}).then(p=>{micPermission=p;p.addEventListener?.('change',()=>{if(p.state!=='granted')micGrantedOnce=false})}).catch(()=>{});
+function refreshMicPermission(){
+ if(navigator.permissions?.query)navigator.permissions.query({name:'microphone'}).then(p=>{micPermission=p;p.addEventListener?.('change',()=>{if(p.state!=='granted')micGrantedOnce=false})}).catch(()=>{});
+}
+refreshMicPermission();window.addEventListener('focus',refreshMicPermission);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMicPermission()});
 $('micCancel').onclick=()=>$('micPermissionDialog').close();
 $('micAllow').onclick=()=>{$('micPermissionDialog').close();start()};
 async function start(){
@@ -130,9 +137,15 @@ async function start(){
  const session=++state.session;state.connecting=true;state.active=false;state.ready=false;state.muted=false;ui();status('voiceError','Requesting microphone permission…');
  let audio,stream,requestingMic=false;
  try{
-  audio=new AudioContext();state.audio=audio;await audio.resume();requestingMic=true;stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-  requestingMic=false;micGrantedOnce=true;
-  if(session!==state.session){stream.getTracks().forEach(t=>t.stop());return;}state.stream=stream;requestScreen();
+  audio=new AudioContext();state.audio=audio;
+  // Start both requests from the actual tap, before awaiting anything. Mobile browsers require that gesture.
+  requestingMic=true;
+  const micRequest=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  const audioResume=audio.resume().then(()=>null,error=>error);
+  stream=await micRequest;requestingMic=false;micGrantedOnce=true;
+  if(session!==state.session){stream.getTracks().forEach(t=>t.stop());return;}state.stream=stream;
+  const audioError=await audioResume;if(session!==state.session)return;if(audioError)throw audioError;
+  requestScreen();
   const lang='auto';
   $('key').value='';status('voiceError','Requesting a short-lived Gemini voice connection…');
   const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true});key='';
@@ -145,7 +158,7 @@ async function start(){
   ws.onmessage=e=>{state.msgChain=state.msgChain.then(async()=>{if(session===state.session){await handleMessage(e,session);if(state.ready)clearTimeout(timeout)}}).catch(()=>{if(session===state.session)stop('The voice message could not be processed safely.',true)})};
   ws.onerror=()=>{clearTimeout(timeout);if(session===state.session)stop('Gemini voice service could not connect. Please start another call if needed.',true)};
   ws.onclose=()=>{clearTimeout(timeout);if(session===state.session)stop('Conversation ended. Start another call if needed.')};
- }catch(e){key='';$('key').value='';if(session===state.session){if(requestingMic&&['NotAllowedError','PermissionDeniedError','SecurityError'].includes(e?.name)){micGrantedOnce=false;stop('Microphone access is blocked. Enable it in your browser settings.',true);showMicrophonePermission(true)}else stop(safeError(e),true)}else if(stream)stream.getTracks().forEach(t=>t.stop());}
+ }catch(e){key='';$('key').value='';if(session===state.session){if(requestingMic&&['NotAllowedError','PermissionDeniedError','SecurityError'].includes(e?.name)){micGrantedOnce=false;stop('This website could not access your microphone.',true);showMicrophonePermission(true,'The browser refused microphone access, even if the Android app permission is allowed.')}else if(requestingMic&&['NotReadableError','AbortError'].includes(e?.name)){stop('The microphone may be busy or unavailable. Close other calls or recording apps, check microphone access, and try again.',true)}else if(requestingMic&&e?.name==='NotFoundError'){stop('No microphone was found. Check your device and try again.',true)}else stop(safeError(e),true)}else if(stream)stream.getTracks().forEach(t=>t.stop());}
 }
 $('start').onclick=onStartClick;$('end').onclick=()=>stop('Call ended.');$('consent').onchange=ui;$('key').oninput=ui;
 $('mute').onclick=()=>{state.muted=!state.muted;state.stream?.getAudioTracks().forEach(t=>t.enabled=!state.muted);ui()};
