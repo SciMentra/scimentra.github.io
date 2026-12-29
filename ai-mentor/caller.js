@@ -81,7 +81,7 @@ function chooseTeamPage(index,manual=false){
 }
 function startTeamTour(group,groupImage,profiles,images){
  clearTeamTour();
- if(!Array.isArray(profiles)||!['prabhu,raj,surya','messiah,prabhu,raj,surya'].includes(profiles.map(p=>p.kind).join(','))||!images)return showBrochurePanel(group,groupImage);
+ if(!Array.isArray(profiles)||!['prabhu,raj,surya','prabhu,raj,surya,messiah'].includes(profiles.map(p=>p.kind).join(','))||!images)return showBrochurePanel(group,groupImage);
  teamTour={cards:[group,...profiles],images:{team:groupImage,...images},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session};
  return chooseTeamPage(0);
 }
