@@ -105,14 +105,33 @@ async function handleMessage(event,session){
  for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data)speakPCM(p.inlineData.data,p.inlineData.mimeType);
  if(c.turnComplete){state.currentUser=null;state.currentBot=null;}
 }
+let micGrantedOnce=false,micPermission=null;
+function showMicrophonePermission(blocked=false){
+ const dialog=$('micPermissionDialog');
+ $('micPermissionTitle').textContent=blocked?'Enable microphone access':'Allow microphone access';
+ $('micPermissionHelp').hidden=!blocked;
+ $('micPermissionText').textContent=blocked?'After updating permissions, tap Try again.':'Ariv needs your microphone to hear you during the conversation. Tap Allow Microphone, then choose Allow if your browser asks.';
+ $('micAllow').textContent=blocked?'Try again':'Allow Microphone';
+ if(!dialog.open)dialog.showModal();
+}
+function onStartClick(){
+ if(state.active||state.connecting||$('start').disabled)return;
+ if(micPermission?.state==='denied'){showMicrophonePermission(true);return;}
+ if(micPermission?.state==='granted'||micGrantedOnce){start();return;}
+ showMicrophonePermission();
+}
+if(navigator.permissions?.query)navigator.permissions.query({name:'microphone'}).then(p=>{micPermission=p;p.addEventListener?.('change',()=>{if(p.state!=='granted')micGrantedOnce=false})}).catch(()=>{});
+$('micCancel').onclick=()=>$('micPermissionDialog').close();
+$('micAllow').onclick=()=>{$('micPermissionDialog').close();start()};
 async function start(){
  if(state.active||state.connecting||!$('consent').checked)return;
  let key=state.serverKeyConfigured?'':$('key').value.trim();if(!state.serverKeyConfigured&&key.length<20)return;
  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext){status('voiceError','This browser does not support secure microphone/audio access.',true);return}
  const session=++state.session;state.connecting=true;state.active=false;state.ready=false;state.muted=false;ui();status('voiceError','Requesting microphone permission…');
- let audio,stream;
+ let audio,stream,requestingMic=false;
  try{
-  audio=new AudioContext();state.audio=audio;await audio.resume();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  audio=new AudioContext();state.audio=audio;await audio.resume();requestingMic=true;stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  requestingMic=false;micGrantedOnce=true;
   if(session!==state.session){stream.getTracks().forEach(t=>t.stop());return;}state.stream=stream;requestScreen();
   const lang='auto';
   $('key').value='';status('voiceError','Requesting a short-lived Gemini voice connection…');
@@ -126,9 +145,9 @@ async function start(){
   ws.onmessage=e=>{state.msgChain=state.msgChain.then(async()=>{if(session===state.session){await handleMessage(e,session);if(state.ready)clearTimeout(timeout)}}).catch(()=>{if(session===state.session)stop('The voice message could not be processed safely.',true)})};
   ws.onerror=()=>{clearTimeout(timeout);if(session===state.session)stop('Gemini voice service could not connect. Please start another call if needed.',true)};
   ws.onclose=()=>{clearTimeout(timeout);if(session===state.session)stop('Conversation ended. Start another call if needed.')};
- }catch(e){key='';$('key').value='';if(session===state.session)stop(safeError(e),true);else if(stream)stream.getTracks().forEach(t=>t.stop());}
+ }catch(e){key='';$('key').value='';if(session===state.session){if(requestingMic&&['NotAllowedError','PermissionDeniedError','SecurityError'].includes(e?.name)){micGrantedOnce=false;stop('Microphone access is blocked. Enable it in your browser settings.',true);showMicrophonePermission(true)}else stop(safeError(e),true)}else if(stream)stream.getTracks().forEach(t=>t.stop());}
 }
-$('start').onclick=start;$('end').onclick=()=>stop('Call ended.');$('consent').onchange=ui;$('key').oninput=ui;
+$('start').onclick=onStartClick;$('end').onclick=()=>stop('Call ended.');$('consent').onchange=ui;$('key').oninput=ui;
 $('mute').onclick=()=>{state.muted=!state.muted;state.stream?.getAudioTracks().forEach(t=>t.enabled=!state.muted);ui()};
 $('keepAwake').onchange=()=>{$('keepAwake').checked?requestScreen():releaseScreen()};
 document.addEventListener('visibilitychange',handleVisibility);window.addEventListener('pagehide',()=>stop(''));
