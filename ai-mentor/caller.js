@@ -18,6 +18,7 @@ async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){op
 function hideTeachingCard(){
  const c=$('teachingCard');if(c)c.hidden=true;
  const list=$('teachingPoints');if(list)list.replaceChildren?.();
+ const dialog=$('brochureDialog');if(dialog?.open)dialog.close();
 }
 function demoPart(line){const at=line.indexOf('|');return at<0?['',line.trim()]:[line.slice(0,at).trim(),line.slice(at+1).trim()]}
 function renderDemo(card,list){
@@ -59,9 +60,31 @@ function showTeachingCard(card){
  $('teachingTopic').textContent=card.subtopic||'';
  $('teachingTopic').hidden=!card.subtopic;
  renderDemo(card,$('teachingPoints'));
+ $('teachingCardLabel').textContent='Live tool demonstration';
+ $('teachingCardSource').textContent='Illustrative output preview · SciMentra Foundation chapter · Not a generated file.';
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});
  return true;
 }
+const BROCHURE_BASE='https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site/brochure/';
+const BROCHURE_KINDS=new Set(['tools','team','covers','catalogue','prabhu','raj','surya']);
+function showBrochurePanel(card){
+ if(!state.publicMode||!state.active||!card||!BROCHURE_KINDS.has(card.kind))return false;
+ const root=$('teachingCard');if(!root)return false;
+ $('teachingContext').textContent=card.subtitle||'SciMentra brochure';
+ $('teachingTitle').textContent=card.title;
+ $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
+ const list=$('teachingPoints');list.className='demo-surface brochure-surface';
+ const panel=el('li',card.details?'profile-panel':'brochure-panel');
+ const img=el('img',card.details?'profile-photo':'brochure-image');img.alt=card.alt;img.src=BROCHURE_BASE+card.kind+'.jpg';img.decoding='async';
+ panel.append(img);
+ if(card.details){const detail=el('div','profile-details');card.details.forEach(t=>detail.append(el('p','profile-detail',t)));panel.append(detail)}
+ const open=el('button','demo-btn brochure-enlarge',card.details?'Enlarge Photo':'View Full Page');open.type='button';
+ open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(open);
+ list.replaceChildren(panel);$('teachingCardLabel').textContent=card.details?'Academic team':'Original brochure';
+ $('teachingCardSource').textContent='From the published SciMentra brochure.';
+ root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
+}
+if($('brochureClose'))$('brochureClose').onclick=()=>{$('brochureDialog').close()};
 if($('closeTeachingCard'))$('closeTeachingCard').onclick=()=>{hideTeachingCard();};
 function addBubble(){return null}
 function chunk(){}
@@ -154,6 +177,7 @@ async function handleMessage(event,session){
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
+   if(call.name==='show_brochure_panel'&&result.visualBrochure&&session===state.session){if(!showBrochurePanel(result.visualBrochure))result={error:'Brochure not displayed. Continue speaking normally.'};}
    if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
    if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
    }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
