@@ -67,7 +67,7 @@ function showTeachingCard(card){
 }
 const BROCHURE_BASE='https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site/brochure/';
 const BROCHURE_KINDS=new Set(['tools','team','covers','catalogue','prabhu','raj','surya']);
-function showBrochurePanel(card){
+function showBrochurePanel(card,imageData){
  if(!state.publicMode||!state.active||!card||!BROCHURE_KINDS.has(card.kind))return false;
  const root=$('teachingCard');if(!root)return false;
  $('teachingContext').textContent=card.subtitle||'SciMentra brochure';
@@ -75,11 +75,13 @@ function showBrochurePanel(card){
  $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
  const list=$('teachingPoints');list.className='demo-surface brochure-surface';
  const panel=el('li',card.details?'profile-panel':'brochure-panel');
- const img=el('img',card.details?'profile-photo':'brochure-image');img.alt=card.alt;img.src=BROCHURE_BASE+card.kind+'.jpg';img.decoding='async';
+ const img=el('img',card.details?'profile-photo':'brochure-image');img.alt=card.alt;img.src=typeof imageData==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imageData)?imageData:BROCHURE_BASE+card.kind+'.jpg';img.decoding='async';
  panel.append(img);
  if(card.details){const detail=el('div','profile-details');card.details.forEach(t=>detail.append(el('p','profile-detail',t)));panel.append(detail)}
  const open=el('button','demo-btn brochure-enlarge',card.details?'Enlarge Photo':'View Full Page');open.type='button';
- open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(open);
+ const problem=el('p','brochure-load-error','The image could not load. Please ask Ariv to show it again.');problem.hidden=true;
+ img.onerror=()=>{img.hidden=true;open.disabled=true;problem.hidden=false;};
+ open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);
  list.replaceChildren(panel);$('teachingCardLabel').textContent=card.details?'Academic team':'Original brochure';
  $('teachingCardSource').textContent='From the published SciMentra brochure.';
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
@@ -173,11 +175,18 @@ async function handleMessage(event,session){
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
  if(value.toolCall?.functionCalls){
   const responses=[];for(const call of value.toolCall.functionCalls){
-   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{}})}
+   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel'})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
-   if(call.name==='show_brochure_panel'&&result.visualBrochure&&session===state.session){if(!showBrochurePanel(result.visualBrochure))result={error:'Brochure not displayed. Continue speaking normally.'};}
+   if(call.name==='show_brochure_panel'){
+    // The image is delivered to this browser, NEVER to Gemini. Remove it before
+    // building the real-time model tool response, including if a call ended.
+    const imageData=result.imageData;delete result.imageData;
+    if(result.visualBrochure&&session===state.session){
+     if(!showBrochurePanel(result.visualBrochure,imageData))result={error:'Brochure not displayed. Continue speaking normally.'};
+    }
+   }
    if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
    if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
    }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
