@@ -79,13 +79,13 @@ function chooseTeamPage(index,manual=false){
  const card=tour.cards[index];
  return showBrochurePanel(card,tour.images[card.kind],true);
 }
-function startTeamTour(group,groupImage,profiles,images){
+function startTeamTour(group,groupImage,profiles,images,automatic=false){
  // Repeated group requests in the same continuous introduction must not
  // clear the pending individual profiles.
  if(teamTour?.listening&&teamTour.session===state.session)return true;
  clearTeamTour();
  if(!Array.isArray(profiles)||!['prabhu,raj,surya','prabhu,raj,surya,messiah'].includes(profiles.map(p=>p.kind).join(',')))return showBrochurePanel(group,groupImage);
- teamTour={cards:[group,...profiles],images:{team:groupImage,...(images||{})},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session,speechStarted:false,lastScheduledAt:0,explicitMode:false};
+ teamTour={cards:[group,...profiles],images:{team:groupImage,...(images||{})},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session,speechStarted:false,lastScheduledAt:0,explicitMode:false,automatic:automatic===true,stageAudio:false,waitingAfterTool:false,advancePending:false,emptyRetry:false,emptyTimer:null,stageSerial:0};
  return chooseTeamPage(0);
 }
 const teamNames={
@@ -110,11 +110,57 @@ function queueTeamPage(tour,index,explicit=false){
  };
  apply();return true;
 }
+// Automatic team presentation is a sequence of individual voice turns.
+ // The browser, not the model or a Next button, owns the progression.
+function teamStagePrompt(tour){
+ const stage=tour.cards[tour.index],last=tour.index===tour.cards.length-1;
+ const intro=tour.index===0?'Give a single short welcoming sentence about the SciMentra academic team shown on screen, without mentioning individual names.':('Introduce ONLY '+stage.title+' ('+stage.subtitle+'). Use these approved professional details: '+stage.details.join('; ')+'. Speak two or three natural sentences in the caller’s current language. Do not mention any other person.');
+ return 'AUTOMATIC TEAM PRESENTATION — internal browser continuation, not a new caller question. '+intro+' The correct visual is already displayed. Do not call any tools, list future profiles, request a tap, ask a question or wait for a reply. '+(last?'After this last biography, briefly conclude and return to normal conversation.':'Finish this stage only; the browser will automatically start the next person once your audio has finished playing.');
+}
+function requestTeamStage(tour){
+ if(teamTour!==tour||!tour.listening||!state.active||!state.ready||tour.session!==state.session)return;
+ tour.stageAudio=false;tour.waitingAfterTool=false;tour.advancePending=false;tour.emptyTimer=null;
+ idleModelWork();
+ try{send({clientContent:{turns:[{role:'user',parts:[{text:teamStagePrompt(tour)}]}],turnComplete:true}});}
+ catch{stopTeamSpeech();status('voiceError','The team introduction could not continue. You can ask Ariv again.');}
+}
+function noteTeamAudio(){
+ const tour=teamTour;if(!tour?.automatic||!tour.listening||tour.session!==state.session)return;
+ tour.stageAudio=true;tour.speechStarted=true;tour.waitingAfterTool=false;
+ if(tour.emptyTimer!==null){clearTimeout(tour.emptyTimer);tour.emptyTimer=null;}
+}
+function finishAutomaticTeamTurn(tour){
+ if(!tour.listening||tour.advancePending)return;
+ if(!tour.stageAudio||tour.waitingAfterTool){
+  // A tool-response turnComplete can precede the actual spoken response.
+  // Retry an empty stage once only, after giving audio time to arrive.
+  if(tour.emptyTimer!==null)return;
+  const serial=tour.stageSerial;
+  const retry=()=>{if(teamTour!==tour||!tour.listening||tour.stageSerial!==serial||(tour.stageAudio&&!tour.waitingAfterTool))return;
+   tour.emptyTimer=null;if(tour.emptyRetry){stopTeamSpeech();status('voiceError','The team introduction paused. Ask Ariv to continue.');return;}
+   tour.emptyRetry=true;requestTeamStage(tour);};
+  tour.emptyTimer=setTimeout(retry,3500);tour.timers.push(tour.emptyTimer);return;
+ }
+ tour.advancePending=true;
+ const serial=tour.stageSerial;
+ const afterPlayback=()=>{
+  if(teamTour!==tour||!tour.listening||!state.active||!state.ready||tour.session!==state.session||serial!==tour.stageSerial)return;
+  // Re-read queuedUntil: every newly buffered chunk must finish before changing portraits.
+  const remain=state.audio?Math.max(0,(state.queuedUntil||0)-state.audio.currentTime):0;
+  if(remain>.025){tour.timers.push(setTimeout(afterPlayback,Math.min(200,Math.max(30,remain*1000))));return;}
+  if(tour.index===tour.cards.length-1){tour.listening=false;tour.advancePending=false;return;}
+  tour.stageSerial++;tour.emptyRetry=false;tour.stageAudio=false;tour.advancePending=false;
+  if(!chooseTeamPage(tour.index+1)){stopTeamSpeech();return;}
+  requestTeamStage(tour);
+ };
+ afterPlayback();
+}
 function showIndividualTeamProfile(card,imageData){
  const tour=teamTour;
  const index=tour?.listening?tour.cards.findIndex(p=>p.kind===card.kind):-1;
  if(index>0&&tour.session===state.session){
   tour.cards[index]=card;if(imageData)tour.images[card.kind]=imageData;
+  if(tour.automatic){return index===tour.index;}
   tour.explicitMode=true;
   return queueTeamPage(tour,index,true);
  }
@@ -125,7 +171,7 @@ function followTeamSpeech(text){
  tour.speechStarted=true;
  // Once the model uses explicit visual boundaries, transcript guesses must not
  // advance the profile. They arrive early and can mention the next author.
- if(tour.explicitMode)return;
+ if(tour.automatic||tour.explicitMode)return;
  const combined=(tour.tail+' '+String(text)).replace(/\s+/g,' ');
  const found=[];
  tour.cards.forEach((card,index)=>{
@@ -138,6 +184,7 @@ function followTeamSpeech(text){
  const next=found.find(hit=>hit.index===tour.heard.size+1);if(next)queueTeamPage(tour,next.index);
 }
 function finishTeamTurn(){
+ if(teamTour?.automatic){finishAutomaticTeamTurn(teamTour);return;}
  // Gemini may emit turnComplete for an intermediate function call.
  // Keep the tour armed until every individual has actually been selected;
  // real caller interruptions and explicit manual navigation stop it.
@@ -160,7 +207,9 @@ function showBrochurePanel(card,imageData,preserveTeam=false){
  const problem=el('p','brochure-load-error','The image could not load. Please ask Ariv to show it again.');problem.hidden=true;
  img.onerror=()=>{img.hidden=true;open.disabled=true;problem.hidden=false;};
  open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);}
- if(preserveTeam&&teamTour){
+ if(preserveTeam&&teamTour?.automatic){
+  panel.append(el('div','demo-counter team-progress',teamTour.index===0?'Team overview':('Profile '+teamTour.index+' of '+(teamTour.cards.length-1))));
+ }else if(preserveTeam&&teamTour){
   const nav=el('div','demo-nav team-nav'),prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),count=el('span','demo-counter',teamTour.index===0?'Team overview':teamTour.index+' / '+(teamTour.cards.length-1));
   prev.type=next.type='button';prev.disabled=teamTour.index===0;next.disabled=teamTour.index===teamTour.cards.length-1;
   prev.onclick=()=>chooseTeamPage(teamTour.index-1,true);next.onclick=()=>chooseTeamPage(teamTour.index+1,true);
@@ -421,7 +470,7 @@ function speakPCM(data,mime){if(!state.audio||!state.active||!/^audio\/pcm(?:;|$
  const src=audio.createBufferSource();src.buffer=b;src.connect(audio.destination);state.playback.add(src);
  const start=Math.max(audio.currentTime+0.02,state.queuedUntil);state.queuedUntil=start+b.duration;
  src.onended=()=>{state.playback.delete(src);try{src.disconnect()}catch{}};
- src.start(start)
+ src.start(start);noteTeamAudio();
 }
 function stopPlayback(){for(const p of state.playback){try{p.stop();p.disconnect()}catch{}}state.playback.clear();state.queuedUntil=state.audio?.currentTime||0}
 function send(value){if(state.ws?.readyState===WebSocket.OPEN)state.ws.send(JSON.stringify(value));else throw Error('The voice session is not connected.')}
@@ -455,7 +504,7 @@ function idleMicBuffer(buffer,now=Date.now()){
 }
 function idleTick(now=Date.now()){
  const i=state.idle;if(!state.active||!state.ready||!i||state.ws?.readyState!==WebSocket.OPEN)return;
- if(i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
+ if(teamTour?.automatic&&teamTour.listening||i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
   i.quietSince=now;return;
  }
  const delay=i.phase===0?IDLE_FIRST_MS:IDLE_NEXT_MS;
@@ -511,12 +560,16 @@ async function handleMessage(event,session){
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
  if(value.toolCall?.functionCalls){
   if(state.idle)state.idle.toolBusy=true;idleModelWork();
+  if(teamTour?.automatic&&teamTour.listening)teamTour.waitingAfterTool=true;
   let teamProfileCall=false;const responses=[];for(const call of value.toolCall.functionCalls){
    let result;try{
+   if(teamTour?.automatic&&teamTour.listening&&teamTour.session===state.session){
+    responses.push({id:call.id,name:call.name,response:{message:'The automatic team presentation already has the current visual on screen. Speak only the current stage, then finish the voice turn. The browser will continue automatically.'}});continue;
+   }
    const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
    if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
    if(individual)teamProfileCall=true;
-   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
@@ -525,7 +578,7 @@ async function handleMessage(event,session){
     // building the real-time model tool response, including if a call ended.
     const imageData=result.imageData,teamImages=result.teamImageData;delete result.imageData;delete result.teamImageData;
     if(result.visualBrochure&&session===state.session){
-     const displayed=result.visualBrochure.kind==='team'?startTeamTour(result.visualBrochure,imageData,result.teamProfiles,teamImages):result.visualBrochure.details?showIndividualTeamProfile(result.visualBrochure,imageData):showBrochurePanel(result.visualBrochure,imageData);
+     const displayed=result.visualBrochure.kind==='team'?startTeamTour(result.visualBrochure,imageData,result.teamProfiles,teamImages,result.automaticTour===true):result.visualBrochure.details?showIndividualTeamProfile(result.visualBrochure,imageData):showBrochurePanel(result.visualBrochure,imageData);
      if(!displayed)result={error:'Brochure not displayed. Continue speaking normally.'};
     }
    }
