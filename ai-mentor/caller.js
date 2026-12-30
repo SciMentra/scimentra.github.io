@@ -14,6 +14,77 @@ function greetingInstruction(returning){
 let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returningBrowser:false,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
+const HISTORY_INDEX='ariv-secure-enquiry-references-v1';
+let historyReady=false,historyTicket=null,historyClearTimer=null;
+const historySupported=()=>!!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials?.create&&navigator.credentials?.get&&typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable==='function');
+function historyRows(){try{const rows=JSON.parse(localStorage.getItem(HISTORY_INDEX)||'[]');return Array.isArray(rows)?rows.filter(x=>/^[a-zA-Z0-9_-]{43}$/.test(x?.id)&&/^SM-[A-F0-9]{8}$/.test(x?.reference)).slice(-30):[]}catch{return []}}
+function rememberLinked(x){try{const rows=historyRows().filter(r=>r.id!==x.id);rows.push({id:x.id,reference:x.reference});localStorage.setItem(HISTORY_INDEX,JSON.stringify(rows.slice(-30)));return historyRows().some(r=>r.id===x.id)}catch{return false}}
+const historyBytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+const historyB64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function historyOptions(o,create){
+ const options={...o,challenge:historyBytes(o.challenge)};
+ if(create)options.user={...o.user,id:historyBytes(o.user.id)};
+ for(const k of ['allowCredentials','excludeCredentials'])if(o[k])options[k]=o[k].map(x=>({...x,id:historyBytes(x.id)}));
+ return options;
+}
+function historyCredential(c){
+ if(typeof c.toJSON==='function')return c.toJSON();
+ const r=c.response,json={id:c.id,rawId:historyB64(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults(),authenticatorAttachment:c.authenticatorAttachment,response:{clientDataJSON:historyB64(r.clientDataJSON)}};
+ for(const k of ['attestationObject','authenticatorData','signature','userHandle'])if(r[k])json.response[k]=historyB64(r[k]);
+ if(typeof r.getTransports==='function')json.response.transports=r.getTransports();
+ return json;
+}
+function clearHistoryDetails(){const out=$('historyOutput');if(out)out.replaceChildren();clearTimeout(historyClearTimer)}
+function updateHistorySelect(){
+ const select=$('historySelect');if(!select)return;const rows=historyRows();
+ select.replaceChildren(...rows.map(r=>{const op=document.createElement('option');op.value=r.id;op.textContent=r.reference;return op}));$('historyUnlock').disabled=!rows.length;
+}
+function offerHistoryLink(link){
+ if(!historyReady||!link?.ticket||!link?.id)return false;
+ historyTicket=link;$('historyEnroll').hidden=false;$('historyNotice').textContent='Optional: use your device screen lock to access this enquiry when you return.';return true;
+}
+function historyNotice(text){$('historyNotice').textContent=text}
+async function enrollHistory(){
+ const ticket=historyTicket;if(!ticket||!historyReady)return;
+ $('historyEnroll').disabled=true;try{
+  const a=await api('/api/enquiry-history',{action:'register-start',id:ticket.id,ticket:ticket.ticket});
+  const credential=await navigator.credentials.create({publicKey:historyOptions(a.options,true)});
+  if(!credential)throw Error('Verification cancelled.');
+  const linked=await api('/api/enquiry-history',{action:'register-finish',id:ticket.id,ticket:ticket.ticket,challengeId:a.challengeId,response:historyCredential(credential)});
+  if(!linked.linked||!rememberLinked(linked))throw Error('Secure access could not be saved in this browser.');
+  historyTicket=null;$('historyEnroll').hidden=true;updateHistorySelect();historyNotice('Secure access enabled for this enquiry. Use Previous enquiries when you return.');
+ }catch{historyNotice('Secure access was not enabled. You can continue talking to Ariv.')}
+ finally{$('historyEnroll').disabled=false}
+}
+async function unlockHistory(){
+ clearHistoryDetails();const id=$('historySelect').value;if(!historyReady||!id)return;
+ $('historyUnlock').disabled=true;
+ try{
+  const a=await api('/api/enquiry-history',{action:'auth-start',id});
+  const credential=await navigator.credentials.get({publicKey:historyOptions(a.options,false)});
+  if(!credential)throw Error('Verification cancelled.');
+  const result=await api('/api/enquiry-history',{action:'auth-finish',id,challengeId:a.challengeId,response:historyCredential(credential)});
+  if(!result.enquiry)throw Error('No enquiry returned.');
+  const e=result.enquiry,out=$('historyOutput');
+  for(const [label,value] of [['Reference',e.id],['School',e.school],['Enquiry',e.question],['Phone',e.phone],['Recorded',e.created_at?.slice(0,10)]])if(value){const p=el('p','');p.append(el('strong','',label+': '),document.createTextNode(value));out.append(p)}
+  historyNotice('Verified. These details are visible here only, not spoken by Ariv.');historyClearTimer=setTimeout(clearHistoryDetails,120000);
+ }catch{historyNotice('Could not verify secure access. No previous details were disclosed.')}
+ finally{updateHistorySelect()}
+}
+async function initHistory(){
+ if(!historySupported())return;
+ try{historyReady=await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()}catch{return}
+ if(!historyReady)return;
+ const card=el('section','teaching-card');card.id='historyCard';card.setAttribute('aria-label','Secure previous enquiries');
+ const head=el('strong','','Previous enquiries'),notice=el('p','fine','Normal calls are open. Only enquiries linked with your device screen lock can be reopened.');notice.id='historyNotice';notice.setAttribute('aria-live','polite');
+ const enroll=el('button','btn','Enable secure access');enroll.id='historyEnroll';enroll.hidden=true;enroll.onclick=enrollHistory;
+ const select=el('select','');select.id='historySelect';select.setAttribute('aria-label','Select linked enquiry');
+ const unlock=el('button','outline','Verify with screen lock');unlock.id='historyUnlock';unlock.onclick=unlockHistory;
+ const controls=el('div','controls');controls.append(select,unlock);const out=el('div','');out.id='historyOutput';out.setAttribute('aria-live','polite');
+ card.append(head,notice,enroll,controls,out);$('privacyNotice').after(card);updateHistorySelect();
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearHistoryDetails()});window.addEventListener('pagehide',clearHistoryDetails);
+}
+
 // Format-specific, local tool demonstration. All generated content is rendered as text nodes.
 function hideTeachingCard(){
  clearTeamTour();closeSample();
@@ -614,7 +685,7 @@ async function handleMessage(event,session){
    const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
    if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
    if(individual)teamProfileCall=true;
-   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool',inlineAssessment:call.name==='show_sample_assessment',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool',inlineAssessment:call.name==='show_sample_assessment',secureHistory:historyReady,sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
@@ -641,7 +712,7 @@ async function handleMessage(event,session){
    }
    if((call.name==='show_sample_book'||call.name==='show_contents_pages')&&result.sampleBook&&session===state.session){if(!await showSampleBook(result.sampleBook))result={error:'The flipbook could not load. Tell the caller to try opening the sample again.'};}
    if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
-   if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
+   if(call.name==='record_enquiry'&&result.id){const link=result.historyLink;delete result.historyLink;if(link&&session===state.session)result.secureHistoryAvailable=offerHistoryLink(link);addBubble('system','Enquiry '+result.id+' recorded. No external message sent.');}
    }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
   }if(session===state.session&&state.ready){if(state.idle)state.idle.toolBusy=false;idleModelWork();send({toolResponse:{functionResponses:responses}})}
  }
@@ -764,4 +835,4 @@ $('installConfirm').onclick=async()=>{
 maybeOfferInstall();
 
 
-ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers only whether you previously connected, not your identity or contact details. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
+ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;if(state.publicMode)initHistory();state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers whether you previously connected. Optional secure access stores only linked enquiry references here; your fingerprint or screen-lock PIN never reaches Ariv. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
