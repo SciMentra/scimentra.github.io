@@ -54,6 +54,24 @@ function renderDemo(card,list){
  list.replaceChildren(...panels);
 }
 const REAL_TOOL_EXAMPLE_ROOT='https://scimentra.github.io/assets/tool-examples/';
+function showSampleAssessment(card,imageData){
+ if(!state.publicMode||!state.active||!card||!/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(imageData||''))return false;
+ const root=$('teachingCard');if(!root)return false;
+ clearTeamTour();closeSample();
+ const dialog=$('brochureDialog');if(dialog?.open)dialog.close();
+ $('teachingContext').textContent='Class '+card.classNumber+' · '+card.subject;
+ $('teachingTitle').textContent=card.chapter;
+ $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
+ const list=$('teachingPoints');list.className='demo-surface brochure-surface';
+ const wrapper=el('li','tool-example'),img=el('img','tool-example-image');
+ img.alt='IIT-NEET Foundation Sample Chapter Assessment — '+card.chapter;img.decoding='async';img.src=imageData;
+ const open=el('button','demo-btn','Enlarge sample paper');open.type='button';
+ function enlarge(){const popup=$('brochureDialog'),picture=$('brochureFullImage');picture.alt=img.alt;picture.onerror=null;picture.src=imageData;if(!popup.open)popup.showModal();}
+ open.onclick=img.onclick=enlarge;wrapper.append(img,open);list.replaceChildren(wrapper);
+ $('teachingCardLabel').textContent='IIT-NEET Foundation Sample Chapter Assessment';
+ $('teachingCardSource').textContent='20 marks · One-page demonstration copy · Tap to enlarge. Official assessment tests are supplied only to school management.';
+ root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
+}
 function showToolExamples(tool,examples){
  if(!state.publicMode||!state.active||!Array.isArray(examples)||!examples.length)return false;
  const valid=examples.slice(0,2).filter(e=>e&&/^[a-z0-9-]+-\d{2}\.webp$/.test(e.file)&&typeof e.caption==='string'&&typeof e.type==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.imageData||''));
@@ -596,10 +614,15 @@ async function handleMessage(event,session){
    const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
    if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
    if(individual)teamProfileCall=true;
-   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool',inlineAssessment:call.name==='show_sample_assessment',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
+   if(call.name==='show_sample_assessment'){
+    // Never send the large image or any private key to the voice model.
+    const image=result.imageData;delete result.imageData;
+    if(result.assessment&&session===state.session&&!showSampleAssessment(result.assessment,image))result={error:'Sample paper not displayed. Offer to try again.'};
+   }
    if(call.name==='lookup_ai_tool'&&result.toolExamples){
     // Inline thumbnails never leave the browser for the real-time voice model.
     const examples=result.toolExamples;delete result.toolExamples;
