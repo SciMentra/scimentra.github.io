@@ -212,7 +212,7 @@ function mountPaper(v){
  try{
   const flip=new v.PageFlip(host,{width:w,height:h,size:'fixed',autoSize:false,usePortrait:true,startPage:v.page-1,showCover:false,drawShadow:true,maxShadowOpacity:.45,flippingTime:650,mobileScrollSupport:false,useMouseEvents:true,swipeDistance:28,showPageCorners:true,clickEventForward:false});
   v.flip=flip;v.flipping=false;
-  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;const nextPage=event.data+1;if(nextPage!==v.page)playPaperSound();v.page=nextPage;v.displayedPage=v.page;sampleButtons(v);});
+  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;const nextPage=event.data+1;if(nextPage!==v.page){idleActivity();playPaperSound();}v.page=nextPage;v.displayedPage=v.page;sampleButtons(v);});
   flip.on('changeState',event=>{if(sampleView!==v||v.flip!==flip)return;v.flipping=event.data==='flipping'||event.data==='user_fold';sampleButtons(v);});
   flip.loadFromHTML(pages);
   // The flip library tracks the actual dragged fold. Also handle horizontal
@@ -282,7 +282,7 @@ function turnSample(v,step){
  const next=Math.min(v.doc.numPages,Math.max(1,v.page+step));if(next===v.page)return;
  if(!v.flip&&v.images?.length===v.card.pageCount){v.zoom=1;mountPaper(v);}
  if(v.flip){if(step>0)v.flip.flipNext('bottom');else v.flip.flipPrev('bottom');return;}
- v.page=next;playPaperSound();paintSample(v);
+ v.page=next;idleActivity();playPaperSound();paintSample(v);
 }
 function closeSampleDialog(){
  const v=sampleView,dialog=$('sampleDialog');if(dialog?.open)dialog.close();
@@ -375,8 +375,54 @@ function speakPCM(data,mime){if(!state.audio||!state.active||!/^audio\/pcm(?:;|$
 }
 function stopPlayback(){for(const p of state.playback){try{p.stop();p.disconnect()}catch{}}state.playback.clear();state.queuedUntil=state.audio?.currentTime||0}
 function send(value){if(state.ws?.readyState===WebSocket.OPEN)state.ws.send(JSON.stringify(value));else throw Error('The voice session is not connected.')}
+
+// Timeout applies to genuinely idle conversations, never to active calls.
+const IDLE_FIRST_MS=30000,IDLE_NEXT_MS=12000,IDLE_MODEL_GRACE_MS=25000;
+const IDLE_PROMPTS=[
+ 'Are you still there?',
+ 'Are you listening?',
+ 'Shall I end the call? If I do not hear back, I will end this conversation. You can call again anytime.'
+];
+function resetIdle(now=Date.now()){
+ state.idle={phase:0,quietSince:now,modelUntil:0,toolBusy:false,loudFrames:0,noise:.003};
+}
+function idleActivity(now=Date.now()){
+ if(!state.active||!state.ready||!state.idle)return;
+ state.idle.phase=0;state.idle.quietSince=now;
+}
+function idleModelWork(now=Date.now()){
+ if(!state.idle)return;state.idle.quietSince=now;state.idle.modelUntil=now+IDLE_MODEL_GRACE_MS;
+}
+function idleModelDone(now=Date.now()){
+ if(!state.idle)return;state.idle.quietSince=now;state.idle.modelUntil=0;
+}
+function idleMicBuffer(buffer,now=Date.now()){
+ const i=state.idle;if(!i||!state.active||state.muted||state.playback.size)return;
+ try{const arr=new Int16Array(buffer);if(!arr.length)return;let energy=0;for(let j=0;j<arr.length;j++)energy+=(arr[j]/32768)**2;const rms=Math.sqrt(energy/arr.length);
+ const threshold=Math.max(.022,Math.min(.09,i.noise*3.5));if(rms>threshold)i.loudFrames++;else{i.loudFrames=0;i.noise=.98*i.noise+.02*rms;}
+ if(i.loudFrames>=4)idleActivity(now);
+ }catch{}
+}
+function idleTick(now=Date.now()){
+ const i=state.idle;if(!state.active||!state.ready||!i||state.ws?.readyState!==WebSocket.OPEN)return;
+ if(i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
+  i.quietSince=now;return;
+ }
+ const delay=i.phase===0?IDLE_FIRST_MS:IDLE_NEXT_MS;
+ if(now-i.quietSince<delay)return;
+ if(i.phase>=IDLE_PROMPTS.length){stop('The conversation ended because there was no response. You can start a new call anytime.');return}
+ const prompt=IDLE_PROMPTS[i.phase];i.phase++;i.quietSince=now;i.modelUntil=now+IDLE_MODEL_GRACE_MS;
+ status('voiceError',prompt);
+ try{send({clientContent:{turns:[{role:'user',parts:[{text:'Internal inactivity check (not an actual caller request). Speak only this short check naturally in the language the caller has been using, or English if unknown: '+prompt+' Do not initiate tools, record an enquiry, or give any other information. Then wait for the caller.'}]}],turnComplete:true}});}
+ catch{stop('The voice connection ended. You can start a new call anytime.');}
+}
+function idleUserAction(e){
+ if(e?.isTrusted===false)return;
+ if(state.active&&state.ready)idleActivity();
+}
+
 function stop(reason='Call ended.',error=false){
- const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;hideTeachingCard();
+ const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;state.idle=null;hideTeachingCard();
  clearInterval(state.timer);state.timer=null;state.sessionId=null;state.sessionKey=null;releaseScreen();stopPlayback();
  if(state.ws){const w=state.ws;state.ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch{}}
  if(state.mic){if(state.mic.port)state.mic.port.onmessage=null; state.mic.onaudioprocess=null;try{state.mic.disconnect()}catch{};state.mic=null;}
@@ -394,7 +440,7 @@ async function wireMic(session){
  if(session!==state.session||!state.audio||!state.stream)return;
  state.source=state.audio.createMediaStreamSource(state.stream);
  state.gain=state.audio.createGain();state.gain.gain.value=0;
- const sendBuffer=b=>{if(testExpired())return;if(state.session===session&&state.ready&&state.active&&!state.muted&&state.ws?.readyState===WebSocket.OPEN){try{if(state.ws.bufferedAmount>250000)return;send({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:base64(b)}}})}catch{}}};
+ const sendBuffer=b=>{if(testExpired())return;if(state.session===session&&state.ready&&state.active&&!state.muted&&state.ws?.readyState===WebSocket.OPEN){try{idleMicBuffer(b);if(state.ws.bufferedAmount>250000)return;send({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:base64(b)}}})}catch{}}};
  if(state.audio.audioWorklet && window.AudioWorkletNode){
   const uri=URL.createObjectURL(new Blob([workletCode],{type:'text/javascript'}));try{await state.audio.audioWorklet.addModule(uri);if(state.session!==session)return;state.mic=new AudioWorkletNode(state.audio,'mitra-mic');state.mic.port.onmessage=e=>sendBuffer(e.data);}catch{state.mic=null}finally{URL.revokeObjectURL(uri)}
  }
@@ -405,8 +451,8 @@ async function handleMessage(event,session){
  if(session!==state.session||testExpired())return;const value=JSON.parse(typeof event.data==='string'?event.data:await event.data.text());
  if(value.error){stop('Gemini returned a service error. Check quota and project access.',true);return}
  if(value.setupComplete){
-  state.connecting=false;state.active=true;state.ready=true;state.startedAt=Date.now();state.endAt=state.startedAt+1000*state.limitSeconds;ui();requestScreen();
-  state.timer=setInterval(()=>{const n=Math.max(0,Math.floor((Date.now()-state.startedAt)/1000));$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')+' elapsed';if(Date.now()>=state.endAt)stop('The voice provider has reached its connection limit. You can start another conversation.')},250);
+  state.connecting=false;state.active=true;state.ready=true;state.startedAt=Date.now();state.endAt=state.startedAt+1000*state.limitSeconds;resetIdle(state.startedAt);idleModelWork(state.startedAt);ui();requestScreen();
+  state.timer=setInterval(()=>{const n=Math.max(0,Math.floor((Date.now()-state.startedAt)/1000));$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')+' elapsed';if(Date.now()>=state.endAt)stop('The voice provider has reached its connection limit. You can start another conversation.');else idleTick()},250);
   status('voiceError','Connected. You can speak now.');
   if(state.publicMode)rememberVoiceVisit();
   send({clientContent:{turns:[{role:'user',parts:[{text:greetingInstruction(state.publicMode&&state.returningBrowser)}]}],turnComplete:true}});
@@ -414,6 +460,7 @@ async function handleMessage(event,session){
  }
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
  if(value.toolCall?.functionCalls){
+  if(state.idle)state.idle.toolBusy=true;idleModelWork();
   const responses=[];for(const call of value.toolCall.functionCalls){
    let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
@@ -432,14 +479,14 @@ async function handleMessage(event,session){
    if(call.name==='show_teaching_card'&&result.visualCard&&session===state.session){if(!showTeachingCard(result.visualCard))result={error:'The card is not displayed. Continue the spoken explanation.'};}
    if(call.name==='record_enquiry'&&result.id){addBubble('system','Test enquiry '+result.id+' saved to AI Mentor Office. No external message sent.');}
    }catch(e){result={error:safeError(e)}}responses.push({id:call.id,name:call.name,response:result})
-  }if(session===state.session&&state.ready)send({toolResponse:{functionResponses:responses}})
+  }if(session===state.session&&state.ready){if(state.idle)state.idle.toolBusy=false;idleModelWork();send({toolResponse:{functionResponses:responses}})}
  }
  const c=value.serverContent;if(!c)return;
- if(c.interrupted){stopTeamSpeech();stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
- if(c.inputTranscription?.text)chunk('user',c.inputTranscription.text);
- if(c.outputTranscription?.text){followTeamSpeech(c.outputTranscription.text);chunk('assistant',c.outputTranscription.text);}
- for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data)speakPCM(p.inlineData.data,p.inlineData.mimeType);
- if(c.turnComplete){if(teamTour)teamTour.listening=false;state.currentUser=null;state.currentBot=null;}
+ if(c.interrupted){idleActivity();idleModelDone();stopTeamSpeech();stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
+ if(c.inputTranscription?.text?.trim()){idleActivity();idleModelWork();chunk('user',c.inputTranscription.text);}
+ if(c.outputTranscription?.text){idleModelWork();followTeamSpeech(c.outputTranscription.text);chunk('assistant',c.outputTranscription.text);}
+ for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data){idleModelWork();speakPCM(p.inlineData.data,p.inlineData.mimeType);}
+ if(c.turnComplete){idleModelDone();if(teamTour)teamTour.listening=false;state.currentUser=null;state.currentBot=null;}
 }
 let micGrantedOnce=false,micPermission=null;
 function showMicrophonePermission(blocked=false,reason=''){
@@ -500,6 +547,7 @@ async function start(){
 $('start').onclick=onStartClick;$('end').onclick=()=>stop('Call ended.');$('consent').onchange=ui;$('key').oninput=ui;
 $('mute').onclick=()=>{state.muted=!state.muted;state.stream?.getAudioTracks().forEach(t=>t.enabled=!state.muted);ui()};
 $('keepAwake').onchange=()=>{$('keepAwake').checked?requestScreen():releaseScreen()};
+for(const name of ['pointerdown','touchstart','keydown','wheel'])document.addEventListener(name,idleUserAction,{capture:true,passive:true});
 document.addEventListener('visibilitychange',handleVisibility);window.addEventListener('pagehide',()=>stop(''));
 let installPrompt=null;
 function installedMentor(){return Boolean(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true)}
