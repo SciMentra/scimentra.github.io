@@ -137,6 +137,27 @@ function showBrochurePanel(card,imageData,preserveTeam=false){
 // Real sample PDF pages, rendered in-place while the voice conversation continues.
 const SAMPLE_ROOT='https://scimentra.github.io/ai-mentor/';
 let sampleView=null,pdfModule=null;
+// A brief local paper rustle; no network call, media asset or voice interference.
+let paperAudioContext=null,paperRustleBuffer=null,paperSoundEnabled=true;
+function unlockPaperSound(){
+ if(!paperSoundEnabled)return;
+ try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;if(!paperAudioContext)paperAudioContext=new Audio();
+ if(paperAudioContext.state==='suspended')paperAudioContext.resume().catch(()=>{});}
+ catch{}
+}
+function playPaperSound(){
+ if(!paperSoundEnabled||!paperAudioContext||paperAudioContext.state!=='running')return;
+ try{const ctx=paperAudioContext;
+ if(!paperRustleBuffer){const n=Math.round(ctx.sampleRate*.24);paperRustleBuffer=ctx.createBuffer(1,n,ctx.sampleRate);const a=paperRustleBuffer.getChannelData(0);let previous=0,low=0;
+ for(let i=0;i<n;i++){const t=i/n,white=Math.random()*2-1;low=.72*low+.28*white;const high=low-previous;previous=low;
+ const envelope=Math.sin(Math.PI*t)**1.5*(.65+.35*Math.sin(35*t+1)**2);a[i]=(low*.28+high*.72)*envelope;}}
+ const sound=ctx.createBufferSource();sound.buffer=paperRustleBuffer;
+ const gain=ctx.createGain();gain.gain.value=.15;sound.connect(gain);gain.connect(ctx.destination);sound.start();}catch{}
+}
+function paperSoundToggle(button){
+ button.textContent=paperSoundEnabled?'Sound on':'Sound off';button.setAttribute('aria-pressed',String(paperSoundEnabled));button.setAttribute('aria-label','Page-turn sound '+(paperSoundEnabled?'on':'off'));
+}
+
 function closeSample(){
  const v=sampleView;sampleView=null;
  if(v){destroyPaper(v);v.renderTask?.cancel?.();v.prepareTask?.cancel?.();v.loadingTask?.destroy?.().catch?.(()=>{});v.images=[];}
@@ -175,7 +196,7 @@ function mountPaper(v){
  try{
   const flip=new v.PageFlip(host,{width:w,height:h,size:'fixed',autoSize:false,usePortrait:true,startPage:v.page-1,showCover:false,drawShadow:true,maxShadowOpacity:.45,flippingTime:650,mobileScrollSupport:false,useMouseEvents:true,swipeDistance:28,showPageCorners:true,clickEventForward:false});
   v.flip=flip;v.flipping=false;
-  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;v.page=event.data+1;v.displayedPage=v.page;sampleButtons(v);});
+  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;const nextPage=event.data+1;if(nextPage!==v.page)playPaperSound();v.page=nextPage;v.displayedPage=v.page;sampleButtons(v);});
   flip.on('changeState',event=>{if(sampleView!==v||v.flip!==flip)return;v.flipping=event.data==='flipping'||event.data==='user_fold';sampleButtons(v);});
   flip.loadFromHTML(pages);
   // The flip library tracks the actual dragged fold. Also handle horizontal
@@ -245,7 +266,7 @@ function turnSample(v,step){
  const next=Math.min(v.doc.numPages,Math.max(1,v.page+step));if(next===v.page)return;
  if(!v.flip&&v.images?.length===v.card.pageCount){v.zoom=1;mountPaper(v);}
  if(v.flip){if(step>0)v.flip.flipNext('bottom');else v.flip.flipPrev('bottom');return;}
- v.page=next;paintSample(v);
+ v.page=next;playPaperSound();paintSample(v);
 }
 function closeSampleDialog(){
  const v=sampleView,dialog=$('sampleDialog');if(dialog?.open)dialog.close();
@@ -264,13 +285,15 @@ async function showSampleBook(card){
  const list=$('teachingPoints');list.className='demo-surface sample-surface';
  const panel=el('li','sample-panel'),book=el('div','sample-book'),nav=el('div','demo-nav sample-nav');
  const prev=el('button','demo-btn','Previous'),next=el('button','demo-btn','Next'),counter=el('span','demo-counter','1 / '+card.pageCount);
- const controls=el('div','sample-zoom'),minus=el('button','demo-btn','−'),plus=el('button','demo-btn','+'),expand=el('button','demo-btn','Full screen');
+ const controls=el('div','sample-zoom'),minus=el('button','demo-btn','−'),plus=el('button','demo-btn','+'),expand=el('button','demo-btn','Full screen'),sound=el('button','demo-btn','Sound on');
  const viewport=el('div','sample-viewport'),status=el('p','sample-status','Loading sample chapter…');
  const download=el('a','sample-pdf-link',isContents?'Download original contents PDF':'Download original sample PDF');download.href=SAMPLE_ROOT+'samples/'+card.key+'.pdf';download.download=card.key+'.pdf';download.rel='noopener noreferrer';
- for(const b of [prev,next,minus,plus,expand])b.type='button';prev.disabled=next.disabled=true;minus.setAttribute('aria-label','Zoom out');plus.setAttribute('aria-label','Zoom in');
- nav.append(prev,counter,next);controls.append(minus,plus,expand);book.append(nav,controls,viewport,status,download);panel.append(book);list.replaceChildren(panel);root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});
+ for(const b of [prev,next,minus,plus,sound,expand])b.type='button';prev.disabled=next.disabled=true;minus.setAttribute('aria-label','Zoom out');plus.setAttribute('aria-label','Zoom in');
+ nav.append(prev,counter,next);controls.append(minus,plus,sound,expand);book.append(nav,controls,viewport,status,download);panel.append(book);list.replaceChildren(panel);root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});
  const v={card,panel,book,prev,next,counter,viewport,status,page:1,zoom:1,revision:0,doc:null,session:state.session,imagesReady:false,images:[],flip:null,flipping:false,enlarged:false};sampleView=v;
- prev.onclick=()=>turnSample(v,-1);next.onclick=()=>turnSample(v,1);
+ paperSoundToggle(sound);sound.onclick=()=>{paperSoundEnabled=!paperSoundEnabled;paperSoundToggle(sound);unlockPaperSound();};
+ book.addEventListener('pointerdown',unlockPaperSound,{passive:true});
+ prev.onclick=()=>{unlockPaperSound();turnSample(v,-1)};next.onclick=()=>{unlockPaperSound();turnSample(v,1)};
  minus.onclick=()=>switchSampleZoom(v,v.zoom-.25);
  plus.onclick=()=>switchSampleZoom(v,v.zoom+.25);
  expand.onclick=()=>{const dialog=$('sampleDialog');$('sampleDialogTitle').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.title;$('sampleDialogBody').append(book);if(!dialog.open)dialog.showModal();v.enlarged=true;v.zoom=1;if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v);};
