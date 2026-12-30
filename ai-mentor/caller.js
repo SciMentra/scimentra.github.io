@@ -80,32 +80,61 @@ function chooseTeamPage(index,manual=false){
  return showBrochurePanel(card,tour.images[card.kind],true);
 }
 function startTeamTour(group,groupImage,profiles,images){
+ // Repeated group requests in the same continuous introduction must not
+ // clear the pending individual profiles.
+ if(teamTour?.listening&&teamTour.session===state.session)return true;
  clearTeamTour();
- if(!Array.isArray(profiles)||!['prabhu,raj,surya','prabhu,raj,surya,messiah'].includes(profiles.map(p=>p.kind).join(','))||!images)return showBrochurePanel(group,groupImage);
- teamTour={cards:[group,...profiles],images:{team:groupImage,...images},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session};
+ if(!Array.isArray(profiles)||!['prabhu,raj,surya','prabhu,raj,surya,messiah'].includes(profiles.map(p=>p.kind).join(',')))return showBrochurePanel(group,groupImage);
+ teamTour={cards:[group,...profiles],images:{team:groupImage,...(images||{})},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session,speechStarted:false,lastScheduledAt:0};
  return chooseTeamPage(0);
 }
 const teamNames={
- messiah:/messiah\s*sastry|messiah\s*shastri|messiah\s*sastri|మెస్సయ్య\s*శాస్త్రి|మెసయ్య\s*శాస్త్రి|मसीहा\s*शास्त्री/iu,
- prabhu:/prabhu|prabhoo|nireeksh|neeriksh|ప్రభు|నిరీక్షణ|प्रभु|निरीक्षण/iu,
- raj:/raj\s*(kishor|kishore)|raaj\s*kishor|రాజ్\s*కిషోర్|రాజ్\s*కిశోర్|राज\s*किशोर/iu,
+ messiah:/messiah\s*(sastry|shastri|sastri)|mes(s)?iah|మెస్సయ్య|మెసయ్య|मसीहा/iu,
+ prabhu:/prabhu|prabhoo|prabou|nireeksh|neeriksh|nireksh|ప్రభు|నిరీక్షణ|प्रभु|निरीक्षण/iu,
+ raj:/raj\s*(kishor|kishore)|raaj\s*kishor|rajkishor|రాజ్\s*కిషోర్|రాజ్\s*కిశోర్|राज\s*किशोर/iu,
  surya:/surya\s*teja|soorya\s*teja|suryateja|సూర్య\s*తేజ|सूर्य\s*तेज/iu
 };
+function queueTeamPage(tour,index,explicit=false){
+ if(teamTour!==tour||!tour.listening||tour.heard.has(index))return true;
+ tour.heard.add(index);
+ const buffered=Math.max(0,((state.queuedUntil||0)-(state.audio?.currentTime||0))*1000);
+ // Explicit tool calls occur BEFORE the next person's speech: align with
+ // the preceding voice playback. Transcript fragments may be late, so
+ // cap their visual delay; never leave the whole group on screen for a paragraph.
+ const now=Date.now(),delay=state.audio?Math.max(explicit?buffered:Math.min(buffered,800),Math.max(0,tour.lastScheduledAt+850-now)):0;
+ tour.lastScheduledAt=now+delay;
+ const apply=()=>{if(teamTour===tour&&state.active&&tour.session===state.session)chooseTeamPage(index);};
+ if(delay>50)tour.timers.push(setTimeout(apply,delay));else apply();
+ return true;
+}
+function showIndividualTeamProfile(card,imageData){
+ const tour=teamTour;
+ const index=tour?.listening?tour.cards.findIndex(p=>p.kind===card.kind):-1;
+ if(index>0&&tour.session===state.session){
+  tour.cards[index]=card;if(imageData)tour.images[card.kind]=imageData;
+  return queueTeamPage(tour,index,true);
+ }
+ return showBrochurePanel(card,imageData);
+}
 function followTeamSpeech(text){
  const tour=teamTour;if(!tour?.listening||!state.active||tour.session!==state.session||!text)return;
+ tour.speechStarted=true;
  const combined=(tour.tail+' '+String(text)).replace(/\s+/g,' ');
  const found=[];
- tour.cards.forEach((card,index)=>{const pattern=teamNames[card.kind];if(!pattern||tour.heard.has(index))return;const m=pattern.exec(combined);if(m){tour.heard.add(index);found.push({index,at:m.index});}});
- tour.tail=combined.slice(-48);
- found.sort((a,b)=>a.at-b.at);
- const buffered=Math.max(0,((state.queuedUntil||0)-(state.audio?.currentTime||0))*1000);
- found.forEach((hit,j)=>{
-  // Live transcript chunks can lead the audio playback. Use the current
-  // audio queue and keep a minimum visual dwell if several names arrive together.
-  const delay=state.audio?Math.min(buffered,15000)+j*1500:0;
-  const apply=()=>{if(teamTour===tour&&state.active&&tour.session===state.session)chooseTeamPage(hit.index);};
-  if(delay>50)tour.timers.push(setTimeout(apply,delay));else apply();
+ tour.cards.forEach((card,index)=>{
+  const pattern=teamNames[card.kind];if(!pattern||tour.heard.has(index))return;
+  const m=pattern.exec(combined)||pattern.exec(combined.replace(/\s+/g,''));
+  if(m)found.push({index,at:m.index});
  });
+ tour.tail=combined.slice(-80);
+ found.sort((a,b)=>a.at-b.at);
+ for(const hit of found)queueTeamPage(tour,hit.index);
+}
+function finishTeamTurn(){
+ // Gemini may emit turnComplete for an intermediate function call.
+ // Keep the tour armed until every individual has actually been selected;
+ // real caller interruptions and explicit manual navigation stop it.
+ if(teamTour&&teamTour.heard.size>=teamTour.cards.length-1)teamTour.listening=false;
 }
 function showBrochurePanel(card,imageData,preserveTeam=false){
  if(!state.publicMode||!state.active||!card||!BROCHURE_KINDS.has(card.kind))return false;
@@ -485,7 +514,7 @@ async function handleMessage(event,session){
     // building the real-time model tool response, including if a call ended.
     const imageData=result.imageData,teamImages=result.teamImageData;delete result.imageData;delete result.teamImageData;
     if(result.visualBrochure&&session===state.session){
-     const displayed=result.visualBrochure.kind==='team'&&teamImages?startTeamTour(result.visualBrochure,imageData,result.teamProfiles,teamImages):showBrochurePanel(result.visualBrochure,imageData);
+     const displayed=result.visualBrochure.kind==='team'?startTeamTour(result.visualBrochure,imageData,result.teamProfiles,teamImages):result.visualBrochure.details?showIndividualTeamProfile(result.visualBrochure,imageData):showBrochurePanel(result.visualBrochure,imageData);
      if(!displayed)result={error:'Brochure not displayed. Continue speaking normally.'};
     }
    }
@@ -497,10 +526,10 @@ async function handleMessage(event,session){
  }
  const c=value.serverContent;if(!c)return;
  if(c.interrupted){idleActivity();idleModelDone();stopTeamSpeech();stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
- if(c.inputTranscription?.text?.trim()){idleActivity();idleModelWork();chunk('user',c.inputTranscription.text);}
+ if(c.inputTranscription?.text?.trim()){if(teamTour?.speechStarted)stopTeamSpeech();idleActivity();idleModelWork();chunk('user',c.inputTranscription.text);}
  if(c.outputTranscription?.text){idleModelWork();followTeamSpeech(c.outputTranscription.text);chunk('assistant',c.outputTranscription.text);}
  for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data){idleModelWork();speakPCM(p.inlineData.data,p.inlineData.mimeType);}
- if(c.turnComplete){idleModelDone();if(teamTour)teamTour.listening=false;state.currentUser=null;state.currentBot=null;}
+ if(c.turnComplete){idleModelDone();finishTeamTurn();state.currentUser=null;state.currentBot=null;}
 }
 let micGrantedOnce=false,micPermission=null;
 function showMicrophonePermission(blocked=false,reason=''){
