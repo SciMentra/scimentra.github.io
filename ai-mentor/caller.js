@@ -85,7 +85,7 @@ function startTeamTour(group,groupImage,profiles,images){
  if(teamTour?.listening&&teamTour.session===state.session)return true;
  clearTeamTour();
  if(!Array.isArray(profiles)||!['prabhu,raj,surya','prabhu,raj,surya,messiah'].includes(profiles.map(p=>p.kind).join(',')))return showBrochurePanel(group,groupImage);
- teamTour={cards:[group,...profiles],images:{team:groupImage,...(images||{})},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session,speechStarted:false,lastScheduledAt:0};
+ teamTour={cards:[group,...profiles],images:{team:groupImage,...(images||{})},index:0,listening:true,heard:new Set(),tail:'',timers:[],session:state.session,speechStarted:false,lastScheduledAt:0,explicitMode:false};
  return chooseTeamPage(0);
 }
 const teamNames={
@@ -96,22 +96,26 @@ const teamNames={
 };
 function queueTeamPage(tour,index,explicit=false){
  if(teamTour!==tour||!tour.listening||tour.heard.has(index))return true;
- tour.heard.add(index);
- const buffered=Math.max(0,((state.queuedUntil||0)-(state.audio?.currentTime||0))*1000);
- // Explicit tool calls occur BEFORE the next person's speech: align with
- // the preceding voice playback. Transcript fragments may be late, so
- // cap their visual delay; never leave the whole group on screen for a paragraph.
- const now=Date.now(),delay=state.audio?Math.max(explicit?buffered:Math.min(buffered,800),Math.max(0,tour.lastScheduledAt+850-now)):0;
- tour.lastScheduledAt=now+delay;
- const apply=()=>{if(teamTour===tour&&state.active&&tour.session===state.session)chooseTeamPage(index);};
- if(delay>50)tour.timers.push(setTimeout(apply,delay));else apply();
- return true;
+ // The provider sends transcript and function calls ahead of audible audio.
+ // Tie the visual to the AudioContext playback clock, not message-arrival time.
+ // Never cap a long backlog: on a slow phone 10+ seconds may already be queued.
+ const audio=state.audio, at=audio?Math.max(audio.currentTime,state.queuedUntil||0,tour.lastScheduledAt||0):0;
+ tour.heard.add(index);tour.lastScheduledAt=at;
+ const apply=()=>{
+  if(teamTour!==tour||!state.active||tour.session!==state.session)return;
+  const remain=audio?at-audio.currentTime:0;
+  if(remain>.025){tour.timers.push(setTimeout(apply,Math.min(250,Math.max(30,remain*1000))));return;}
+  // A manual page selection or later explicit card may have superseded this.
+  if(index>=tour.index)chooseTeamPage(index);
+ };
+ apply();return true;
 }
 function showIndividualTeamProfile(card,imageData){
  const tour=teamTour;
  const index=tour?.listening?tour.cards.findIndex(p=>p.kind===card.kind):-1;
  if(index>0&&tour.session===state.session){
   tour.cards[index]=card;if(imageData)tour.images[card.kind]=imageData;
+  tour.explicitMode=true;
   return queueTeamPage(tour,index,true);
  }
  return showBrochurePanel(card,imageData);
@@ -119,6 +123,9 @@ function showIndividualTeamProfile(card,imageData){
 function followTeamSpeech(text){
  const tour=teamTour;if(!tour?.listening||!state.active||tour.session!==state.session||!text)return;
  tour.speechStarted=true;
+ // Once the model uses explicit visual boundaries, transcript guesses must not
+ // advance the profile. They arrive early and can mention the next author.
+ if(tour.explicitMode)return;
  const combined=(tour.tail+' '+String(text)).replace(/\s+/g,' ');
  const found=[];
  tour.cards.forEach((card,index)=>{
@@ -128,7 +135,7 @@ function followTeamSpeech(text){
  });
  tour.tail=combined.slice(-80);
  found.sort((a,b)=>a.at-b.at);
- for(const hit of found)queueTeamPage(tour,hit.index);
+ const next=found.find(hit=>hit.index===tour.heard.size+1);if(next)queueTeamPage(tour,next.index);
 }
 function finishTeamTurn(){
  // Gemini may emit turnComplete for an intermediate function call.
@@ -160,7 +167,7 @@ function showBrochurePanel(card,imageData,preserveTeam=false){
   nav.append(prev,count,next);panel.append(nav);
  }
  list.replaceChildren(panel);$('teachingCardLabel').textContent=card.details?'Academic team':'Original brochure';
- $('teachingCardSource').textContent=card.noPhoto?'SciMentra academic leadership · Approved professional details.':'From the published SciMentra brochure.';
+ $('teachingCardSource').textContent=card.details?'SciMentra academic leadership · Approved portrait and professional details.':'From the published SciMentra brochure.';
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
 }
 // Real sample PDF pages, rendered in-place while the voice conversation continues.
@@ -504,8 +511,12 @@ async function handleMessage(event,session){
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
  if(value.toolCall?.functionCalls){
   if(state.idle)state.idle.toolBusy=true;idleModelWork();
-  const responses=[];for(const call of value.toolCall.functionCalls){
-   let result;try{if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+  let teamProfileCall=false;const responses=[];for(const call of value.toolCall.functionCalls){
+   let result;try{
+   const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
+   if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
+   if(individual)teamProfileCall=true;
+   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
