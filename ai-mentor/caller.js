@@ -53,6 +53,33 @@ function renderDemo(card,list){
  const panels=entries.map(([label,body],i)=>row('li','demo-block panel-'+(i%4),label||('Example '+(i+1)),body));
  list.replaceChildren(...panels);
 }
+const REAL_TOOL_EXAMPLE_ROOT='https://scimentra.github.io/assets/tool-examples/';
+function showToolExamples(tool,examples){
+ if(!state.publicMode||!state.active||!Array.isArray(examples)||!examples.length)return false;
+ const valid=examples.slice(0,2).filter(e=>e&&/^[a-z0-9-]+-\d{2}\.webp$/.test(e.file)&&typeof e.caption==='string'&&typeof e.type==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.imageData||''));
+ if(!valid.length)return false;
+ const root=$('teachingCard');if(!root)return false;
+ clearTeamTour();closeSample();
+ const dialog=$('brochureDialog');if(dialog?.open)dialog.close();
+ $('teachingContext').textContent='SciMentra · Approved saved examples';
+ $('teachingTitle').textContent=tool;
+ $('teachingTopic').textContent='';$('teachingTopic').hidden=true;
+ const list=$('teachingPoints');list.className='demo-surface brochure-surface';
+ const gallery=el('li','tool-example-gallery');
+ for(const e of valid){
+  const card=el('div','tool-example'),img=el('img','tool-example-image');const full=REAL_TOOL_EXAMPLE_ROOT+e.file;
+  img.alt=e.caption;img.decoding='async';img.src=e.animated?full:e.imageData;
+  img.onerror=()=>{img.onerror=null;img.src=e.imageData;};
+  const open=el('button','demo-btn','Enlarge example');open.type='button';
+  function enlarge(){const popup=$('brochureDialog'),picture=$('brochureFullImage');picture.alt=e.caption;picture.onerror=()=>{picture.onerror=null;picture.src=e.imageData;};picture.src=full;if(!popup.open)popup.showModal();}
+  open.onclick=img.onclick=enlarge;
+  card.append(img,el('div','tool-example-caption',e.caption),el('span','tool-example-type',e.type),open);gallery.append(card);
+ }
+ list.replaceChildren(gallery);
+ $('teachingCardLabel').textContent='Real SciMentra tool examples';
+ $('teachingCardSource').textContent='Approved saved examples · Tap to enlarge · Not a newly generated response.';
+ root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
+}
 function showTeachingCard(card){
  if(!state.publicMode||!state.active||!card||!Array.isArray(card.points)||!card.points.length)return false;
  const root=$('teachingCard');if(!root)return false;
@@ -206,7 +233,7 @@ function showBrochurePanel(card,imageData,preserveTeam=false){
  if(img){const open=el('button','demo-btn brochure-enlarge',card.details?'Enlarge Photo':'View Full Page');open.type='button';
  const problem=el('p','brochure-load-error','The image could not load. Please ask Ariv to show it again.');problem.hidden=true;
  img.onerror=()=>{img.hidden=true;open.disabled=true;problem.hidden=false;};
- open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);}
+ open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.onerror=null;picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);}
  if(preserveTeam&&teamTour?.automatic){
   panel.append(el('div','demo-counter team-progress',teamTour.index===0?'Team overview':('Profile '+teamTour.index+' of '+(teamTour.cards.length-1))));
  }else if(preserveTeam&&teamTour){
@@ -569,10 +596,17 @@ async function handleMessage(event,session){
    const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
    if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
    if(individual)teamProfileCall=true;
-   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool',sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
+   if(call.name==='lookup_ai_tool'&&result.toolExamples){
+    // Inline thumbnails never leave the browser for the real-time voice model.
+    const examples=result.toolExamples;delete result.toolExamples;
+    if(session===state.session&&showToolExamples(result.toolGuide?.name||'AI tool',examples)){
+     result.examplesShown=examples.map(e=>({caption:e.caption,type:e.type,animated:e.animated===true}));
+    }
+   }
    if(call.name==='show_brochure_panel'){
     // The image is delivered to this browser, NEVER to Gemini. Remove it before
     // building the real-time model tool response, including if a call ended.
