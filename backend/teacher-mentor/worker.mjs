@@ -311,7 +311,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Adult provider pilot is temporarily unavailable.'},known?e.status:503,origin);}
   }
   if (path.startsWith('/parent/') || path.startsWith('/student/')) return json({message:'Parent-owned student AI is not enabled. No API key is accepted.'},503,origin);
-  if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
+  if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,studentInteractionVersion:1,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
   if (!['/lesson','/question','/connection','/live-pilot-token','/live-token','/usage','/lessons','/illustration','/admin','/admin/preview'].includes(path)) return json({message:'Not found.'},404,origin);
   let teacher;
   try {
