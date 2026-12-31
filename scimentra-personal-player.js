@@ -52,7 +52,7 @@
     for(const row of overlay.querySelectorAll('.tm-controls'))row.hidden=true;
     function moveHelp(){if(help.parentElement!==overlay)overlay.append(help);help.classList.remove('tm-video-floating-question');}
     function timeline(at,total,exact){elapsed.textContent=global.SciMentraLessonPlayer.clock(at);duration.textContent=(exact?'':'~')+global.SciMentraLessonPlayer.clock(total);}
-    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation,voiceReady=false,chatListening=false,parentConnected=false}){
+    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation,voiceReady=false,chatListening=false,parentConnected=false,liveTeaching=false,liveStarted=false}){
       helpMessage.textContent=explanation||'Choose a subtopic to see its explanation here.';shell.hidden=!ready;card.classList.toggle('is-ready',ready);cardTitle.textContent=selected||'Choose a subtopic';note.textContent=busy?'Preparing your lesson…':ready?(parentConnected?'Saved in the parent account · Male teacher voice':'Prepared lesson · '+(voiceEnabled?'Device voice on':'Visual playback')):selected?emptyNote:'Choose a subtopic to begin.';
       q('prepare').hidden=ready;q('download').hidden=!ready;icon(q('download'),'Download lesson notes','download');icon(q('regenerate'),'Prepare lesson again','refresh');
       q('play').disabled=!ready||busy;icon(q('play'),playing?'Pause class':'Play class',playing?'pause':'play');
@@ -61,11 +61,23 @@
       q('microphone').disabled=!voiceReady||busy;icon(q('microphone'),chatListening?'End voice chat':'Ask by voice',chatListening?'stop':'mic');q('microphone').setAttribute('aria-pressed',String(chatListening));q('microphone').title=voiceReady?'Ask by voice':'Connect the parent AI account to ask by voice';icon(helpButton,voiceReady?'Ask a question':'Lesson help','chat');
       for(const [name,label,shape] of [['repeat','Explain again','refresh'],['example','Go to worked example','example'],['previous','Previous step','previous'],['next','Next step','next'],['preview','Show on board','board'],['stop','Stop class','stop'],['resume','Return to lesson','play']])icon(q(name),label,shape);
       q('repeat').disabled=q('example').disabled=!ready||busy;helpButton.setAttribute('aria-expanded',String(!help.hidden));
+      q('timeline').hidden=rewind.hidden=forward.hidden=liveTeaching;
+      for(const name of ['previous','next','preview'])q(name).hidden=liveTeaching;
+      if(liveTeaching){
+        q('resume').hidden=true;
+        note.textContent=playing?'Talk naturally. Your tutor will listen and write as you learn.':'Start a conversation about this subtopic.';
+        q('regenerate').hidden=!liveStarted;q('download').hidden=!liveStarted;
+        icon(q('regenerate'),'Restart live class','refresh');icon(q('play'),playing?'Pause live class':liveStarted?'Resume live class':'Start live class',playing?'pause':'play');
+        icon(q('microphone'),chatListening?'Pause microphone':'Start voice teaching',chatListening?'stop':'mic');
+        icon(helpButton,'Type an answer or question','chat');
+        icon(q('example'),'Ask for another example','example');
+      }
       q('status').hidden=!q('status').textContent;moveHelp(expanded);
     }
     return {options,help,popup,helpButton,helpClose,helpTitle,helpMessage,helpActions,helpNotice,helpBody,rewind,forward,update,timeline,moveHelp,progress};
   }
   const style=document.createElement('style');style.textContent=`
+    .tm-live-compose{display:flex;align-items:center;gap:8px;padding:0 8px 8px}.tm-live-compose[hidden]{display:none!important}.tm-live-compose textarea{flex:1;min-width:0;margin:0;max-height:96px;resize:vertical}.tm-live-compose button{flex:none}.tm-student-shell .tm-video-timeline[hidden]{display:none!important}
     .tm-parent-progress{position:relative;flex:none;width:70px;height:70px}.tm-parent-progress svg{width:100%;height:100%}.tm-parent-progress>span{position:absolute;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#17644f}.tm-parent-connect{font:14px/1.5 system-ui}.tm-parent-connect p{color:#536d60}.tm-parent-connect label{display:block;margin:10px 0}.tm-parent-connect input:not([type=checkbox]){display:block;width:100%;margin-top:5px}.tm-parent-connect input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#17644f}.tm-parent-connect [data-parent=fields]{max-width:480px}
     .tm-student-panel .tm-video-header{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;gap:8px;margin:0 0 10px;padding:0;background:none;box-shadow:none}.tm-student-panel .tm-video-name{display:block;text-align:center}
     .tm-student-panel .tm-video-greeting,.tm-student-panel .tm-context,.tm-student-panel .tm-context p{text-align:left}.tm-student-panel .tm-video-greeting{margin:0 0 14px;font:14px/1.5 system-ui;color:#536d60}
@@ -82,3 +94,4 @@
   `;document.head.appendChild(style);
   global.SciMentraPersonalPlayer=Object.freeze({mount,icon});
 })(window);
+
