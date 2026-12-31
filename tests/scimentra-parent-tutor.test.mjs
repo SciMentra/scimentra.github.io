@@ -310,3 +310,33 @@ test('interaction rejects an unapproved lesson and malformed board output before
   const bad=async()=>Response.json({result:{response:{question:'Question?',expected:'Answer',hint:'Hint',explanation:'Explanation',boardQuestion:[{}],hintLines:[],solutionLines:[]}}});
   await assert.rejects(s.run('interaction',{id:lesson.id,action:'prompt',mode:'check',stage:0},{fetcher:bad}),e=>e.status===502);
 });
+
+test('narration and board repairs each get a separate durable checkpoint and HTTP step',async()=>{
+  const f=fixture(),s=await f.start(),tasks=[];let lastCheckpoint=-1,preparationId;
+  const fetcher=async(url,init)=>{
+    const data=JSON.parse(JSON.parse(init.body).messages[1].content);tasks.push(data.task);
+    if(data.part?.index===0&&data.task==='narration')return Response.json({result:{response:'Too short.'}});
+    if(data.part?.index===0&&data.task==='lesson-part')return Response.json({result:{response:'{"stages":['}});
+    return f.fetcher(url,init);
+  };
+  let finished;
+  for(let i=0;i<24;i++){
+    const before=tasks.length;
+    const result=await s.step('lesson',{...scope,preparationId},{fetcher});
+    assert.ok(tasks.length-before<=1,'at most one provider generation per HTTP step');
+    if(!result.preparing){finished=result;break;}
+    assert.ok(result.checkpoint>lastCheckpoint);lastCheckpoint=result.checkpoint;preparationId=result.preparationId;
+  }
+  assert.ok(finished);assert.deepEqual(tasks.slice(0,4),['narration','narration-repair','lesson-part','format-repair']);
+});
+
+test('a lost final response recovers the completed preparation, not an older saved class',async()=>{
+  const f=fixture(),s=await f.start(),first=await s.step('lesson',{...scope,startOnly:true});
+  const saved=await s.run('lesson',{...scope,preparationId:first.preparationId});
+  const before=f.calls.length,restored=await s.step('lesson',{...scope,preparationId:first.preparationId,startOnly:true});
+  assert.equal(restored.id,saved.id);assert.equal(restored.preparationId,first.preparationId);assert.equal(f.calls.length,before);
+  const fresh=await s.step('lesson',{...scope,regenerate:true,startOnly:true});
+  assert.notEqual(fresh.preparationId,first.preparationId);
+  const progress=await s.step('lesson',{...scope,preparationId:fresh.preparationId,startOnly:true});
+  assert.equal(progress.preparing,true);assert.equal(progress.preparationId,fresh.preparationId);
+});

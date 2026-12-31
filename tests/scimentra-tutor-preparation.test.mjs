@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../scimentra-parent-tutor.js';
+const {lessonSteps,streamFrames}=globalThis.SciMentraParentTutor;
+const scope={className:'6th Class',chapter:'Algebra'};
+const fast=async()=>{};
+test('a lost generation response resumes from a saved checkpoint without repeating a paid step',async()=>{
+  const calls=[],progress=[];
+  const request=async(_,p)=>{
+    calls.push({...p});
+    if(calls.length===1)return {preparing:true,preparationId:'a',progress:0,checkpoint:0,message:'Starting'};
+    if(calls.length===2)throw TypeError('Failed to fetch');
+    if(calls.length===3){assert.equal(p.startOnly,true);return {preparing:true,preparationId:'a',progress:4,checkpoint:2,message:'Saved'};}
+    assert.equal(p.preparationId,'a');return {id:'lesson',lesson:{}};
+  };
+  const out=await lessonSteps(request,scope,{wait:fast,onProgress:m=>progress.push(m)});
+  assert.equal(out.id,'lesson');assert.equal(calls.length,4);
+  assert.equal(calls.filter(x=>!x.startOnly).length,2);assert.ok(progress.some(x=>x.includes('Checking saved')));
+});
+test('a disconnected request with no saved advance stops without repeating generation',async()=>{
+  let writes=0;
+  const request=async(_,p)=>{
+    if(!p.startOnly){writes++;throw TypeError('Failed to fetch');}
+    return {preparing:true,preparationId:'a',progress:0,checkpoint:0,message:'Starting'};
+  };
+  await assert.rejects(lessonSteps(request,scope,{wait:fast}),/Select Prepare lesson to resume/);
+  assert.equal(writes,1);
+});
+test('a failed start of a fresh regeneration does not silently open an old lesson',async()=>{
+  let calls=0;await assert.rejects(lessonSteps(async()=>{calls++;throw TypeError('Failed to fetch');},scope,{regenerate:true,wait:fast}),/starting the new class/);
+  assert.equal(calls,1);
+});
+test('voice clips are loaded one ahead while the first explanation is already playing',async()=>{
+  const events=[];let release;
+  const second=new Promise(r=>release=r);
+  const run=streamFrames([0,1,2],{
+    load:async i=>{events.push('load'+i);if(i===1)await second;return i;},
+    play:async i=>{events.push('play'+i);},
+    ready:i=>i===0,onBuffering:b=>events.push('buffer'+b)
+  });
+  await new Promise(r=>setImmediate(r));
+  assert.deepEqual(events,['load0','load1','play0','buffertrue']);
+  release();await run;
+  assert.deepEqual(events,['load0','load1','play0','buffertrue','bufferfalse','load2','play1','buffertrue','bufferfalse','play2']);
+});
+test('voice failures and cancellation stop the stream instead of skipping a section',async()=>{
+  const played=[],ac=new AbortController();
+  await assert.rejects(streamFrames([0,1,2],{
+    load:async i=>{if(i===1)throw Error('Voice unavailable');return i;},
+    play:async i=>played.push(i),ready:()=>true,signal:ac.signal
+  }),/Voice unavailable/);
+  assert.deepEqual(played,[0]);
+  ac.abort();
+  await assert.rejects(streamFrames([0],{load:async()=>0,play:async()=>assert.fail(),ready:()=>true,signal:ac.signal}),e=>e.cancelled);
+});

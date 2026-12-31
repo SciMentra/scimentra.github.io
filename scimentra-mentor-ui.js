@@ -179,7 +179,7 @@
         if(student&&parentTutor?.ready){busy=true;update();const durations=await parentTutor.prepareVoice(frames,{signal:preparation?.controller.signal,onProgress:(message,percent)=>{if(closed||own!==ticket)return;emptyNote=message+' '+percent+'%';if(preparation)preparation.phase=emptyNote;status(emptyNote);studentPlayer.progress(40+Math.round(percent*.6));}});if(closed||own!==ticket)return false;for(const [i,duration] of durations.entries())timeline.measure(i,duration);busy=false;studentPlayer.progress(null);update();}
         endPreparation();update();
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
-        if(own!==ticket || closed)return false;status(student?'':'Lesson ready. Press Play class. Teaching starts with the first voice section while the rest prepares in the background.');return true;
+        if(own!==ticket || closed)return false;status(student?'Lesson ready. Press Play to start the interactive tutor.':'Lesson ready. Press Play class. Teaching starts with the first voice section while the rest prepares in the background.');return true;
       }catch(error){if(closed || own!==ticket)return false;endPreparation();studentPlayer?.progress(null);busy=false;emptyNote=student&&!parentTutor?.ready?'Connect the parent AI account, or choose a prepared preview lesson.':String(error.message||'Lesson preparation failed.').slice(0,220);update();status(error.message);return false;}
     }
     async function playTeacher(own,{single,skipIntro,singleStep}){
@@ -249,9 +249,9 @@
             speak:parentTutor.speakInteraction,stopSpeech:parentTutor.stopInteractionSpeech,
             stopPlayback:parentTutor.stopPlayback,board:showInteractionBoard,restore:restoreInteractionBoard,
             status,narration:()=>frames[index]?.narration||'',
-            playUntil:end=>parentTutor.playFrames(frames,index,seconds,{endExclusive:end,onProgress:(at,elapsed,duration)=>{
+            playUntil:end=>parentTutor.playFrames(frames,index,seconds,{endExclusive:end,onBuffering:waiting=>{if(!closed&&own===epoch)status(waiting?'Loading the next spoken explanation…':'');},onProgress:(at,elapsed,duration)=>{
               if(closed||own!==epoch)return;
-              if(index!==at){index=at;showFrame(false);}
+              timeline.measure(at,duration);if(index!==at){index=at;showFrame(false);}
               seconds=elapsed;renderFrame(frames[index],elapsed,duration);
               setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();
             }}),
@@ -266,7 +266,7 @@
           if(closed||own!==epoch)return;
           playing=false;update();return;
         }
-        if(parentTutor?.ready){await parentTutor.playFrames(frames,index,seconds,{single,onProgress:(at,elapsed,duration)=>{if(closed||own!==epoch)return;if(index!==at){index=at;showFrame(false);}seconds=elapsed;renderFrame(frames[index],elapsed,duration);setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();}});if(closed||own!==epoch)return;playing=false;setCaption('');update();status('Class complete. Replay any part or ask a question.');return;}
+        if(parentTutor?.ready){await parentTutor.playFrames(frames,index,seconds,{single,onBuffering:waiting=>{if(!closed&&own===epoch)status(waiting?'Loading the next spoken explanation…':'');},onProgress:(at,elapsed,duration)=>{if(closed||own!==epoch)return;timeline.measure(at,duration);if(index!==at){index=at;showFrame(false);}seconds=elapsed;renderFrame(frames[index],elapsed,duration);setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();}});if(closed||own!==epoch)return;playing=false;setCaption('');update();status('Class complete. Replay any part or ask a question.');return;}
         // The greeting and class details are already visible above the player.
         // Start the first teaching cue immediately so the timeline starts too.
         introduced.add(C.key(scope));
