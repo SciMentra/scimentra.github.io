@@ -101,7 +101,10 @@
    if(!this.active)throw cancel();this.phase=phase;this.lastSpeech=reply.speech||'';this.barged=false;
    this.o.board(reply.lines||[],reply.heading||'Tutor explanation',0);
    try{
-    await this.o.speak(reply,p=>{if(this.active)this.o.board(reply.lines||[],reply.heading||'Tutor explanation',p);});
+    await this.o.speak(reply,p=>{
+      const progress=typeof p==='number'?p:(p?.duration>0?p.seconds/p.duration:0);
+      if(this.active)this.o.board(reply.lines||[],reply.heading||'Tutor explanation',Number.isFinite(progress)?Math.max(0,Math.min(1,progress)):0);
+     });
     return true;
    }catch(e){if(this.barged&&this.active)return false;throw e;}
   }

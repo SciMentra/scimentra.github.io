@@ -110,7 +110,7 @@
       studentPlayer?.timeline(at,total,timeline.exact);
     }
     function update(){
-      if(closed)return;const ready=frames.length>0&&(!student||!parentTutor?.ready||parentTutor.audioReady);
+      if(closed)return;const ready=frames.length>0;
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record' && !(name==='preview'&&audioPrep));
       q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
@@ -176,7 +176,8 @@
         if(!value){const path=question?'/question':profile.adminPreview?'/admin/preview':'/lesson';const result=await call(path,{...wanted,...(force?{regenerate:true}:{}),...(question?{question}:{})},'POST',preparation?.controller.signal);value=C.validate(result.lesson,wanted);}
         if(closed || own!==ticket)return false;
         load(value,wanted);
-        if(student&&parentTutor?.ready){busy=true;update();const durations=await parentTutor.prepareVoice(frames,{signal:preparation?.controller.signal,onProgress:(message,percent)=>{if(closed||own!==ticket)return;emptyNote=message+' '+percent+'%';if(preparation)preparation.phase=emptyNote;status(emptyNote);studentPlayer.progress(40+Math.round(percent*.6));}});if(closed||own!==ticket)return false;for(const [i,duration] of durations.entries())timeline.measure(i,duration);busy=false;studentPlayer.progress(null);update();}
+        // Voice is loaded on demand by the interactive lesson; it does not block Play.
+        if(student&&parentTutor?.ready)studentPlayer.progress(null);
         endPreparation();update();
         if(!student&&!question)store.saveLesson(scope,lesson,3).catch(()=>{});
         if(own!==ticket || closed)return false;status(student?'Lesson ready. Press Play to start the interactive tutor.':'Lesson ready. Press Play class. Teaching starts with the first voice section while the rest prepares in the background.');return true;

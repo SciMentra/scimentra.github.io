@@ -39,6 +39,7 @@
         onProgress('Connection interrupted. Checking saved lesson progress…',progress);
         for(const ms of [1500,3500,7000]){
           await wait(ms,signal);
+          if(signal?.aborted)throw cancelled();
           try{
             const saved=await request('lesson',{...scope,startOnly:true,preparationVersion:4,preparationId},signal);
             if(!saved.preparing||step===0||(saved.checkpoint??saved.progress)>(checkpoint||progress)){value=saved;break;}
@@ -47,6 +48,19 @@
         if(!value)throw Error('Connection interrupted. Select Prepare lesson to resume from the last saved section.');
       }
       if(!value.preparing)return value;
+      if(step>0&&value.preparationId===preparationId&&(value.checkpoint??value.progress)<=checkpoint){
+        onProgress('Waiting for the current saved section to advance…',progress);
+        let advanced=false;
+        for(const ms of [1500,3500,7000]){
+          await wait(ms,signal);
+          if(signal?.aborted)throw cancelled();
+          const saved=await request('lesson',{...scope,startOnly:true,preparationVersion:4,preparationId},signal);
+          if(!saved.preparing)return saved;
+          if(saved.preparationId!==preparationId)throw Error('This class preparation changed. Select Prepare lesson to continue.');
+          if((saved.checkpoint??saved.progress)>checkpoint){value=saved;advanced=true;break;}
+        }
+        if(!advanced)throw Error('Preparation has stopped at the same saved section. Select Prepare lesson to resume. Your completed sections are kept.');
+      }
       preparationId=value.preparationId;progress=value.progress;checkpoint=value.checkpoint??value.progress;onProgress(value.message,progress);
     }
     throw Error('Class preparation is incomplete. Select Prepare lesson to resume.');
@@ -77,7 +91,7 @@
     function clearSession(){session=null;lessonId=null;audioReady=false;previous=null;try{sessionStorage.removeItem(storageKey);}catch(_){};stopPlayback();dismiss();live.setRemote(null);summary.textContent='Parent AI connection';el('device').hidden=true;onChange(false);}
     async function api(path,data,signal){
       if(!endpoint||!session||session.expires<=Date.now())throw Error('Ask the parent to reconnect Personal Tutor.');
-      const token=session.token,timeout=path==='lesson'?240000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
+      const token=session.token,timeout=path==='lesson'?90000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
       if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();
       let value;try{value=await response.json();}catch(error){if(signal?.aborted)throw cancelled();if(transportError(error))throw error;if(response.status===401)clearSession();throw Error('The tutoring service returned an incomplete response (HTTP '+response.status+'). Select Prepare lesson to resume.');}
       if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
@@ -229,7 +243,7 @@
       catch(e){state(e.message);}
     }
     init();
-    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId&&audioReady;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=!session;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
+    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=!session;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
   global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn,lessonSteps,streamFrames});
 })(typeof window==='undefined'?globalThis:window);
