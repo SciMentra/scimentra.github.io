@@ -71,11 +71,13 @@
       connectionStamp=event.detail.updatedAt || null;q('connectionDetails').open=!event.detail.connected;
       if(event.detail.connected)try{await call('/admin',null,'GET');if(!closed)q('admin').hidden=false;}catch(_){}
     });
-    let parentUnmount=()=>{};
+    let parentUnmount=()=>{},studentInteraction=null,interactionLines=null,voiceUnavailable=false,passive=null;
     const unmount=student?()=>parentUnmount():G.mount(q('connection'),profile);
     if(student){
       q('connectionDetails').open=false;
       const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Connect the parent AI account for complete classes and questions, or preview a prepared lesson.';q('workspace').prepend(notice);
+      passive=document.createElement('button');passive.type='button';passive.textContent='Play without voice';passive.hidden=true;q('workspace').prepend(passive);
+      passive.onclick=()=>{voiceUnavailable=false;passive.hidden=true;safePlay({interactive:false});};
       const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Device voice'));studentPlayer.options.append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;update();};
       q('language').value='English';q('regenerate').hidden=true;q('question').closest('section').hidden=true;q('shared').hidden=true;q('record').hidden=true;q('video').hidden=true;q('clearAudio').hidden=true;q('usage').hidden=true;q('usageText').hidden=true;q('image').hidden=true;q('paidLabel').hidden=true;q('admin').hidden=true;q('saved').hidden=true;q('savedList').hidden=true;
       if(global.SciMentraParentTutor)parentTutor=global.SciMentraParentTutor.mount({overlay,q,player:studentPlayer,live,context,headings,onPause:()=>pause(''),getContext:()=>({stage:lesson?.stages.indexOf(frames[index]?.stage)??0}),onSelect:select,onChange:ready=>{if(closed)return;const changed=parentReady!==ready;parentReady=ready;label.hidden=ready;q('regenerate').hidden=!ready;notice.textContent=ready?'Parent AI connected · Saved classes and live questions':'Connect the parent AI account for complete classes and questions.';update();if(changed){ticket++;endPreparation();busy=false;pause('');if(ready&&selected)prepare();}}});
@@ -121,8 +123,25 @@
       q('shell').classList.toggle('tm-buffering',audioPrep);
       q('seek').disabled=!ready || busy || voiceQuestion;
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
+      if(passive)passive.hidden=!voiceUnavailable||playing||busy;
       parentTutor?.update();
       studentPlayer?.update({ready,busy,playing,selected,emptyNote,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:!!parentTutor?.listening});
+    }
+    function stopStudentInteraction(){
+      const old=studentInteraction;studentInteraction=null;old?.stop();restoreInteractionBoard();
+    }
+    function showInteractionBoard(lines,heading,progress){
+      if(!lines?.length)return;
+      if(interactionLines!==lines){
+        interactionLines=lines;preparedStage=null;
+        q('heading').textContent=heading;q('count').textContent='Tutor explanation';
+        board.prepare({heading,kind:'concept',board:lines.join('\n'),narration:'Explanation',diagram:[]},0);
+      }
+      board.paint(Math.max(0,Math.min(1,progress)));
+    }
+    function restoreInteractionBoard(){
+      if(!interactionLines)return;
+      interactionLines=null;preparedStage=null;showFrame(false);
     }
     function clearBoard(){preparedStage=null;board.clear();q('heading').textContent=selected.length>62?selected.slice(0,59)+'…':selected;q('count').textContent='';q('caption').textContent='';q('fullcaption').textContent='';}
     function showFrame(full=false){
@@ -133,7 +152,7 @@
       if(full)board.finish();else renderFrame(frame,seconds,timeline.durations[index]||1);syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
-      epoch++;playing=false;audioPrep=false;parentTutor?.stopPlayback();live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
+      epoch++;playing=false;audioPrep=false;stopStudentInteraction();parentTutor?.stopPlayback();live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
     function load(value,wanted){clearTeacherBuffers();scope=wanted;lesson=value;frames=compile(value);index=0;seconds=0;timeline=new P.Timeline(frames);busy=false;showFrame(false);update();}
@@ -209,7 +228,7 @@
       if(addIntro)introduced.add(introKey);
       setCaption('');syncPosition();return true;
     }
-    async function play({single=false,skipIntro=false}={}){
+    async function play({single=false,skipIntro=false,interactive=true}={}){
       if(busy || playing || !frames.length)return;
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
       if(studentPlayer){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();}
@@ -220,6 +239,32 @@
         if(!student){
           if(!await playTeacher(own,{single,skipIntro,singleStep}))return;
           playing=false;audioPrep=false;update();status(single?'Explanation complete. Play continues from this position.':'Class complete. Replay any part, ask a question or choose the next subtopic.');return;
+        }
+        if(student&&parentTutor?.ready&&!single&&interactive&&global.SciMentraStudentInteraction){
+          const Speech=global.SciMentraStudentInteraction;
+          const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));
+          const period=hour<12?'morning':hour<17?'afternoon':'evening';
+          const controller=new Speech.Controller({
+            request:parentTutor.requestInteraction,lessonId:()=>parentTutor.lessonId,
+            speak:parentTutor.speakInteraction,stopSpeech:parentTutor.stopInteractionSpeech,
+            stopPlayback:parentTutor.stopPlayback,board:showInteractionBoard,restore:restoreInteractionBoard,
+            status,narration:()=>frames[index]?.narration||'',
+            playUntil:end=>parentTutor.playFrames(frames,index,seconds,{endExclusive:end,onProgress:(at,elapsed,duration)=>{
+              if(closed||own!==epoch)return;
+              if(index!==at){index=at;showFrame(false);}
+              seconds=elapsed;renderFrame(frames[index],elapsed,duration);
+              setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();
+            }}),
+            complete:()=>{playing=false;setCaption('');update();status('Lesson complete.');}
+          });
+          studentInteraction=controller;voiceUnavailable=false;
+          try{await controller.run({frames,stages:lesson.stages,
+            position:()=>({index,seconds}),setPosition:(at,elapsed)=>{index=at;seconds=elapsed;showFrame(false);},
+            name:profile.displayName||'',period,valid:()=>!closed&&own===epoch});
+          }catch(e){if(e.name==='NotAllowedError'||e.name==='NotFoundError'||e.name==='NotReadableError'||/cannot access the microphone|microphone is unavailable/i.test(e.message||'')){voiceUnavailable=true;throw Error('Microphone access is unavailable. Allow microphone access for this site in your browser, then play again, or use Play without voice.');}throw e;}
+          finally{if(studentInteraction===controller)studentInteraction=null;restoreInteractionBoard();}
+          if(closed||own!==epoch)return;
+          playing=false;update();return;
         }
         if(parentTutor?.ready){await parentTutor.playFrames(frames,index,seconds,{single,onProgress:(at,elapsed,duration)=>{if(closed||own!==epoch)return;if(index!==at){index=at;showFrame(false);}seconds=elapsed;renderFrame(frames[index],elapsed,duration);setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();}});if(closed||own!==epoch)return;playing=false;setCaption('');update();status('Class complete. Replay any part or ask a question.');return;}
         // The greeting and class details are already visible above the player.
@@ -294,7 +339,7 @@
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' classes prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved classes opened. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     const outside=e=>{if(!q('topicPicker').contains(e.target))hideTopics();};document.addEventListener('pointerdown',outside);
     function key(event){if(studentPlayer?.popup.visible)return;if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(fullscreen.active)exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const root=fullscreen.active?shell:overlay,controls=Array.from(root.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;unmount();studentPlayer?.popup.destroy();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();fullscreen.destroy();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;stopStudentInteraction();unmount();studentPlayer?.popup.destroy();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();fullscreen.destroy();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';

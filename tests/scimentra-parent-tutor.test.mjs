@@ -273,3 +273,40 @@ test('parent chapter tickets read only their authorised textbook scope',async()=
  assert.equal((await read({...scope,chapter:'Unrelated chapter'})).status,403);
  assert.equal((await read({...scope,subtopic:'Unselected subtopic'})).status,403);
 });
+
+test('spoken interaction keeps questions and voice receipts scoped to the parent lesson',async()=>{
+  const f=fixture(),s=await f.start(),lesson=await s.run('lesson',scope),seen=[];
+  const fetcher=async(url,init)=>{
+    const body=JSON.parse(init.body),data=JSON.parse(body.messages[1].content);seen.push(data);
+    if(body.max_tokens===1400)return Response.json({result:{response:{question:'What is four plus three?',expected:'Seven',hint:'Count three more after four.',explanation:'Four plus three is seven.',boardQuestion:['4 + 3 = ?'],hintLines:['4, 5, 6, 7'],solutionLines:['4 + 3 = 7']}}});
+    if(body.max_tokens===1200){
+      const intent=({'eight':'incorrect','seven':'correct','I do not understand':'not_understood','Why add three?':'doubt'})[data.heard];
+      return Response.json({result:{response:{intent,speech:'Adding means putting groups together.',lines:['4 + 3 = 7']}}});
+    }
+    return f.fetcher(url,init);
+  };
+  const prompt=await s.run('interaction',{id:lesson.id,action:'prompt',mode:'warmup',stage:0,round:0},{fetcher});
+  assert.deepEqual(prompt.lines,['4 + 3 = ?']);assert.ok(!JSON.stringify(prompt).includes('Seven'));assert.match(prompt.questionId,/^[a-f0-9]{64}$/);
+  const reply=(heard,attempt=0)=>s.run('interaction',{id:lesson.id,action:'reply',mode:'warmup',stage:0,questionId:prompt.questionId,heard,attempt},{fetcher});
+  const hint=await reply('eight');assert.equal(hint.action,'retry');assert.match(hint.speech,/hint/i);
+  const correct=await reply('seven',1);assert.equal(correct.action,'continue');assert.deepEqual(correct.lines,['4 + 3 = 7']);
+  const reveal=await reply('eight',1);assert.equal(reveal.action,'continue');assert.match(reveal.speech,/seven/);
+  const doubt=await reply('I do not understand');assert.equal(doubt.action,'repeat');
+  const interruption=await s.run('interaction',{id:lesson.id,action:'reply',mode:'interrupt',stage:0,heard:'Why add three?'},{fetcher});
+  assert.equal(interruption.action,'resume');assert.deepEqual(interruption.lines,['4 + 3 = 7']);
+  const greeting=await s.run('interaction',{id:lesson.id,action:'greeting',stage:0,name:'Ravi Kumar',period:'evening'},{fetcher});
+  assert.match(greeting.speech,/Good evening, Ravi Kumar/);
+  assert.equal((await f.env.LESSONS.get('tutor-answer:'+uid+':'+greeting.voiceId,'json')).ephemeral,true);
+  await assert.rejects(s.run('voice',{kind:'answer',id:correct.voiceId,text:'Different speech'},{fetcher}),e=>e.status===403);
+  await assert.rejects(s.run('interaction',{id:lesson.id,action:'reply',mode:'warmup',stage:1,questionId:prompt.questionId,heard:'seven'},{fetcher}),e=>e.status===404);
+  assert.ok(seen.some(x=>x.mode==='interrupt'));
+});
+
+test('interaction rejects an unapproved lesson and malformed board output before voice is issued',async()=>{
+  const f=fixture(),s=await f.start(),lesson=await s.run('lesson',scope);
+  await assert.rejects(s.run('interaction',{id:'f'.repeat(64),action:'greeting',stage:0}),e=>e.status===404);
+  const fetcher=async()=>Response.json({result:{response:{question:'What is four plus three?',expected:'Seven',hint:'Count on.',explanation:'Seven.',boardQuestion:['<script>alert(1)</script>'],hintLines:[],solutionLines:[]}}});
+  // Board data is text, never HTML; malformed data types are rejected.
+  const bad=async()=>Response.json({result:{response:{question:'Question?',expected:'Answer',hint:'Hint',explanation:'Explanation',boardQuestion:[{}],hintLines:[],solutionLines:[]}}});
+  await assert.rejects(s.run('interaction',{id:lesson.id,action:'prompt',mode:'check',stage:0},{fetcher:bad}),e=>e.status===502);
+});
