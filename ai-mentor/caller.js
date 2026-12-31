@@ -14,6 +14,85 @@ function greetingInstruction(returning){
 let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returningBrowser:false,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
+// First visits are open. Returning visits require a verified platform passkey.
+let deviceGateOpen=false,deviceBusy=false,deviceId=null,deviceRegistered=false;
+const DEVICE_INDEX='ariv-device-access-v1';
+function deviceRecord(){
+ try{const x=JSON.parse(localStorage.getItem(DEVICE_INDEX)||'null');return x&&/^[A-Za-z0-9_-]{43}$/.test(x.id)?x:null}catch{return null}
+}
+function newDeviceRecord(){
+ const id=historyB64(crypto.getRandomValues(new Uint8Array(32)));
+ localStorage.setItem(DEVICE_INDEX,JSON.stringify({id}));
+ if(deviceRecord()?.id!==id)throw Error('Browser storage is unavailable.');
+ return {id};
+}
+function gateScreen(message,button){
+ document.body.classList.remove('ariv-boot');document.body.classList.add('ariv-locked');
+ $('deviceGate').hidden=false;$('deviceGateText').textContent=message;
+ $('deviceGateButton').textContent=button||'Verify with screen lock';
+}
+function openDeviceGate(){
+ deviceGateOpen=true;document.body.classList.remove('ariv-boot','ariv-locked');
+ $('deviceGate').hidden=true;if($('deviceSetupCard'))$('deviceSetupCard').hidden=deviceRegistered;
+ ui();maybeOfferInstall();
+}
+async function deviceOperation(register){
+ if(deviceBusy||!deviceId)return;
+ deviceBusy=true;const button=$('deviceGateButton'),setup=$('deviceSetupButton');
+ button.disabled=true;setup.disabled=true;
+ const feedback=deviceGateOpen?$('deviceSetupText'):$('deviceGateText');
+ feedback.textContent=register?'Setting up screen lock…':'Waiting for your phone’s screen lock…';
+ try{
+  const start=await api('/api/device-access',{action:register?'register-start':'auth-start',deviceId});
+  const options=historyOptions(start.options,register);
+  const credential=register?await navigator.credentials.create({publicKey:options}):await navigator.credentials.get({publicKey:options});
+  if(!credential)throw Error('Verification cancelled.');
+  const result=await api('/api/device-access',{action:register?'register-finish':'auth-finish',deviceId,challengeId:start.challengeId,response:historyCredential(credential)});
+  if(!result.verified)throw Error('Verification was not completed.');
+  deviceRegistered=true;
+  if(!deviceGateOpen)openDeviceGate();
+  else {$('deviceSetupCard').hidden=true;$('deviceSetupText').textContent='Screen lock is set up for your next visit.';}
+ }catch(e){
+  const msg=e?.name==='NotAllowedError'?'Screen-lock verification was cancelled or unavailable. Tap to try again in Chrome or Safari.':'Screen-lock verification could not be completed. Check that your phone has a screen lock, then try again in Chrome or Safari.';
+  feedback.textContent=msg;
+ }finally{deviceBusy=false;button.disabled=false;setup.disabled=false;}
+}
+async function initDeviceGate(){
+ const old=deviceRecord();let returning=!!old;
+ try{if(!old&&isReturningBrowser())returning=true;deviceId=(old||newDeviceRecord()).id;}
+ catch{gateScreen('Browser storage is needed to remember this device. Open Ariv in Chrome or Safari with site storage enabled.','Try again');$('deviceGateButton').onclick=()=>location.reload();return;}
+ $('deviceGateButton').onclick=()=>deviceOperation(!deviceRegistered);
+ $('deviceSetupButton').onclick=()=>deviceOperation(true);
+ const supported=historySupported();
+ if(!returning){
+  openDeviceGate();$('deviceSetupCard').hidden=!supported;
+  if(!supported)$('deviceSetupText').textContent='Screen lock is not available in this browser.';
+  return;
+ }
+ gateScreen('Checking screen-lock setup…');$('deviceGateButton').disabled=true;
+ if(!supported){gateScreen('Screen lock is not supported in this browser. Open Ariv in Chrome or Safari on a device with a screen lock.','Try again');$('deviceGateButton').disabled=false;$('deviceGateButton').onclick=()=>location.reload();return;}
+ try{
+  const r=await api('/api/device-access',{action:'status',deviceId});deviceRegistered=r.registered===true;
+  gateScreen(deviceRegistered?'Verify with your phone’s screen lock to open Ariv.':'Set up your phone’s screen lock to open Ariv on this browser.',deviceRegistered?'Verify with screen lock':'Set up screen lock');
+  $('deviceGateButton').disabled=false;
+  if(deviceRegistered)deviceOperation(false);
+ }catch{gateScreen('Screen-lock service is unavailable. Check your connection and try again.','Try again');$('deviceGateButton').disabled=false;$('deviceGateButton').onclick=initDeviceGate;}
+}
+// Lock an idle app when it is reopened from the background. Do not interrupt a
+// live voice call or the operating system's own passkey dialog.
+let deviceResumeLocked=false;
+function lockDeviceGate(){
+ if(!state.publicMode||!deviceGateOpen)return;
+ deviceGateOpen=false;deviceResumeLocked=true;clearHistoryDetails();
+ for(const id of ['installConfirmDialog','micPermissionDialog','brochureDialog','sampleDialog']){const d=$(id);if(d?.open)d.close();}
+ gateScreen('Verify with your phone’s screen lock to open Ariv.');
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(!deviceBusy&&!state.active&&!state.connecting)lockDeviceGate();}
+ else if(deviceResumeLocked&&!deviceBusy){deviceResumeLocked=false;initDeviceGate();}
+});
+window.addEventListener('pagehide',()=>{if(!deviceBusy)lockDeviceGate();});
+window.addEventListener('pageshow',e=>{if(e.persisted&&deviceResumeLocked&&!deviceBusy){deviceResumeLocked=false;initDeviceGate();}});
 const HISTORY_INDEX='ariv-secure-enquiry-references-v1';
 let historyReady=false,historyTicket=null,historyClearTimer=null;
 const historySupported=()=>!!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials?.create&&navigator.credentials?.get&&typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable==='function');
@@ -546,7 +625,7 @@ if($('closeTeachingCard'))$('closeTeachingCard').onclick=()=>{hideTeachingCard()
 function addBubble(){return null}
 function chunk(){}
 function ui(){const connected=state.ready&&state.active;const busy=state.connecting||state.active;
- $('start').disabled=busy||!state.serverKeyConfigured;
+ $('start').disabled=busy||!state.serverKeyConfigured||!deviceGateOpen;
  $('end').disabled=!busy;$('mute').disabled=!connected;$('ownerSetupHint').hidden=busy||state.serverKeyConfigured||!state.owner;
  $('key').disabled=busy;$('language').disabled=busy;$('consent').disabled=busy;
  $('voiceState').textContent=state.connecting?'Connecting to Gemini…':connected?(state.muted?'Microphone muted':'Connected. Speak naturally.'):'Ready to talk';
@@ -736,7 +815,7 @@ function showMicrophonePermission(blocked=false,reason=''){
  if(!dialog.open)dialog.showModal();
 }
 function onStartClick(){
- if(state.active||state.connecting||$('start').disabled)return;
+ if(!deviceGateOpen||state.active||state.connecting||$('start').disabled)return;
  // PermissionStatus is only a hint, never a reason to prevent a fresh browser request.
  // A previously denied result can become stale after the user leaves for device settings.
  if(micGrantedOnce||micPermission?.state==='granted'||micPermission?.state==='denied'){start();return;}
@@ -799,11 +878,13 @@ const writeInstallHint=(kind,key,on)=>{try{const storage=kind==='local'?localSto
 function closeInstallDialog(){if(installDialog.open)installDialog.close()}
 function dismissInstall(){writeInstallHint('session','ariv-install-dismissed',true);closeInstallDialog()}
 function openInstallDialog(){
+ if(!deviceGateOpen)return;
  if(installedMentor()){$('installCard').hidden=true;return}
  $('installConfirmHelp').hidden=true;$('installConfirm').hidden=false;$('installCancel').textContent='Not Now';
  if(!installDialog.open)installDialog.showModal();
 }
 function maybeOfferInstall(){
+ if(!deviceGateOpen)return;
  if(installedMentor()){$('installCard').hidden=true;return}
  if(readInstallHint('session','ariv-install-dismissed')||readInstallHint('local','ariv-install-confirmed'))return;
  if(state.active||state.connecting||$('micPermissionDialog').open||installDialog.open)return;
@@ -835,4 +916,4 @@ $('installConfirm').onclick=async()=>{
 maybeOfferInstall();
 
 
-ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;if(state.publicMode)initHistory();state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers whether you previously connected. Optional secure access stores only linked enquiry references here; your fingerprint or screen-lock PIN never reaches Ariv. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>status('voiceError','Voice service temporarily unavailable.',true));
+ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;if(state.publicMode){initHistory();initDeviceGate();}else{deviceRegistered=true;openDeviceGate();}state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers whether you previously connected. Optional secure access stores only linked enquiry references here; your fingerprint or screen-lock PIN never reaches Ariv. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>{gateScreen('Ariv could not connect. Please try again.','Try again');$('deviceGateButton').onclick=()=>location.reload();status('voiceError','Voice service temporarily unavailable.',true)});
