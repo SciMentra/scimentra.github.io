@@ -82,7 +82,7 @@
   }
   function mount({overlay,q,player,live,context,headings,onPause,onChange,getContext,onSelect}){
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
-    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false;
+    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,liveVoice=null,liveVoiceKey='';
     const scopeKey=C.key({...context,subtopic:headings[0],language:'English',duration:'complete'}),storageKey='scimentra-parent-tutor:'+scopeKey;
     const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect your Workers AI account to start Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my own AI account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/" target="_blank" rel="noopener noreferrer">Get Workers AI account details</a><label>Account ID<input data-parent="account" name="scimentra-workers-account-id" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste the Cloudflare Account ID" aria-describedby="tm-parent-account-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-account-hint">Copy the 32-character Account ID from Cloudflare. This is not your email address.</p><label>Workers AI API token<input data-parent="key" name="scimentra-workers-api-token" type="password" maxlength="512" autocomplete="section-scimentra-workers new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the Workers AI API token" aria-describedby="tm-parent-token-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-token-hint">Use the API token created in Cloudflare, not a saved sign-in password.</p><button type="submit" data-parent="save">Connect AI</button></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
     const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed)el('state').textContent=text;},summary=q('connectionDetails').querySelector('summary');
@@ -94,7 +94,7 @@
       const token=session.token,timeout=path==='lesson'?90000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
       if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();
       let value;try{value=await response.json();}catch(error){if(signal?.aborted)throw cancelled();if(transportError(error))throw error;if(response.status===401)clearSession();throw Error('The tutoring service returned an incomplete response (HTTP '+response.status+'). Select Prepare lesson to resume.');}
-      if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
+      if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Object.assign(Error(value.message||'Personal Tutor could not complete this request.'),{status:response.status});}return value;
     }
     async function parentRequest(path='',data,method='POST'){
       if(!auth?.currentUser)throw Error('Sign in with the parent account.');
@@ -233,6 +233,38 @@
     }
     function stopInteractionSpeech(){interactionVoice?.stop();}
     function requestInteraction(path,data,signal){return api(path,data,signal);}
+    const liveLoads=new Map();
+    function liveBytes(reply,text,signal){
+      const key=reply.id+':'+reply.revision+':'+text;
+      let item=liveLoads.get(key);
+      if(!item||item.signal?.aborted){
+        item={signal,promise:api('voice',{kind:'live',id:reply.voiceId,revision:reply.revision,text},signal)};liveLoads.set(key,item);
+        item.promise.catch(()=>{if(liveLoads.get(key)===item)liveLoads.delete(key);});
+      }
+      // decodeAudioData may detach its input. Each prefetch/playback consumer
+      // needs its own copy of the cached response bytes.
+      return item.promise.then(bytes=>bytes.slice(0));
+    }
+    function liveSpeaker(reply){
+      const key=reply.id+':'+reply.revision;
+      liveVoice=liveVoice||new P.AdultPilotVoice();liveVoice.context=live.context;
+      if(key!==liveVoiceKey){liveVoiceKey=key;liveLoads.clear();liveVoice.setRemote((text,signal)=>liveBytes(reply,text,signal));}
+      return liveVoice;
+    }
+    async function prefetchLive(reply,index,signal){
+      const speaker=liveSpeaker(reply),text=reply.stage.actions[index].narration;
+      if(speaker.buffers.has(text))return;
+      const bytes=await liveBytes(reply,text,signal);
+      const buffer=await live.context.decodeAudioData(bytes);
+      if(!signal.aborted&&liveVoiceKey===reply.id+':'+reply.revision)speaker.buffers.set(text,buffer);
+    }
+    function speakLive(reply,index,options){return liveSpeaker(reply).narrate({},reply.stage.actions[index].narration,options);}
+    function stopLiveSpeech(){liveVoice?.stop();}
+    async function unlockLive(){
+      liveVoice=liveVoice||new P.AdultPilotVoice();
+      if(!liveVoice.remote)liveVoice.setRemote(()=>Promise.reject(Error('Start the live class first.')));
+      await liveVoice.unlock();live.context=liveVoice.context;
+    }
     const library=document.createElement('details');library.className='tm-video-saved';library.innerHTML='<summary>My saved classes</summary><div></div>';player.options.before(library);library.hidden=true;
     library.ontoggle=async()=>{if(!library.open||!session)return;const body=library.querySelector('div');body.textContent='Loading saved classes…';try{const result=await api('library');body.replaceChildren();for(const row of result.lessons){const button=document.createElement('button');button.textContent=row.title;button.onclick=()=>onSelect(row.scope.subtopic);body.append(button);}if(!result.lessons.length)body.textContent='Prepared classes will appear here.';}catch(e){body.textContent=e.message;}};
     async function init(){
@@ -243,7 +275,8 @@
       catch(e){state(e.message);}
     }
     init();
-    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=!session;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
+    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,speakLive,prefetchLive,stopLiveSpeech,unlockLive,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();liveVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
   global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn,lessonSteps,streamFrames});
 })(typeof window==='undefined'?globalThis:window);
+

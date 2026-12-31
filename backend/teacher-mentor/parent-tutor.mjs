@@ -2,6 +2,7 @@
 // and cannot manage the parent's account, change keys, or access teacher routes.
 import {ParentError,vaultReady,requireParentRole,registerParent,saveParentKey,openParentKey} from './parent-connection.mjs';
 import {approvedTextbook,textbookPrompt} from './textbook-content.mjs';
+import {runLiveTutor} from './live-tutor.mjs';
 import '../../scimentra-lesson-player.js';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const C=()=>globalThis.SciMentraMentorContract;
@@ -206,6 +207,45 @@ export async function tutorIdentity(request,env){
   if(!r||await fingerprint(r)!==session.fingerprint)reject(401,'The parent connection changed. Ask the parent to reconnect.');return session;
 }
 function authorizedScope(session,input){const s=scopeOf(input);if(['className','board','subject','chapter','language'].some(k=>C().norm(s[k])!==C().norm(session.scope[k]))||!session.subtopics.some(t=>C().norm(t)===C().norm(s.subtopic)))reject(403,'This chapter was not authorised by the parent.');return s;}
+async function liveTutorRequest({env,session,input}){
+  if(!input||typeof input!=='object'||Array.isArray(input))reject(400,'Choose a valid live tutoring action.');
+  if(!env.STUDENT_TUTOR)reject(503,'Live teaching is being updated. Please try again after the service update.');
+  let id=input.id;
+  if(input.action==='start'){
+    authorizedScope(session,input);
+    if(typeof input.requestId!=='string'||!/^[a-zA-Z0-9_-]{16,80}$/.test(input.requestId))reject(400,'Invalid live class request.');
+    id=await hash(session.uid+'|'+session.fingerprint+'|'+input.requestId);
+  }
+  if(!idOK(id))reject(400,'Choose a valid live class.');
+  const stub=env.STUDENT_TUTOR.get(env.STUDENT_TUTOR.idFromName(session.uid+':'+id));
+  const response=await stub.fetch('https://student-tutor.internal/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session,input:{...input,id}})});
+  const value=await response.json();if(!response.ok)reject(response.status,value.message||'The live tutor could not respond.');return value;
+}
+
+export class StudentTutorSession{
+  constructor(state,env){this.state=state;this.env=env;this.queue=Promise.resolve();}
+  fetch(request){
+    const turn=this.queue.then(async()=>{
+      try{
+        if(request.method!=='POST')reject(405,'Use POST for the live tutor.');
+        const {session,input}=await request.json();
+        if(!session?.uid||session.expires<=Date.now()||!idOK(input?.id))reject(401,'Reconnect the parent tutoring session.');
+        const value=await runLiveTutor({env:this.env,session,input,storage:this.state.storage,
+          authorize:value=>authorizedScope(session,value),
+          onStart:()=>reserve(this.env,session.uid,'generatedLessons',12),
+          generate:async(system,data,schema)=>{
+            await reserve(this.env,session.uid,'questions',100);
+            const c=(await connection(this.env,session.uid)).credentials;
+            return generate(c,guidance+system+' Return an instance of this schema: '+JSON.stringify(schema),data,fetch,1800,{timeout:45000});
+          }
+        });
+        return Response.json(value);
+      }catch(e){return Response.json({message:e instanceof ParentError?e.message:'The live tutor is temporarily unavailable.'},{status:e.status||503});}
+    });
+    this.queue=turn.then(()=>{},()=>{});return turn;
+  }
+  async alarm(){await this.queue;await this.state.storage.deleteAll();}
+}
 const lessonKey=(uid,id)=>'tutor-lesson:'+uid+':'+id;
 async function ownLesson(env,session,id){if(!idOK(id))reject(400,'Choose a saved class.');const saved=await env.LESSONS.get(lessonKey(session.uid,id),'json');if(!saved)reject(404,'The saved class was not found in this parent account.');authorizedScope(session,saved.scope);return saved;}
 // Student interaction stays within the existing parent-owned Workers AI session.
@@ -292,6 +332,7 @@ async function dialogueRun({env,session,input,fetcher}){
 
 export async function tutorRun({env,session,path,input,fetcher}){
   const uid=session.uid;
+  if(path==='/student/tutor/live')return liveTutorRequest({env,session,input});
   if(path==='/student/tutor/interaction')return dialogueRun({env,session,input,fetcher});
   if(path==='/student/tutor/library'){
     const list=await env.LESSONS.list({prefix:'tutor-lesson:'+uid+':',limit:100}),lessons=[];
@@ -371,6 +412,11 @@ export async function tutorRun({env,session,path,input,fetcher}){
     const id=await hash(crypto.randomUUID());await env.LESSONS.put('tutor-answer:'+uid+':'+id,JSON.stringify({lessonId:saved.id,text:reply.answer}),{expirationTtl:1200});return {id,question,answer:reply.answer};
   }
   if(path==='/student/tutor/voice'){
+    if(input.kind==='live'){
+      const allowed=await liveTutorRequest({env,session,input:{action:'speech',id:input.id,revision:input.revision,text:input.text}});
+      await reserve(env,uid,'liveSessions',600);
+      return {audio:await speech((await connection(env,uid)).credentials,allowed.text,fetcher)};
+    }
     let ephemeral=false;
     const text=clean(input.text);if(!text||text.length>2400)reject(400,'Invalid voice section.');
     if(input.kind==='answer'){
@@ -395,3 +441,4 @@ export async function tutorBody(request){
   for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>2200000){await reader.cancel();reject(413,'The spoken question is too long.');}chunks.push(value);}
   const bytes=new Uint8Array(size);let at=0;for(const part of chunks){bytes.set(part,at);at+=part.length;}try{return JSON.parse(new TextDecoder().decode(bytes));}catch(_){reject(400,'The tutoring request was invalid.');}
 }
+

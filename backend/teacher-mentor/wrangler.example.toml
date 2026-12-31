@@ -34,6 +34,14 @@ class_name = "TeacherVideoJob"
 tag = "teacher-video-jobs-v1"
 new_sqlite_classes = ["TeacherVideoJob"]
 
+[[durable_objects.bindings]]
+name = "STUDENT_TUTOR"
+class_name = "StudentTutorSession"
+
+[[migrations]]
+tag = "student-live-tutor-v1"
+new_sqlite_classes = ["StudentTutorSession"]
+
 # SciMentra pilot resources provisioned; copy this file to wrangler.toml locally.
 [[kv_namespaces]]
 binding = "LESSONS"
@@ -76,3 +84,4 @@ database_id = "67484351-7029-41eb-9a38-47fe1a7f284e"
 name = "TUTOR_REQUEST_LIMIT"
 namespace_id = "3404"
 simple = { limit = 120, period = 60 }
+

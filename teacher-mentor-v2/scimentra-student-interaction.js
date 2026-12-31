@@ -24,7 +24,7 @@
  const worklet="class StudentMic extends AudioWorkletProcessor{constructor(){super();this.samples=[];this.offset=0;}process(inputs){const a=inputs[0]?.[0];if(!a)return true;const ratio=sampleRate/16000;let at=this.offset;for(;at<a.length;at+=ratio)this.samples.push(a[Math.min(a.length-1,Math.floor(at))]);this.offset=at-a.length;while(this.samples.length>=512){const f=this.samples.splice(0,512),b=new ArrayBuffer(1024),v=new DataView(b);for(let i=0;i<512;i++)v.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(f[i]*32767))),true);this.port.postMessage(b,[b]);}return true;}}registerProcessor('student-interaction-mic',StudentMic);";
  class Mic{
   constructor(request){this.request=request;this.serial=0;this.active=null;this.starting=false;}
-  async start({onStart,onText,onDiscard,onError}){
+  async start({onStart,onText,onDiscard,onError,accept=()=>true}){
    this.stop();const serial=++this.serial;this.starting=true;
    let stream,context;
    try{
@@ -37,6 +37,7 @@
     this.starting=false;let streak=0,announced=false;
     const receive=async bytes=>{
      if(this.active!==current||current.busy)return;
+     if(!accept()){current.turn.reset();streak=0;announced=false;return;}
      const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let energy=0;
      for(let i=0;i<bytes.length;i+=2)energy+=(v.getInt16(i,true)/32768)**2;
      const rms=Math.sqrt(energy/(bytes.length/2)),ms=bytes.length/32;
@@ -174,3 +175,4 @@
  }
  global.SciMentraStudentInteraction=Object.freeze({Controller,Mic,stops,isEcho,norm});
 })(typeof window!=='undefined'?window:globalThis);
+
