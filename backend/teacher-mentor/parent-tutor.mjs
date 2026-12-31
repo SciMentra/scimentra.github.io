@@ -170,7 +170,7 @@ function attachNarration(raw,paragraphs,scope,index,groups){
   try{if(!Array.isArray(raw?.stages))throw Error('Return an actual board plan with a stages array, not the JSON schema.');if(raw.stages.length!==groups.length)throw Error('Return exactly '+groups.length+' board stages, matching the supplied stageGroups.');const stages=raw.stages.map((stage,i)=>{if(!Array.isArray(stage?.actions))throw Error('Board stage '+i+' must contain an actions array with paragraph references.');if(!Array.isArray(stage.boardLines)||stage.boardLines.length<(index===1||index===2?4:2)||stage.boardLines.length>12||stage.boardLines.some(line=>typeof line!=='string'||!line.trim()||line.length>90))throw Error('Return boardLines as an array of separate question, solution and check lines.');const kind=index===0?'concept':index===3?(i===0?'misconception':'recap'):'worked-example',hints=new Map();for(const action of stage.actions)if(groups[i].includes(action.paragraph)&&!hints.has(action.paragraph))hints.set(action.paragraph,action);return {...stage,board:stage.boardLines.join('\n'),kind,actions:groups[i].map(p=>({narration:paragraphs[p],lines:Array.isArray(hints.get(p)?.lines)?hints.get(p).lines:[],diagram:Array.isArray(hints.get(p)?.diagram)?hints.get(p).diagram:[]}))};});return validatePart({...raw,stages},scope,index);}
   catch(error){if(error.formatReason)throw error;const e=new ParentError(502,'The board plan needs correction. Retry preparation to continue from the saved script.');e.formatReason=String(error.message).slice(0,500);throw e;}
 }
-function preparationProgress(job,message){const completed=job.parts.length*2+(job.pending?1:0);return {preparing:true,preparationId:job.id,completed,total:9,progress:completed*4,message:message||(job.parts.length<4?(job.pending?'Preparing board steps for ':'Preparing the spoken script for ')+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…')};}
+function preparationProgress(job,message){const completed=job.parts.length*2+(job.pending?1:0);return {preparing:true,preparationId:job.id,completed,total:9,progress:completed*4,checkpoint:completed*2+(job.repair?1:0),message:message||(job.repair?(job.repair.type==='narration'?'Correcting the spoken explanation…':'Correcting the board steps…'):job.parts.length<4?(job.pending?'Preparing board steps for ':'Preparing the spoken script for ')+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…')};}
 function reviewedLesson(draft,review,scope){
   if(!Array.isArray(review?.corrections)||review.corrections.length>draft.stages.length)reject(502,'The class accuracy check could not finish. Retry preparation to continue.');
   const value=compactLesson(draft),seen=new Set();for(const correction of review.corrections){const i=correction?.index;if(!Number.isInteger(i)||i<0||i>=value.stages.length||seen.has(i)||!correction.stage||typeof correction.stage!=='object')reject(502,'The class accuracy check returned an invalid correction. Retry preparation.');seen.add(i);value.stages[i]={...correction.stage,heading:draft.stages[i].heading,kind:draft.stages[i].kind};}
@@ -301,6 +301,13 @@ export async function tutorRun({env,session,path,input,fetcher}){
   if(path==='/student/tutor/lesson'){
     const scope=authorizedScope(session,input),reference=await approvedTextbook(env,C(),scope),sourceRevision=reference?.revision||null,id=await hash('classroom-v5|'+C().key(scope)+(sourceRevision?'|textbook:'+sourceRevision:''));
     if(input.preparationId!==undefined&&!idOK(input.preparationId))reject(400,'Invalid class preparation.');
+    // A completed review may have reached storage even if its HTTP response
+    // was lost. Return only the result for this exact preparation, never an
+    // older saved lesson when a regeneration is in progress.
+    if(input.preparationId){
+      const completed=await env.LESSONS.get(lessonKey(uid,id),'json');
+      if(completed?.preparationId===input.preparationId)return completed;
+    }
     if(!input.regenerate&&!input.preparationId){const saved=await env.LESSONS.get(lessonKey(uid,id),'json');if(saved)return saved;}
     if(input.preparationVersion!==4)reject(409,'Refresh the page to use the updated class preparation.');
     const draftKey='tutor-draft:'+uid+':'+id;let job=!input.regenerate&&await env.LESSONS.get(draftKey,'json');
@@ -310,13 +317,39 @@ export async function tutorRun({env,session,path,input,fetcher}){
     const c=(await connection(env,uid)).credentials;
     if(job.parts.length<parts.length){
       const index=job.parts.length,data={scope,part:{index,name:parts[index].name},earlierBoards:job.parts.flatMap(p=>p.stages.map(s=>({heading:s.heading,board:s.board})))};
+      // A provider repair is a separate, checkpointed request. Two slow
+      // generations in one HTTP request can exceed the edge's response window.
       if(!job.pending){
-        const system=narrationPrompt(index)+textbookPrompt(job.textbookReference);await reserve(env,uid,'questions',100);let script,paragraphs;
-        try{script=await generate(c,system,{...data,task:'narration'},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'});paragraphs=spokenSections(script,index);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);paragraphs=spokenSections(await generate(c,system+' Expand this script to fix the measured shortfall. Retain accurate explanations and examples; output full spoken paragraphs only.',{...data,task:'narration-repair',validationError:error.formatReason,script},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'}),index);}
+        const system=narrationPrompt(index)+textbookPrompt(job.textbookReference);await reserve(env,uid,'questions',100);
+        let script,paragraphs;
+        if(job.repair?.type==='narration'){
+          script=job.repair.script;
+          paragraphs=spokenSections(await generate(c,system+' Expand this script to fix the measured shortfall. Retain accurate explanations and examples; output full spoken paragraphs only.',{...data,task:'narration-repair',validationError:job.repair.validationError,script},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'}),index);
+          delete job.repair;
+        }else{
+          try{script=await generate(c,system,{...data,task:'narration'},fetcher,3000,{timeout:65000,stream:true,model:DRAFT,format:'text'});paragraphs=spokenSections(script,index);}
+          catch(error){
+            if(!error.formatReason)throw error;
+            job.repair={type:'narration',validationError:error.formatReason,script:script??error.generatedText};
+            await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
+            return preparationProgress(job,'Correcting the spoken explanation…');
+          }
+        }
         job.pending=paragraphs;job.pendingGroups=paragraphs.stageGroups;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});return preparationProgress(job,'Spoken script saved. Preparing board steps for '+parts[index].name.toLowerCase()+'…');
       }
       const paragraphs=job.pending,groups=job.pendingGroups||narrationGroups(paragraphs,index),schema=boardSchema(paragraphs,index,groups),system=boardPrompt(index,paragraphs,schema)+textbookPrompt(job.textbookReference),boardData={...data,task:'lesson-part',stageGroups:groups,paragraphs:paragraphs.map((text,index)=>({index,text,characters:text.length}))};await reserve(env,uid,'questions',100);let candidate,part;
-      try{candidate=await generate(c,system,boardData,fetcher,3000,{schema,model:DRAFT,stream:true});part=attachNarration(candidate,paragraphs,scope,index,groups);}catch(error){if(!error.formatReason)throw error;await reserve(env,uid,'questions',100);part=attachNarration(await generate(c,system+' Fix the supplied board plan. Keep one board per supplied stageGroup in order. Do not rewrite or shorten the spoken script.',{...boardData,task:'format-repair',validationError:error.formatReason,candidate:candidate??error.generatedText},fetcher,3000,{schema,model:DRAFT,stream:true}),paragraphs,scope,index,groups);}
+      if(job.repair?.type==='board'){
+        part=attachNarration(await generate(c,system+' Fix the supplied board plan. Keep one board per supplied stageGroup in order. Do not rewrite or shorten the spoken script.',{...boardData,task:'format-repair',validationError:job.repair.validationError,candidate:job.repair.candidate},fetcher,3000,{schema,model:DRAFT,stream:true}),paragraphs,scope,index,groups);
+        delete job.repair;
+      }else{
+        try{candidate=await generate(c,system,boardData,fetcher,3000,{schema,model:DRAFT,stream:true});part=attachNarration(candidate,paragraphs,scope,index,groups);}
+        catch(error){
+          if(!error.formatReason)throw error;
+          job.repair={type:'board',validationError:error.formatReason,candidate:candidate??error.generatedText};
+          await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
+          return preparationProgress(job,'Correcting the board steps…');
+        }
+      }
       job.parts.push(part);delete job.pending;delete job.pendingGroups;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});
       return preparationProgress(job,parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'));
     }
@@ -324,7 +357,7 @@ export async function tutorRun({env,session,path,input,fetcher}){
     await reserve(env,uid,'questions',100);
     const review=await generate(c,guidance+textbookPrompt(job.textbookReference)+'Audit each stage independently against its own spoken actions. Every problem, variable, number, operation, answer and check on that board must match that SAME stage narration. Never use narration from an adjacent stage to justify a different board. Correct mismatched or omitted problems and verify all arithmetic and nonzero-divisor rules. Check the explanation of WHY each step is valid and that the Advanced application uses deeper class-appropriate reasoning. Return {"corrections":[]} only when every stage matches. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,4500,{model:DRAFT,stream:true,reasoning:'medium'});
     const lesson=reviewedLesson(draft,review,scope);
-    const saved={id,scope,lesson,sourceRevision,source:reference?{mode:'textbook',title:reference.title}:{mode:'general'},createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
+    const saved={id,preparationId:job.id,scope,lesson,sourceRevision,source:reference?{mode:'textbook',title:reference.title}:{mode:'general'},createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
   }
   if(path==='/student/tutor/question'){
     const saved=await ownLesson(env,session,input.id),question=clean(input.question);

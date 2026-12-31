@@ -17,6 +17,55 @@
     }
     wav(){let remaining=1440000;const parts=this.parts.map(bytes=>{const part=bytes.subarray(0,Math.max(0,remaining));remaining-=part.length;return part;});return global.SciMentraLiveAudio.wav(parts,16000);}
   }
+  const transportError=e=>e?.name==='TypeError'||e?.name==='TimeoutError';
+  function delay(ms,signal){return new Promise((resolve,reject)=>{
+    if(signal?.aborted){reject(cancelled());return;}
+    const finish=()=>{signal?.removeEventListener('abort',abort);resolve();};
+    const timer=setTimeout(finish,ms),abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(cancelled());};
+    signal?.addEventListener('abort',abort,{once:true});
+  });}
+  // Recover only from saved checkpoints. A lost response may still be running
+  // on the server, so never blindly repeat a billable generation.
+  async function lessonSteps(request,scope,{regenerate=false,signal,onProgress=()=>{},wait=delay}={}){
+    let preparationId,progress=0,checkpoint=0;
+    for(let step=0;step<24;step++){
+      if(signal?.aborted)throw cancelled();
+      let value;
+      try{value=await request('lesson',{...scope,regenerate:step===0&&regenerate,startOnly:step===0,preparationVersion:4,preparationId},signal);}
+      catch(error){
+        if(signal?.aborted)throw cancelled();
+        if(!transportError(error))throw error;
+        if(step===0&&regenerate)throw Error('Connection interrupted while starting the new class. Select Prepare again to retry.');
+        onProgress('Connection interrupted. Checking saved lesson progress…',progress);
+        for(const ms of [1500,3500,7000]){
+          await wait(ms,signal);
+          try{
+            const saved=await request('lesson',{...scope,startOnly:true,preparationVersion:4,preparationId},signal);
+            if(!saved.preparing||step===0||(saved.checkpoint??saved.progress)>(checkpoint||progress)){value=saved;break;}
+          }catch(e){if(signal?.aborted)throw cancelled();if(!transportError(e))throw e;}
+        }
+        if(!value)throw Error('Connection interrupted. Select Prepare lesson to resume from the last saved section.');
+      }
+      if(!value.preparing)return value;
+      preparationId=value.preparationId;progress=value.progress;checkpoint=value.checkpoint??value.progress;onProgress(value.message,progress);
+    }
+    throw Error('Class preparation is incomplete. Select Prepare lesson to resume.');
+  }
+  // Only one upcoming clip is requested. Questions can interrupt playback
+  // without waiting for the remaining lesson audio to download.
+  async function streamFrames(indices,{load,play,ready,onBuffering=()=>{},signal}){
+    const result=p=>p.then(value=>({value}),error=>({error}));
+    let next=indices.length?result(load(indices[0])):null;
+    for(let n=0;n<indices.length;n++){
+      if(signal?.aborted)throw cancelled();
+      const index=indices[n],waiting=!ready(index);
+      if(waiting)onBuffering(true);
+      let item;try{item=await next;}finally{if(waiting&&!signal?.aborted)onBuffering(false);}
+      if(signal?.aborted)throw cancelled();if(item.error)throw item.error;
+      next=n+1<indices.length?result(load(indices[n+1])):null;
+      await play(index,item.value);
+    }
+  }
   function mount({overlay,q,player,live,context,headings,onPause,onChange,getContext,onSelect}){
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
     let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false;
@@ -29,7 +78,9 @@
     async function api(path,data,signal){
       if(!endpoint||!session||session.expires<=Date.now())throw Error('Ask the parent to reconnect Personal Tutor.');
       const token=session.token,timeout=path==='lesson'?240000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
-      if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();const value=await response.json();if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
+      if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();
+      let value;try{value=await response.json();}catch(error){if(signal?.aborted)throw cancelled();if(transportError(error))throw error;if(response.status===401)clearSession();throw Error('The tutoring service returned an incomplete response (HTTP '+response.status+'). Select Prepare lesson to resume.');}
+      if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Error(value.message||'Personal Tutor could not complete this request.');}return value;
     }
     async function parentRequest(path='',data,method='POST'){
       if(!auth?.currentUser)throw Error('Sign in with the parent account.');
@@ -105,27 +156,59 @@
     send.onclick=()=>{const text=input.value;input.value='';ask(text);};mic.onclick=microphone;input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send.click();}};
     async function prepare(scope,{regenerate=false,signal,onProgress=()=>{}}={}){
       audioReady=false;stopPlayback();dismiss();onProgress('Preparing concepts and visual demonstration…',0);
-      let preparationId;
-      for(let step=0;step<12;step++){
-        if(signal?.aborted)throw cancelled();const value=await api('lesson',{...scope,regenerate:step===0&&regenerate,startOnly:step===0,preparationVersion:4,preparationId},signal);
-        if(value.preparing){preparationId=value.preparationId;onProgress(value.message,value.progress);continue;}
-        lessonId=value.id;previous=null;live.setRemote((text,s)=>api('voice',{id:lessonId,text},s));onProgress('Class checked. Preparing the male teacher voice…',40);return value.lesson;
+      const value=await lessonSteps(api,scope,{regenerate,signal,onProgress});
+      lessonId=value.id;previous=null;live.setRemote((text,s)=>api('voice',{id:lessonId,text},s));
+      onProgress('Class checked. Preparing the first spoken explanation…',40);return value.lesson;
+    }
+    async function voiceBuffer(text,signal){
+      if(signal?.aborted)throw cancelled();
+      const cached=live.buffers.get(text);if(cached)return cached;
+      const token=session?.token,id=lessonId;
+      if(!text||!id)throw Error('This lesson has no spoken explanation.');
+      const Audio=global.AudioContext||global.webkitAudioContext;live.context=live.context||new Audio();
+      let bytes;
+      for(let attempt=0;;attempt++){
+        try{bytes=await api('voice',{id,text},signal);break;}
+        catch(e){if(signal?.aborted)throw cancelled();if(!transportError(e))throw e;if(attempt)throw Error('The spoken explanation could not be loaded. Check your connection and try again.');await delay(1200,signal);}
       }
-      throw Error('Class preparation is incomplete. Retry to continue from the saved sections.');
+      const buffer=await live.context.decodeAudioData(bytes);
+      if(signal?.aborted||session?.token!==token||lessonId!==id)throw cancelled();
+      live.buffers.set(text,buffer);return buffer;
     }
     async function prepareVoice(frames,{signal,onProgress=()=>{}}={}){
-      const token=session?.token;const Audio=global.AudioContext||global.webkitAudioContext;live.context=live.context||new Audio();const entries=[...new Set(frames.map(f=>f.narration).filter(Boolean))];let cursor=0,completed=0;
-      await Promise.all(Array.from({length:Math.min(3,entries.length)},async()=>{for(;;){const i=cursor++;if(i>=entries.length)return;if(signal?.aborted)throw cancelled();const text=entries[i],bytes=await api('voice',{id:lessonId,text},signal);if(signal?.aborted)throw cancelled();const buffer=await live.context.decodeAudioData(bytes);if(signal?.aborted||session?.token!==token)throw cancelled();live.buffers.set(text,buffer);completed++;onProgress('Preparing the male teacher voice…',Math.round(completed/entries.length*100));}}));
-      audioReady=true;return frames.map(f=>live.buffers.get(f.narration)?.duration||.001);
+      const first=frames.find(f=>f.narration)?.narration;
+      if(!first)throw Error('The lesson has no spoken explanation.');
+      await voiceBuffer(first,signal);audioReady=true;
+      onProgress('First spoken explanation ready. Later parts load during the lesson.',100);
+      return frames.map(f=>live.buffers.get(f.narration)?.duration);
     }
-    function stopPlayback(){playSerial++;if(!playback)return;const p=playback;playback=null;clearInterval(p.timer);for(const source of p.sources)try{source.stop();source.disconnect();}catch(_){}p.reject(cancelled());}
-    async function playFrames(frames,index,seconds,{single=false,endExclusive=frames.length,onProgress}={}){
-      stopPlayback();const own=playSerial;await live.unlock();if(own!==playSerial||destroyed)throw cancelled();const audio=live.context,entries=[];let at=0;
-      for(let i=index;i<Math.min(frames.length,endExclusive);i++){if(single&&frames[i].step!==frames[index].step)break;const buffer=live.buffers.get(frames[i].narration);if(!buffer)throw Error('The class voice is incomplete. Prepare the class again.');const offset=i===index?Math.min(seconds,buffer.duration):0;entries.push({index:i,buffer,offset,start:at,end:at+buffer.duration-offset});at+=buffer.duration-offset;}
-      return new Promise((resolve,reject)=>{const p=playback={sources:[],timer:null,reject},start=audio.currentTime+.06;let cursor=0;
-        const tick=()=>{if(playback!==p)return;const elapsed=audio.currentTime-start;if(elapsed<0)return;while(cursor<entries.length-1&&elapsed>=entries[cursor].end)cursor++;const e=entries[cursor];onProgress(e.index,Math.min(e.buffer.duration,e.offset+Math.max(0,elapsed-e.start)),e.buffer.duration);if(elapsed>=at){clearInterval(p.timer);playback=null;for(const source of p.sources)try{source.disconnect();}catch(_){}resolve();}};
-        try{for(const e of entries){const source=audio.createBufferSource();source.buffer=e.buffer;source.connect(audio.destination);p.sources.push(source);source.start(start+e.start,e.offset);}p.timer=setInterval(tick,25);tick();}catch(e){stopPlayback();reject(e);}
+    function stopPlayback(){
+      playSerial++;if(!playback)return;const p=playback;playback=null;
+      p.controller.abort();clearInterval(p.timer);p.cancelCurrent?.();
+      for(const source of p.sources)try{source.stop();source.disconnect();}catch(_){}
+    }
+    async function playFrames(frames,index,seconds,{single=false,endExclusive=frames.length,onProgress=()=>{},onBuffering=()=>{}}={}){
+      stopPlayback();const own=playSerial;await live.unlock();if(own!==playSerial||destroyed)throw cancelled();
+      const audio=live.context,indices=[];
+      for(let i=index;i<Math.min(frames.length,endExclusive);i++){
+        if(single&&frames[i].step!==frames[index].step)break;indices.push(i);
+      }
+      const p=playback={sources:[],timer:null,controller:new AbortController(),cancelCurrent:null};
+      const load=i=>voiceBuffer(frames[i].narration,p.controller.signal);
+      const play=(i,buffer)=>new Promise((resolve,reject)=>{
+        if(playback!==p){reject(cancelled());return;}
+        const offset=i===index?Math.min(seconds,buffer.duration):0;
+        if(offset>=buffer.duration){onProgress(i,buffer.duration,buffer.duration);resolve();return;}
+        const source=audio.createBufferSource(),start=audio.currentTime+.02;
+        source.buffer=buffer;source.connect(audio.destination);p.sources=[source];
+        const tick=()=>{if(playback===p)onProgress(i,Math.min(buffer.duration,offset+Math.max(0,audio.currentTime-start)),buffer.duration);};
+        p.cancelCurrent=()=>{clearInterval(p.timer);reject(cancelled());};
+        source.onended=()=>{clearInterval(p.timer);try{source.disconnect();}catch(_){}p.sources=[];p.cancelCurrent=null;
+          if(playback!==p){reject(cancelled());return;}onProgress(i,buffer.duration,buffer.duration);resolve();};
+        try{source.start(start,offset);p.timer=setInterval(tick,25);tick();}catch(e){clearInterval(p.timer);reject(e);}
       });
+      try{await streamFrames(indices,{load,play,ready:i=>live.buffers.has(frames[i].narration),onBuffering,signal:p.controller.signal});}
+      finally{if(playback===p){playback=null;p.controller.abort();clearInterval(p.timer);for(const source of p.sources)try{source.stop();source.disconnect();}catch(_){}}}
     }
     async function speakInteraction(reply,onProgress){
       if(!session||!lessonId)throw Error('Connect the parent account before starting the lesson.');
@@ -148,5 +231,5 @@
     init();
     return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId&&audioReady;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=!session;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
-  global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn});
+  global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn,lessonSteps,streamFrames});
 })(typeof window==='undefined'?globalThis:window);
