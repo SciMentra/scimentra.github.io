@@ -19,7 +19,7 @@
   }
   function mount({overlay,q,player,live,context,headings,onPause,onChange,getContext,onSelect}){
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
-    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,previous=null,parentMeta=null,audioReady=false;
+    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false;
     const scopeKey=C.key({...context,subtopic:headings[0],language:'English',duration:'complete'}),storageKey='scimentra-parent-tutor:'+scopeKey;
     const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect your Workers AI account to start Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my own AI account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/" target="_blank" rel="noopener noreferrer">Get Workers AI account details</a><label>Account ID<input data-parent="account" name="scimentra-workers-account-id" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste the Cloudflare Account ID" aria-describedby="tm-parent-account-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-account-hint">Copy the 32-character Account ID from Cloudflare. This is not your email address.</p><label>Workers AI API token<input data-parent="key" name="scimentra-workers-api-token" type="password" maxlength="512" autocomplete="section-scimentra-workers new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the Workers AI API token" aria-describedby="tm-parent-token-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-token-hint">Use the API token created in Cloudflare, not a saved sign-in password.</p><button type="submit" data-parent="save">Connect AI</button></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
     const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed)el('state').textContent=text;},summary=q('connectionDetails').querySelector('summary');
@@ -119,14 +119,23 @@
       audioReady=true;return frames.map(f=>live.buffers.get(f.narration)?.duration||.001);
     }
     function stopPlayback(){playSerial++;if(!playback)return;const p=playback;playback=null;clearInterval(p.timer);for(const source of p.sources)try{source.stop();source.disconnect();}catch(_){}p.reject(cancelled());}
-    async function playFrames(frames,index,seconds,{single=false,onProgress}={}){
+    async function playFrames(frames,index,seconds,{single=false,endExclusive=frames.length,onProgress}={}){
       stopPlayback();const own=playSerial;await live.unlock();if(own!==playSerial||destroyed)throw cancelled();const audio=live.context,entries=[];let at=0;
-      for(let i=index;i<frames.length;i++){if(single&&frames[i].step!==frames[index].step)break;const buffer=live.buffers.get(frames[i].narration);if(!buffer)throw Error('The class voice is incomplete. Prepare the class again.');const offset=i===index?Math.min(seconds,buffer.duration):0;entries.push({index:i,buffer,offset,start:at,end:at+buffer.duration-offset});at+=buffer.duration-offset;}
+      for(let i=index;i<Math.min(frames.length,endExclusive);i++){if(single&&frames[i].step!==frames[index].step)break;const buffer=live.buffers.get(frames[i].narration);if(!buffer)throw Error('The class voice is incomplete. Prepare the class again.');const offset=i===index?Math.min(seconds,buffer.duration):0;entries.push({index:i,buffer,offset,start:at,end:at+buffer.duration-offset});at+=buffer.duration-offset;}
       return new Promise((resolve,reject)=>{const p=playback={sources:[],timer:null,reject},start=audio.currentTime+.06;let cursor=0;
         const tick=()=>{if(playback!==p)return;const elapsed=audio.currentTime-start;if(elapsed<0)return;while(cursor<entries.length-1&&elapsed>=entries[cursor].end)cursor++;const e=entries[cursor];onProgress(e.index,Math.min(e.buffer.duration,e.offset+Math.max(0,elapsed-e.start)),e.buffer.duration);if(elapsed>=at){clearInterval(p.timer);playback=null;for(const source of p.sources)try{source.disconnect();}catch(_){}resolve();}};
         try{for(const e of entries){const source=audio.createBufferSource();source.buffer=e.buffer;source.connect(audio.destination);p.sources.push(source);source.start(start+e.start,e.offset);}p.timer=setInterval(tick,25);tick();}catch(e){stopPlayback();reject(e);}
       });
     }
+    async function speakInteraction(reply,onProgress){
+      if(!session||!lessonId)throw Error('Connect the parent account before starting the lesson.');
+      interactionVoice=interactionVoice||new P.AdultPilotVoice();
+      interactionVoice.context=live.context;
+      interactionVoice.setRemote((words,signal)=>api('voice',{kind:'answer',id:reply.voiceId,text:words},signal));
+      return interactionVoice.narrate({},reply.speech,{onProgress});
+    }
+    function stopInteractionSpeech(){interactionVoice?.stop();}
+    function requestInteraction(path,data,signal){return api(path,data,signal);}
     const library=document.createElement('details');library.className='tm-video-saved';library.innerHTML='<summary>My saved classes</summary><div></div>';player.options.before(library);library.hidden=true;
     library.ontoggle=async()=>{if(!library.open||!session)return;const body=library.querySelector('div');body.textContent='Loading saved classes…';try{const result=await api('library');body.replaceChildren();for(const row of result.lessons){const button=document.createElement('button');button.textContent=row.title;button.onclick=()=>onSelect(row.scope.subtopic);body.append(button);}if(!result.lessons.length)body.textContent='Prepared classes will appear here.';}catch(e){body.textContent=e.message;}};
     async function init(){
@@ -137,7 +146,7 @@
       catch(e){state(e.message);}
     }
     init();
-    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId&&audioReady;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=!session;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
+    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId&&audioReady;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=!session;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
   global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn});
 })(typeof window==='undefined'?globalThis:window);
