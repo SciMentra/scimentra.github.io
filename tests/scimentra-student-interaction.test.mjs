@@ -40,3 +40,24 @@ test('a spoken doubt interrupts board playback, is explained, and the lesson con
   await c.run({frames:[frames[0]],stages:[stages[0]],position:()=>position,setPosition:(index,seconds)=>{position={index,seconds};},name:'Ravi',period:'evening',valid:()=>true});
   assert.deepEqual(events,['interrupt','Here is another example.','continued','complete']);
 });
+
+test('spoken board replies use measured audio seconds for progressive writing',async()=>{
+  const paints=[];
+  const c=new Controller({
+    board:(_,__,p)=>paints.push(p),
+    speak:async(_,progress)=>{
+      progress({seconds:0,duration:8,known:true,audible:true});
+      progress({seconds:2,duration:8,known:true,audible:true});
+      progress({seconds:8,duration:8,known:true,audible:false});
+    }
+  });
+  c.active=true;
+  await c.say({speech:'We add one to two.',lines:['2 + 1 = 3']},'feedback');
+  assert.deepEqual(paints,[0,0,.25,1]);
+});
+test('invalid or out-of-range audio progress cannot hide the reply board',async()=>{
+  const paints=[];
+  const c=new Controller({board:(_,__,p)=>paints.push(p),speak:async(_,p)=>{p({seconds:3,duration:0});p({seconds:20,duration:10});p(NaN);}});
+  c.active=true;await c.say({speech:'Example.',lines:['Example']},'feedback');
+  assert.deepEqual(paints,[0,0,1,0]);
+});

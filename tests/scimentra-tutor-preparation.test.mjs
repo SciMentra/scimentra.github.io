@@ -53,3 +53,40 @@ test('voice failures and cancellation stop the stream instead of skipping a sect
   ac.abort();
   await assert.rejects(streamFrames([0],{load:async()=>0,play:async()=>assert.fail(),ready:()=>true,signal:ac.signal}),e=>e.cancelled);
 });
+
+test('a repeated preparation checkpoint is checked without repeating generation',async()=>{
+  const calls=[];
+  const request=async(_,p)=>{
+    calls.push({...p});
+    if(calls.length<=2)return {preparing:true,preparationId:'a',progress:4,checkpoint:2,message:'Saved'};
+    assert.equal(p.startOnly,true);
+    return {preparing:true,preparationId:'a',progress:4,checkpoint:2,message:'Saved'};
+  };
+  await assert.rejects(lessonSteps(request,scope,{wait:fast}),/stopped at the same saved section/);
+  assert.equal(calls.length,5);
+  assert.equal(calls.filter(x=>!x.startOnly).length,1);
+});
+test('a delayed checkpoint can advance during read-only recovery and finish',async()=>{
+  const calls=[];
+  const request=async(_,p)=>{
+    calls.push({...p});
+    if(calls.length<=2)return {preparing:true,preparationId:'a',progress:0,checkpoint:0,message:'Starting'};
+    if(calls.length===3)return {preparing:true,preparationId:'a',progress:4,checkpoint:2,message:'Saved'};
+    return {id:'lesson',lesson:{}};
+  };
+  assert.equal((await lessonSteps(request,scope,{wait:fast})).id,'lesson');
+  assert.equal(calls[2].startOnly,true);
+  assert.equal(calls.filter(x=>!x.startOnly).length,2);
+});
+test('a completed lesson recovered while waiting does not trigger another generation',async()=>{
+  let calls=0;
+  const request=async()=>++calls<3?{preparing:true,preparationId:'a',progress:0,checkpoint:0,message:'Starting'}:{id:'lesson',lesson:{}};
+  assert.equal((await lessonSteps(request,scope,{wait:fast})).id,'lesson');
+  assert.equal(calls,3);
+});
+test('cancelling a stalled preparation prevents further status or generation requests',async()=>{
+  let calls=0;const ac=new AbortController();
+  const request=async()=>{calls++;return {preparing:true,preparationId:'a',progress:0,checkpoint:0,message:'Starting'};};
+  await assert.rejects(lessonSteps(request,scope,{signal:ac.signal,wait:async()=>{ac.abort();}}),e=>e.cancelled);
+  assert.equal(calls,2);
+});
