@@ -15,7 +15,7 @@ let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returning
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
 async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
 // First visits are open. Returning visits require a verified platform passkey.
-let deviceGateOpen=false,deviceBusy=false,deviceId=null,deviceRegistered=false;
+let deviceGateOpen=false,deviceBusy=false,deviceId=null,deviceRegistered=false,devicePending=null;
 const DEVICE_INDEX='ariv-device-access-v1';
 function deviceRecord(){
  try{const x=JSON.parse(localStorage.getItem(DEVICE_INDEX)||'null');return x&&/^[A-Za-z0-9_-]{43}$/.test(x.id)?x:null}catch{return null}
@@ -26,27 +26,32 @@ function newDeviceRecord(){
  if(deviceRecord()?.id!==id)throw Error('Browser storage is unavailable.');
  return {id};
 }
-function gateScreen(message,button){
+function gateScreen(message,button,showAction=true){
  document.body.classList.remove('ariv-boot');document.body.classList.add('ariv-locked');
  $('deviceGate').hidden=false;$('deviceGateText').textContent=message;
- $('deviceGateButton').textContent=button||'Verify with screen lock';
+ $('deviceGateButton').textContent=button||'Verify with screen lock';$('deviceGateButton').hidden=!showAction;
 }
 function openDeviceGate(){
  deviceGateOpen=true;document.body.classList.remove('ariv-boot','ariv-locked');
  $('deviceGate').hidden=true;if($('deviceSetupCard'))$('deviceSetupCard').hidden=deviceRegistered;
  ui();maybeOfferInstall();
 }
-async function deviceOperation(register){
+async function deviceOperation(register,automatic=false){
  if(deviceBusy||!deviceId)return;
  deviceBusy=true;const button=$('deviceGateButton'),setup=$('deviceSetupButton');
  button.disabled=true;setup.disabled=true;
  const feedback=deviceGateOpen?$('deviceSetupText'):$('deviceGateText');
  feedback.textContent=register?'Setting up screen lock…':'Waiting for your phone’s screen lock…';
  try{
-  const start=await api('/api/device-access',{action:register?'register-start':'auth-start',deviceId});
+  // Keep a fresh challenge for the one-tap fallback. This lets the native
+  // prompt start directly inside the user's click, even on stricter browsers.
+  const cached=!register&&devicePending&&devicePending.id===deviceId&&devicePending.until>Date.now()?devicePending.start:null;
+  const start=cached||await api('/api/device-access',{action:register?'register-start':'auth-start',deviceId});
+  if(!register&&!cached)devicePending={id:deviceId,start,until:Date.now()+60000};
   const options=historyOptions(start.options,register);
   const credential=register?await navigator.credentials.create({publicKey:options}):await navigator.credentials.get({publicKey:options});
   if(!credential)throw Error('Verification cancelled.');
+  devicePending=null;
   const result=await api('/api/device-access',{action:register?'register-finish':'auth-finish',deviceId,challengeId:start.challengeId,response:historyCredential(credential)});
   if(!result.verified)throw Error('Verification was not completed.');
   deviceRegistered=true;
@@ -54,7 +59,11 @@ async function deviceOperation(register){
   else {$('deviceSetupCard').hidden=true;$('deviceSetupText').textContent='Screen lock is set up for your next visit.';}
  }catch(e){
   const msg=e?.name==='NotAllowedError'?'Screen-lock verification was cancelled or unavailable. Tap to try again in Chrome or Safari.':'Screen-lock verification could not be completed. Check that your phone has a screen lock, then try again in Chrome or Safari.';
-  feedback.textContent=msg;
+  if(!deviceGateOpen){
+   // A browser may require a user gesture to show its native passkey prompt.
+   // Never unlock on cancellation or an unavailable authenticator.
+   gateScreen(automatic?'Tap to show your phone’s screen-lock prompt.':msg,register?'Set up screen lock':'Verify with screen lock');
+  }else feedback.textContent=msg;
  }finally{deviceBusy=false;button.disabled=false;setup.disabled=false;}
 }
 async function initDeviceGate(){
@@ -69,13 +78,15 @@ async function initDeviceGate(){
   if(!supported)$('deviceSetupText').textContent='Screen lock is not available in this browser.';
   return;
  }
- gateScreen('Checking screen-lock setup…');$('deviceGateButton').disabled=true;
+ gateScreen('Checking screen lock…',null,false);$('deviceGateButton').disabled=true;
  if(!supported){gateScreen('Screen lock is not supported in this browser. Open Ariv in Chrome or Safari on a device with a screen lock.','Try again');$('deviceGateButton').disabled=false;$('deviceGateButton').onclick=()=>location.reload();return;}
  try{
   const r=await api('/api/device-access',{action:'status',deviceId});deviceRegistered=r.registered===true;
-  gateScreen(deviceRegistered?'Verify with your phone’s screen lock to open Ariv.':'Set up your phone’s screen lock to open Ariv on this browser.',deviceRegistered?'Verify with screen lock':'Set up screen lock');
   $('deviceGateButton').disabled=false;
-  if(deviceRegistered)deviceOperation(false);
+  if(deviceRegistered){
+   gateScreen('Waiting for your phone’s screen lock…',null,false);
+   await deviceOperation(false,true);
+  }else gateScreen('Set up your phone’s screen lock to open Ariv on this browser.','Set up screen lock');
  }catch{gateScreen('Screen-lock service is unavailable. Check your connection and try again.','Try again');$('deviceGateButton').disabled=false;$('deviceGateButton').onclick=initDeviceGate;}
 }
 // Lock an idle app when it is reopened from the background. Do not interrupt a
@@ -83,9 +94,9 @@ async function initDeviceGate(){
 let deviceResumeLocked=false;
 function lockDeviceGate(){
  if(!state.publicMode||!deviceGateOpen)return;
- deviceGateOpen=false;deviceResumeLocked=true;clearHistoryDetails();
+ deviceGateOpen=false;deviceResumeLocked=true;devicePending=null;clearHistoryDetails();
  for(const id of ['installConfirmDialog','micPermissionDialog','brochureDialog','sampleDialog']){const d=$(id);if(d?.open)d.close();}
- gateScreen('Verify with your phone’s screen lock to open Ariv.');
+ gateScreen('Checking screen lock…',null,false);
 }
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){if(!deviceBusy&&!state.active&&!state.connecting)lockDeviceGate();}
