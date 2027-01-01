@@ -1,7 +1,7 @@
 // One voice engine/profile for saved classes and live clarification.
-export const VOICE_REVISION=2;
+export const VOICE_REVISION=3;
 export const VOICE_NAME='Charon';
-export function voiceProfile(env={}){return {revision:VOICE_REVISION,engine:'gemini-live',voice:VOICE_NAME,model:env.GEMINI_LIVE_MODEL||'gemini-3.8-live',pace:'unhurried-classroom'};}
+export function voiceProfile(env={}){return {revision:VOICE_REVISION,engine:'gemini-live',voice:VOICE_NAME,model:env.GEMINI_LIVE_MODEL||'gemini-3.8-live',pace:'unhurried-classroom',targetWpm:130};}
 export function speechConfig(language='English'){return {languageCode:language==='Telugu'?'te-IN':'en-IN',voiceConfig:{prebuiltVoiceConfig:{voiceName:VOICE_NAME}}};}
 export class TeacherVoiceError extends Error{constructor(status,message){super(message);this.status=status;}}
 const failed=(status,message)=>{throw new TeacherVoiceError(status,message);};
@@ -27,8 +27,16 @@ export function stretchPCM(pcm,rate,tempo){
   const bytes=new Uint8Array(length*2),result=new DataView(bytes.buffer);for(let i=0;i<length;i++)result.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(out[i]*32768))),true);return bytes;
 }
 
+export function classroomPCM(pcm,rate,wordCount){
+  const wpm=wordCount/(pcm.length/(2*rate))*60;
+  if(wpm>400)failed(502,'The teacher narration was incomplete or too fast. Retry this section.');
+  let tempo=Math.min(1,130/Math.max(1,wpm));
+  while(tempo<.7){pcm=stretchPCM(pcm,rate,.7);tempo/=.7;}
+  return tempo<1?stretchPCM(pcm,rate,tempo):pcm;
+}
+
 export async function captureNarration(env,apiKey,text,{fetcher=fetch,signal,quotaError,connectTimeoutMs=20000}={}){
-  const profile=voiceProfile(env),setup={model:'models/'+profile.model,outputAudioTranscription:{},generationConfig:{responseModalities:['AUDIO'],speechConfig:speechConfig(env.voiceLanguage)},systemInstruction:{parts:[{text:'You are the same warm male classroom teacher used for spoken clarification. Read the supplied NARRATE text faithfully and completely in '+(env.voiceLanguage||'English')+'. Speak slowly and clearly, approximately 115 to 130 words per minute. Give students time to follow each equation and worked step; pause naturally after sentences. Keep the natural voice, not a robotic or exaggerated performance. Never add an introduction, summary, new example or question. Do not say NARRATE. Read mathematics in natural spoken form. No tools or board commands; the prepared board is synchronized separately.'}]}};
+  const profile=voiceProfile(env),setup={model:'models/'+profile.model,outputAudioTranscription:{},generationConfig:{responseModalities:['AUDIO'],speechConfig:speechConfig(env.voiceLanguage)},systemInstruction:{parts:[{text:'You are the same warm male classroom teacher used for spoken clarification. Read the supplied NARRATE text faithfully and completely in '+(env.voiceLanguage||'English')+'. Use natural Indian English pronunciation for English narration. Speak at a normal, unhurried classroom pace, approximately 115 to 130 words per minute. Give students time to follow each equation and worked step; pause naturally after sentences. Keep the natural voice, not a robotic or exaggerated performance. Never add an introduction, summary, new example or question. Do not say NARRATE. Read mathematics in natural spoken form. No tools or board commands; the prepared board is synchronized separately.'}]}};
   if(env.studentVideoVoice)setup.systemInstruction.parts[0].text='You are a warm male Indian school teacher. Read the supplied NARRATE text faithfully and completely in clear Indian English, at a normal classroom pace of approximately 120 to 135 words per minute. Every supplied board line and heading must be read, including formulae, units, numbers and diagram labels. Pause naturally between the short written steps so the student can follow. Use natural mathematical pronunciation and a natural Indian accent. Keep the same calm voice for lesson narration and explanations. Never skip words, rush, add new content, give a self-check answer, or announce NARRATE. The app synchronizes the board separately.';
   if(signal?.aborted)throw signal.reason;
   const now=Date.now();

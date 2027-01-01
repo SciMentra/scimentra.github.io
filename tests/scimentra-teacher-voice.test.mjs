@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {captureNarration,stretchPCM,speechConfig,voiceProfile} from '../backend/teacher-mentor/teacher-voice.mjs';
+import {captureNarration,classroomPCM,stretchPCM,speechConfig,voiceProfile} from '../backend/teacher-mentor/teacher-voice.mjs';
 import {deployArguments} from '../scripts/deploy-teacher-mentor.mjs';
 import '../scimentra-mentor-contract.js';
 import '../scimentra-live-audio.js';
@@ -98,4 +98,14 @@ test('an unanswered text question cannot start after it has been closed or repla
 test('build deployment publishes only main and validates every other branch without publishing',()=>{
   assert.equal(deployArguments('main').includes('--dry-run'),false);
   for(const branch of ['', 'feature/voice', ' main ', 'main-new'])assert.equal(deployArguments(branch).includes('--dry-run'),true);
+});
+
+
+
+test('normal teacher pace slows fast narration to 130 wpm without raising or lowering voice pitch',()=>{
+ const source=tone(8000,2),slower=classroomPCM(source,8000,10);
+ assert.ok(Math.abs(10/(slower.length/(2*8000))*60-130)<.1);
+ assert.ok(Math.abs(frequency(slower,8000)-frequency(source,8000))<3);
+ assert.deepEqual(classroomPCM(source,8000,3),source,'comfortable speech is never sped up');
+ assert.throws(()=>classroomPCM(source,8000,20),/incomplete or too fast/);
 });

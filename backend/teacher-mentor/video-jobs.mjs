@@ -1,7 +1,8 @@
 import {approvedTextbook} from './textbook-content.mjs';
 import {readTeacherConnection} from './teacher-connection.mjs';
 import {accountRoles,canUseTeacherAsParent} from './parent-connection.mjs';
-import {captureNarration,stretchPCM,voiceProfile,TeacherVoiceError} from './teacher-voice.mjs';
+import {captureNarration,classroomPCM,voiceProfile,TeacherVoiceError} from './teacher-voice.mjs';
+import {TEACHER_TEACHING_REVISION} from './teacher-board.mjs';
 
 const V=()=>globalThis.SciMentraVideoContract;
 const C=()=>globalThis.SciMentraMentorContract;
@@ -55,7 +56,7 @@ export async function videos(env,uid,path,method,input,authorizeGeneration,optio
     await authorizeGeneration?.(scope);
     const reference=await approvedTextbook(env,C(),scope),sourceRevision=reference?.revision||null;
     if(options.requireReference&&!reference)fail(409,'The approved textbook section is missing. Ask the Academic In-charge to check this subtopic’s mapping.');
-    const scopeKey=await hash(C().key(scope)+'|video:'+V().revision+(options.audience==='student'?'|student-concept:1':'')+(sourceRevision?'|source:'+sourceRevision:''));
+    const scopeKey=await hash(C().key(scope)+'|video:'+V().revision+(options.audience==='student'?'|student-concept:1':'|teacher-board:'+TEACHER_TEACHING_REVISION)+(sourceRevision?'|source:'+sourceRevision:''));
     const existing=await database.prepare('SELECT * FROM mentor_videos WHERE uid=? AND scopeKey=? AND status NOT IN (\'failed\',\'cancelled\') ORDER BY createdAt DESC LIMIT 1').bind(uid,scopeKey).first();
     if(existing&&input.regenerate!==true)return await rpc(env,existing.id,'/status',uid);
     const pending=await database.prepare('SELECT id FROM mentor_videos WHERE uid=? AND status IN (\'queued\',\'lesson\',\'voice\',\'rendering\',\'saving\') LIMIT 1').bind(uid).first();
@@ -68,7 +69,8 @@ export async function videos(env,uid,path,method,input,authorizeGeneration,optio
     const id=(await hash(uid+'|'+scopeKey+'|'+requestId)).slice(0,32),now=new Date().toISOString();
     const job={id,uid,scope,scopeKey,title:scope.subtopic,status:'queued',progress:0,createdAt:now,updatedAt:now,retries:0,sourceRevision,textbookReference:reference};
     if(options.audience==='student')Object.assign(job,{audience:'student',parentUid:options.parentUid});
-    if(input.reuseVideo){if(!idOK(input.reuseVideo))fail(400,'The source video is invalid.');const saved=await rpc(env,input.reuseVideo,'/manifest',uid);if(C().key(saved.manifest.scope)!==C().key(scope))fail(400,'The source video belongs to a different subtopic.');if((saved.manifest.sourceRevision||null)===sourceRevision)job.sourceLesson=saved.manifest.lesson;}
+    else job.teachingRevision=TEACHER_TEACHING_REVISION;
+    if(input.reuseVideo){if(!idOK(input.reuseVideo))fail(400,'The source video is invalid.');const saved=await rpc(env,input.reuseVideo,'/manifest',uid);if(C().key(saved.manifest.scope)!==C().key(scope))fail(400,'The source video belongs to a different subtopic.');if((saved.manifest.sourceRevision||null)===sourceRevision&&(options.audience==='student'||saved.manifest.teachingRevision===TEACHER_TEACHING_REVISION))job.sourceLesson=saved.manifest.lesson;}
     return await rpc(env,id,'/create',uid,job);
   }
   const match=/^\/videos\/([a-f0-9]{32})(?:\/(retry|cancel|play|manifest))?$/.exec(path);
@@ -106,16 +108,14 @@ export async function speech(env,uid,text,fetcher=fetch,signal){
   try{
     const captured=await captureNarration(env,connection.apiKey,text,{fetcher,signal,quotaError:speechQuota});
     const raw=normalizeSpeech(captured.pcm,'audio/pcm;rate='+captured.rate);
-    const words=text.trim().split(/\s+/).length,wpm=words/raw.duration*60;
-    const tempo=Math.max(.75,Math.min(.92,130/Math.max(1,wpm)));
-    const pcm=stretchPCM(raw.data.subarray(44),raw.rate,tempo);
+    const pcm=classroomPCM(raw.data.subarray(44),raw.rate,text.trim().split(/\s+/).length);
     return {data:wav(pcm,raw.rate),duration:pcm.length/(2*raw.rate),rate:raw.rate};
   }catch(error){if(error instanceof TeacherVoiceError)throw Object.assign(new VideoError(error.status,error.message),{retryAfter:error.retryAfter});throw error;}
 }
 export class VideoJobCore{
   constructor(state,env,services){this.state=state;this.env=env;this.services=services;this.running=false;}
   profile(job){return this.services.voiceProfile?.(job,this.env)||voiceProfile(this.env);}
-  plan(job,lesson){const plan=V().plan(lesson,job.scope);return job.audience==='student'?{...plan,audience:'student',captions:false}:plan;}
+  plan(job,lesson){const plan=V().plan(lesson,job.scope);return job.audience==='student'?{...plan,audience:'student',captions:false}:{...plan,teachingRevision:job.teachingRevision||null};}
   async checkpoint(job,patch={}){
     const latest=await this.state.storage.get('job');if(latest?.status==='cancelled')fail(409,'Video creation was cancelled.');
     Object.assign(job,patch,{updatedAt:new Date().toISOString()});await this.state.storage.put('job',job);await index(this.env,job);
@@ -131,7 +131,7 @@ export class VideoJobCore{
       if(path==='/media'||path.startsWith('/audio/'))return await this.media(request,job,path);
       if(job.uid!==owner)fail(404,'Video not found.');
       if(path==='/status')return safeJSON(videoStatus(job));
-      if(path==='/manifest'){if(job.status!=='ready')fail(409,'The video is not ready.');return safeJSON({manifest:job.manifest,currentVoice:this.profile(job),...videoStatus(job)});}
+      if(path==='/manifest'){if(job.status!=='ready')fail(409,'The video is not ready.');return safeJSON({manifest:job.manifest,currentVoice:this.profile(job),...(job.audience==='student'?{}:{currentTeachingRevision:TEACHER_TEACHING_REVISION}),...videoStatus(job)});}
       if(path==='/cancel'&&request.method==='POST'){if(job.status==='ready')fail(409,'This video is already ready.');this.controller?.abort();job.status='cancelled';job.message='Video creation cancelled.';await this.state.storage.put('job',job);await index(this.env,job);await this.state.storage.deleteAlarm();return safeJSON(videoStatus(job));}
       if(path==='/retry'&&request.method==='POST'){if(!['failed','cancelled'].includes(job.status))return safeJSON(videoStatus(job));if(job.plan&&job.voiceProfile?.revision!==this.profile(job).revision){job.plan=this.plan(job,job.plan.lesson);job.durations=[];job.progress=5;job.voiceProfile=this.profile(job);}job.status=job.plan?(job.durations?.length===job.plan.sections.length?'rendering':'voice'):'queued';job.message='';job.retries=0;await this.state.storage.put('job',job);await index(this.env,job);await this.state.storage.setAlarm(Date.now()+100);return safeJSON(videoStatus(job));}
       if(path==='/play'&&request.method==='POST'){

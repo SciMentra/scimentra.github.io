@@ -63,7 +63,7 @@
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));
     q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
     let closed=false,selected='',active=null,manifest=null,permit=null,library=[],poll=null,epoch=0,loading=false,asking=false,bookmark=0,answerBubble=null,voiceBubble=null,owner=student?'parent':G.uid(),navigation,questionSerial=0,lastClarification=null,parentTutor=null;
-    let statusKind='',pollFailures=0,libraryRequest=null,libraryUpdated=0,micStarting=false,scrubbing=false,resumeAfterSeek=false,controlsTimer=null,voiceUpdate=false,connectionEpoch=0;
+    let statusKind='',pollFailures=0,libraryRequest=null,libraryUpdated=0,micStarting=false,scrubbing=false,resumeAfterSeek=false,controlsTimer=null,voiceUpdate=false,teachingUpdate=false,connectionEpoch=0;
     const call=(path,data,method='POST')=>student?parentTutor.videoCall(path,data,method):G.call(path,data,profile,method);
     const scope=()=>C.scope({...context,subtopic:selected,language:q('language').value,duration:'complete'});
     const full=()=>fullscreen.active;
@@ -105,7 +105,7 @@
       if(closed)return;
       const ready=!!manifest&&active?.status==='ready',working=active&&!['ready','failed','cancelled'].includes(active.status),failed=active&&['failed','cancelled'].includes(active.status);
       q('card').classList.toggle('is-ready',active?.status==='ready');q('create').hidden=!!failed||!!working||active?.status==='ready';q('create').disabled=loading||!selected||working;
-      q('recreate').hidden=active?.status!=='ready'||voiceUpdate;q('recreate').disabled=loading;q('upgrade').hidden=!ready||!voiceUpdate;q('upgrade').disabled=loading;
+      q('recreate').hidden=active?.status!=='ready'||voiceUpdate||teachingUpdate;q('recreate').disabled=loading;q('upgrade').hidden=!ready||!(voiceUpdate||teachingUpdate);q('upgrade').textContent=teachingUpdate?'Update teaching':'Update teacher voice';q('upgrade').disabled=loading;
       for(const name of ['play','rewind','forward','showChat','send','askVoice','popupVoice','full'])q(name).disabled=!ready||loading;
       q('askVoice').setAttribute('aria-busy',String(micStarting));q('askVoice').setAttribute('aria-pressed',String(!!live.microphone));
       setIcon('askVoice',live.microphone||micStarting?'End voice chat':'Ask by voice',live.microphone||micStarting?'stop':'mic');setIcon('popupVoice',live.microphone||micStarting?'End voice chat':'Ask by voice',live.microphone||micStarting?'stop':'mic');q('popupVoice').setAttribute('aria-pressed',String(!!live.microphone));q('popupVoice').setAttribute('aria-busy',String(micStarting));
@@ -119,12 +119,12 @@
       const showProgress=active&&active.status!=='ready';q('ring').hidden=!showProgress;
       if(showProgress){const n=Math.max(0,Math.min(99,active.progress||0));q('percent').textContent=n+'%';q('ring').setAttribute('aria-valuenow',String(n));q('ringStroke').style.strokeDashoffset=String(207.35*(1-n/100));}
       q('title').textContent=active?.title||selected||'Choose a subtopic';
-      q('note').textContent=working?(active.message||'Creating your video…'):active?.status==='ready'?(voiceUpdate?'Saved in your account · Slower teacher voice available':'Saved in your account'):active?.message||'Create the complete class, then play it here.';
+      q('note').textContent=working?(active.message||'Creating your video…'):active?.status==='ready'?(teachingUpdate?'Saved in your account · Updated board teaching available':voiceUpdate?'Saved in your account · Slower teacher voice available':'Saved in your account'):active?.message||'Create the complete class, then play it here.';
       q('language').disabled=loading||working;q('topic').disabled=loading;D.sync(overlay);timeline();revealControls();
       if(student){q('play').disabled=loading||!!working||!selected;studentLayout.update({ready,working,failed,playing:!media.paused,asking,selected});}
     }
     function haltVoice(){live.stop();micStarting=false;q('caption').textContent='';}
-    function reset(){epoch++;clearTimeout(poll);poll=null;loading=false;media.pause();media.removeAttribute('src');media.load();haltVoice();asking=false;manifest=null;permit=null;active=null;voiceUpdate=false;pollFailures=0;q('board').removeAttribute('hidden');media.hidden=true;board.clear();lastClarification=null;clearQuestion();explanation.hide();restoreChat();status('');controls();}
+    function reset(){epoch++;clearTimeout(poll);poll=null;loading=false;media.pause();media.removeAttribute('src');media.load();haltVoice();asking=false;manifest=null;permit=null;active=null;voiceUpdate=false;teachingUpdate=false;pollFailures=0;q('board').removeAttribute('hidden');media.hidden=true;board.clear();lastClarification=null;clearQuestion();explanation.hide();restoreChat();status('');controls();}
     function matches(row){return C.key(row.scope)===C.key(scope());}
     async function select(){
       selected=q('topic').value;reset();if(!selected)return;const own=epoch;controls();
@@ -137,7 +137,7 @@
         loading=true;controls();
         try{
           const [saved,permission]=await Promise.all([call('/videos/'+row.id+'/manifest',null,'GET'),call('/videos/'+row.id+'/play',{})]);
-          if(closed||own!==epoch||active?.id!==row.id)return;C.validate(saved.manifest.lesson,saved.manifest.scope);manifest=saved.manifest;voiceUpdate=!student&&!!saved.currentVoice&&manifest.voice?.revision!==saved.currentVoice.revision;permit=permission;media.defaultPlaybackRate=voiceUpdate ? .85 : 1;media.playbackRate=media.defaultPlaybackRate;media.preservesPitch=true;media.src=mediaURL(permission.token);const first=manifest.lesson.stages[0];board.prepare(first);board.finish();q('board').querySelector('[data-tm=heading]').textContent=first.heading;q('board').querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;media.hidden=true;q('board').removeAttribute('hidden');status('');
+          if(closed||own!==epoch||active?.id!==row.id)return;C.validate(saved.manifest.lesson,saved.manifest.scope);manifest=saved.manifest;voiceUpdate=!student&&!!saved.currentVoice&&manifest.voice?.revision!==saved.currentVoice.revision;teachingUpdate=!student&&!!saved.currentTeachingRevision&&manifest.teachingRevision!==saved.currentTeachingRevision;permit=permission;media.defaultPlaybackRate=voiceUpdate ? .85 : 1;media.playbackRate=media.defaultPlaybackRate;media.preservesPitch=true;media.src=mediaURL(permission.token);const first=manifest.lesson.stages[0];board.prepare(first);board.finish();q('board').querySelector('[data-tm=heading]').textContent=first.heading;q('board').querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;media.hidden=true;q('board').removeAttribute('hidden');status('');
         }finally{if(!closed&&own===epoch){loading=false;controls();}}
       }else if(!['failed','cancelled'].includes(row.status))schedulePoll(row.id,own);
     }
@@ -154,7 +154,7 @@
         if(student&&!parentTutor.ready&&!await parentTutor.authorize())return;
         if(closed||own!==epoch)return;
         clearTimeout(poll);media.pause();haltVoice();manifest=null;permit=null;asking=false;q('chat').hidden=true;controls();status('');
-        const row=await call('/videos',{...scope(),regenerate,requestId:crypto.randomUUID(),...(voiceUpdate&&active?.id?{reuseVideo:active.id}:{})});if(closed||own!==epoch)return;active=row;library=[row,...library.filter(x=>x.id!==row.id)];renderLibrary();await openJob(row);
+        const row=await call('/videos',{...scope(),regenerate,requestId:crypto.randomUUID(),...(voiceUpdate&&!teachingUpdate&&active?.id?{reuseVideo:active.id}:{})});if(closed||own!==epoch)return;active=row;library=[row,...library.filter(x=>x.id!==row.id)];renderLibrary();await openJob(row);
       }catch(error){if(!closed&&own===epoch)failure(error);}finally{if(!closed&&own===epoch){loading=false;controls();}}
     }
     async function play(){

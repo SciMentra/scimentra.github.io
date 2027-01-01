@@ -100,6 +100,7 @@ async function page({state = null, url = chapterURL, storage = new Map(), user =
   sandbox.window = sandbox;
   const context = createContext(sandbox);
   runInContext(readFileSync(new URL('../scimentra-free-chapters.js', import.meta.url), 'utf8'), context);
+  runInContext(readFileSync(new URL('../scimentra-board-work-rules.js',import.meta.url),'utf8'),context);
   runInContext(script, context);
   authChanged(user);
   await flush();

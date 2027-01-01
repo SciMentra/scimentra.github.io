@@ -129,6 +129,7 @@ test('Board Work leads with the textbook example and then adds fully worked orig
  const subtopic='Roman Numerals';
  const prompt=runInNewContext(builder+'\nbuildBoardWorkPrompt()',{
   getLessonContext:()=> 'Selected scope: '+subtopic,
+  SciMentraBoardWorkRules:globalThis.SciMentraBoardWorkRules,
  });
  const reference='Worked example. Write 1994 in Roman numerals. 1994 is MCMXCIV.';
  const source={mode:'textbook',references:[{scope:{...context,subtopic},title:'Number System',text:reference}]};
@@ -209,3 +210,4 @@ test('if copying fails, quiz keeps the full prompt available with a direct Gemin
  assert.match(quiz.elements.get('prompt-box').value,/CONTENT SOURCE: General content/);
  assert.match(quiz.html,/<a href="https:\/\/gemini\.google\.com\/app"[^>]*>Open Gemini<\/a>/);
 });
+
