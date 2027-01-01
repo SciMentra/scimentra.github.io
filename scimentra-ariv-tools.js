@@ -102,7 +102,7 @@
     if (/\bteachers?\s+(?:ai\s+)?tools?\b|\btools?\s+for\s+teachers?\b/.test(s)) matches.push("teacher");
     if (/\bstudents?\s+(?:ai\s+)?tools?\b|\btools?\s+for\s+students?\b/.test(s)) matches.push("student");
     if (/\bwork\s*book(?:s)?\b|\bwork\s*sheet(?:s)?\b|\bbook learning support\b/.test(s)) matches.push("worksheet");
-    return matches.length === 1 ? matches[0] : matches.length > 1 ? "all" : null;
+    return matches.length === 1 ? matches[0] : matches.length > 1 || /\b(?:ai\s+)?tools?\b/.test(s) ? "all" : null;
   }
   function el(doc,tag,cls,text) {
     const n=doc.createElement(tag);
@@ -110,132 +110,81 @@
     if(text) n.textContent=text;
     return n;
   }
-  function installMenu(doc,win) {
-    const anchor=doc.getElementById("teachingCard");
-    if(!anchor || doc.getElementById("sm-ariv-menu")) return;
-    const style=el(doc,"style");
-    style.textContent =
-      ".sm-menu{margin:16px 0;padding:16px;border:1px solid #bdd8d7;border-radius:16px;background:#f5fbfa;color:#173d48}" +
-      ".sm-menu h2,.sm-menu h3,.sm-menu p{margin:0 0 8px}.sm-menu button,.sm-menu a,.sm-menu input,.sm-menu select,.sm-menu textarea{font:inherit}" +
-      ".sm-menu-cats,.sm-menu-grid,.sm-menu-fields{display:grid;gap:10px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}" +
-      ".sm-menu button,.sm-menu a{border:1px solid #9fbfbd;border-radius:10px;background:white;color:#164d54;padding:10px;cursor:pointer;text-align:left;font-weight:650;text-decoration:none}" +
-      ".sm-menu button[aria-pressed=true],.sm-menu a:hover,.sm-menu button:hover{background:#087d80;color:white}" +
-      ".sm-menu-grid a{display:flex;flex-direction:column;gap:7px;overflow:hidden}.sm-menu-grid img{width:100%;height:88px;object-fit:contain;background:#edf5f4;border-radius:6px}" +
-      ".sm-menu-context{margin-top:14px;padding:12px;background:#fff;border:1px solid #bdd8d7;border-radius:10px}.sm-menu label{display:grid;gap:5px;font-weight:650}.sm-menu input,.sm-menu select,.sm-menu textarea{width:100%;min-width:0;padding:8px;border:1px solid #91aaa9;border-radius:7px;background:white;color:#173d48}.sm-menu-fields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.sm-menu a[aria-disabled=true]{opacity:.75}" +
-      ".sm-menu small{display:block;line-height:1.45;color:#46636a;font-weight:400}.sm-menu .sm-close{background:transparent;border:0;padding:4px 0;text-decoration:underline}" +
-      ".sm-menu-context{margin-top:14px;padding:12px;background:#fff;border:1px solid #bdd8d7;border-radius:10px}.sm-menu label{display:grid;gap:5px;font-weight:650}" +
-      ".sm-menu input,.sm-menu select,.sm-menu textarea{width:100%;min-width:0;padding:8px;border:1px solid #91aaa9;border-radius:7px;background:white;color:#173d48}" +
-      ".sm-menu a[aria-disabled=true]{opacity:.75}.sm-menu [hidden]{display:none!important}.sm-menu a:focus-visible,.sm-menu button:focus-visible{outline:3px solid #0a777b;outline-offset:2px}";
-    doc.head.append(style);
-    const box=el(doc,"section","sm-menu");box.id="sm-ariv-menu";
-    box.setAttribute("aria-label","Explore SciMentra tools");
-    box.append(el(doc,"h2","","Explore SciMentra tools"));
-    const cats=el(doc,"div","sm-menu-cats"), context=el(doc,"div","sm-menu-context"), panel=el(doc,"div","");
-    context.hidden=true;panel.hidden=true;panel.setAttribute("aria-live","polite");
-    context.append(el(doc,"h3","","Choose your book details"),el(doc,"p","","Open the same chapter tools as the book QR, without scanning it."));
-    const fields=el(doc,"div","sm-menu-fields");
-    function selectField(label,values) {
-      const wrap=el(doc,"label","",label),sel=el(doc,"select");
-      const empty=el(doc,"option","","Select "+label.toLowerCase());empty.value="";sel.append(empty);
-      values.forEach(v=>{const opt=el(doc,"option","",v);opt.value=v;sel.append(opt);});
-      wrap.append(sel);fields.append(wrap);return sel;
-    }
-    const cls=selectField("Class",classes),sub=selectField("Subject",subjects);
-    const chapterLabel=el(doc,"label","","Chapter or worksheet title"),chapter=el(doc,"input");
-    chapter.type="text";chapter.maxLength=800;chapter.placeholder="Enter the exact title from the book";
-    chapterLabel.append(chapter);fields.append(chapterLabel);context.append(fields);
-    const extra=el(doc,"details"),extraTitle=el(doc,"summary","","Optional subheadings or chapter link");
-    const subLabel=el(doc,"label","","Subheadings, one per line"),subtopics=el(doc,"textarea");
-    subtopics.rows=3;subtopics.maxLength=4000;subLabel.append(subtopics);
-    const linkLabel=el(doc,"label","","Or paste an existing SciMentra chapter or worksheet link");
-    const link=el(doc,"input");link.type="url";link.placeholder="https://scimentra.github.io/…";link.maxLength=10000;linkLabel.append(link);
-    extra.append(extraTitle,subLabel,linkLabel);context.append(extra);
-    const message=el(doc,"p","");message.setAttribute("role","status");context.append(message);
-    let current=null,lastCategoryAt=0,timer=null,buffer="",lastChunk=0,lastSignature="",links=[];
-    function scope() {
-      if(link.value.trim()) return scopeFromLink(link.value);
-      return manualScope(cls.value,sub.value,chapter.value,subtopics.value);
-    }
-    function refresh() {
-      const chosen=scope();
-      let mismatch=false;
-      for(const item of links) {
-        const href=toolUrl(item.role,item.id,chosen);
-        if(href) {item.a.href=href;item.a.removeAttribute("aria-disabled");}
-        else {item.a.removeAttribute("href");item.a.setAttribute("aria-disabled","true");}
-        if(chosen && !href) mismatch=true;
-      }
-      message.textContent=link.value.trim()&&!chosen?"Use a valid SciMentra teacher-tool or worksheet link for an IIT & NEET Foundation chapter.":
-        mismatch?"For this category, use its matching chapter or worksheet link, or enter book details instead.":
-        chosen?"Chapter selected. Choose any tool below.":"Choose the class, subject and exact chapter or worksheet title to enable the links.";
-    }
-    [cls,sub,chapter,subtopics].forEach(n=>{
-      const change=()=>{link.value="";refresh();};n.addEventListener("input",change);n.addEventListener("change",change);
-    });
-    link.addEventListener("input",refresh);link.addEventListener("change",refresh);
-    function show(role,spoken=false) {
-      if(role!=="all" && !Object.prototype.hasOwnProperty.call(catalog,role)) return;
-      current=role;if(spoken) lastCategoryAt=Date.now();
-      cats.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.category===role)));
-      panel.replaceChildren();links=[];panel.hidden=role==="all";context.hidden=role==="all";
-      if(role!=="all") {
-        panel.append(el(doc,"h3","",titles[role]));
-        const grid=el(doc,"div","sm-menu-grid");
-        catalog[role].forEach(([id,name,thumb])=>{
-          const a=el(doc,"a","");a.target="_blank";a.rel="noopener noreferrer";a.tabIndex=0;
-          a.addEventListener("click",event=>{
-            if(!a.hasAttribute("href")) {event.preventDefault();context.scrollIntoView?.({block:"center"});message.textContent="Choose the book details above first.";}
-          });
-          const image=el(doc,"img","");image.src=base+"assets/tool-examples/"+thumb+"-01.webp";image.alt="";image.loading="lazy";
-          image.onerror=()=>{image.hidden=true;};
-          a.append(image,el(doc,"span","",name),el(doc,"small","","Open live tool for selected chapter"));
-          grid.append(a);links.push({role,id,a});
-        });
-        panel.append(grid);
-        const close=el(doc,"button","sm-close","Close tool list");close.type="button";
-        close.onclick=()=>{current=null;panel.hidden=true;context.hidden=true;cats.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));};
-        panel.append(close);refresh();
-      }
-      if(spoken) box.scrollIntoView({behavior:"smooth",block:"start"});
-    }
-    Object.entries(titles).forEach(([role,label])=>{
-      const b=el(doc,"button","",label);b.type="button";b.dataset.category=role;b.setAttribute("aria-pressed","false");
-      b.onclick=()=>show(role);cats.append(b);
-    });
-    box.append(cats,context,panel);anchor.before(box);
-    function observe(chunk) {
-      const now=Date.now(),s=String(chunk||"").trim();if(!s) return;
-      if(now-lastChunk>1800) {buffer="";lastSignature="";}
-      if(s.startsWith(buffer) && buffer) buffer=s;
-      else if(!buffer.endsWith(s)) buffer=(buffer+" "+s).trim().slice(-300);
-      lastChunk=now;clearTimeout(timer);
-      const role=categoryFromSpeech(buffer);
-      if(role && role!==lastSignature) timer=setTimeout(()=>{lastSignature=role;show(role,true);},450);
-    }
-    return {show,observe,get current(){return current;},recent:()=>Date.now()-lastCategoryAt<5000};
+  function selection(input={}) {
+    const n=Number(input.classNumber||String(input.className||'').match(/[6-9]/)?.[0]);
+    const subject=({math:'Math IIT',maths:'Math IIT',mathematics:'Math IIT','math iit':'Math IIT',physics:'Physics IIT & NEET','physics iit & neet':'Physics IIT & NEET',chemistry:'Chemistry IIT & NEET','chemistry iit & neet':'Chemistry IIT & NEET',bio:'Biology NEET',biology:'Biology NEET','biology neet':'Biology NEET'})[String(input.subject||'').trim().toLowerCase()];
+    return {className:classes.includes(n+'th Class')?n+'th Class':'',subject:subjects.includes(subject)?subject:''};
   }
-  let menuInstance=null;
+  function toolPageUrl(role,input) {
+    const scope=normalizeScope(input);if(!scope||!Object.prototype.hasOwnProperty.call(titles,role))return null;
+    const url=new URL(role==='worksheet'?'scimentra-book-learning-support.html':'scimentra-teacher-ai-tools.html',base);
+    const params={class:scope.className,board:scope.board,subject:scope.subject,chapter:scope.chapter,displayChapter:scope.displayChapter,subtopics:scope.subtopics,subtopicsFormat:scope.subtopicsFormat,arivRole:role==='student'?'student':'teacher',arivBrowse:'1'};
+    for(const [key,value] of Object.entries(params))if(value)url.searchParams.set(key,value);
+    return url.href;
+  }
+  function installMenu(doc,win) {
+    const anchor=doc.getElementById('teachingCard');if(!anchor||doc.getElementById('sm-ariv-menu'))return;
+    const style=el(doc,'style');style.textContent='.sm-menu{margin:16px 0;padding:16px;border:1px solid #bdd8d7;border-radius:16px;background:#f5fbfa;color:#173d48;text-align:left}.sm-menu h2,.sm-menu p{margin:0 0 10px}.sm-menu-fields,.sm-menu-cats{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.sm-menu label{display:grid;gap:5px;flex:1;min-width:140px;font-weight:650}.sm-menu select{font:inherit;width:100%;min-height:46px;background:white;border:1px solid #91aaa9;border-radius:9px;padding:8px;color:#173d48}.sm-menu button,.sm-menu a{font:inherit;min-height:44px;padding:10px 12px;border:1px solid #9fbfbd;border-radius:10px;background:white;color:#164d54;text-decoration:none;cursor:pointer}.sm-menu button[aria-pressed=true]{background:#087d80;color:white}.sm-menu iframe{display:block;width:100%;height:78vh;min-height:480px;max-height:1000px;border:1px solid #bdd8d7;border-radius:10px;background:white}.sm-menu .sm-live-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0}.sm-menu [hidden]{display:none!important}.sm-menu :focus-visible{outline:3px solid #0a777b;outline-offset:2px}';doc.head.append(style);
+    const box=el(doc,'section','sm-menu');box.id='sm-ariv-menu';box.setAttribute('aria-label','Explore SciMentra tools');
+    box.append(el(doc,'h2','','Explore SciMentra tools'));
+    const fields=el(doc,'div','sm-menu-fields'),cats=el(doc,'div','sm-menu-cats'),panel=el(doc,'div');
+    function selectField(label,values){const wrap=el(doc,'label','',label),sel=el(doc,'select');sel.setAttribute('aria-label',label);const empty=el(doc,'option','','Select '+label.toLowerCase());empty.value='';sel.append(empty);for(const value of values){const opt=el(doc,'option','',value);opt.value=value;sel.append(opt);}wrap.append(sel);fields.append(wrap);return sel;}
+    const cls=selectField('Class',classes),sub=selectField('Subject',subjects),chapter=selectField('Chapter',[]);chapter.parentNode.hidden=true;
+    const message=el(doc,'p','','Choose a class and subject to explore the live tools.');message.setAttribute('role','status');message.setAttribute('aria-live','polite');
+    const head=el(doc,'div','sm-live-head'),heading=el(doc,'strong'),full=el(doc,'a','','Open full page');full.target='_blank';full.rel='noopener noreferrer';head.append(heading,full);
+    const frame=el(doc,'iframe');frame.title='SciMentra live tools';frame.referrerPolicy='strict-origin-when-cross-origin';frame.setAttribute('allow','microphone; fullscreen');panel.append(head,frame);panel.hidden=true;
+    const retry=el(doc,'button','','Retry chapter list');retry.type='button';retry.hidden=true;
+    let current=null,rows=[],version=0,lastCategoryAt=0,buffer='',timer,lastChunk=0;
+    const catalogCache=new Map();
+    function chosen(){const row=rows.find(r=>r.chapter===chapter.value);return row?manualScope(cls.value,sub.value,row.chapter,row.subtopics.join('\n')):null;}
+    function paint(){const scope=chosen();if(!scope||!current){panel.hidden=true;return;}const role=current==='all'?'teacher':current,url=toolPageUrl(role,scope);if(!url){panel.hidden=true;return;}heading.textContent=titles[role];full.href=url;if(frame.getAttribute('src')!==url)frame.src=url;panel.hidden=false;message.textContent='Click any tool’s button below and try it yourself. You can change the chapter above.';}
+    async function refresh(request={}){
+      const own=++version;retry.hidden=true;panel.hidden=true;chapter.parentNode.hidden=true;rows=[];
+      if(!cls.value||!sub.value){frame.removeAttribute('src');message.textContent=!cls.value&&!sub.value?'Which class and subject would you like?':!cls.value?'Which class would you like: 6, 7, 8 or 9?':'Which subject would you like: Maths, Physics, Chemistry or Biology?';return {needsSelection:true};}
+      message.textContent='Opening the live tools for '+cls.value+' · '+sub.value+'…';
+      try{
+        const key=cls.value+'|'+sub.value;let data=catalogCache.get(key);
+        if(!data){const url=new URL('/tool-catalog','https://scimentra-teacher-mentor.messiahsastry20.workers.dev');url.searchParams.set('className',cls.value);url.searchParams.set('subject',sub.value);const response=await win.fetch(url.href,{credentials:'omit'});data=await response.json();if(!response.ok)throw Error(data.message||'The chapter list could not load.');if(data.className!==cls.value||data.subject!==sub.value||data.board!==boardName||!Array.isArray(data.chapters))throw Error('The chapter list did not match this book.');catalogCache.set(key,data);}
+        if(own!==version)return {cancelled:true};
+        rows=data.chapters.filter(r=>typeof r.chapter==='string'&&r.chapter.trim()&&r.chapter.length<=800&&Array.isArray(r.subtopics)&&r.subtopics.length&&r.subtopics.every(t=>typeof t==='string'&&t.trim()&&t.length<=240));
+        if(!rows.length)throw Error('This book’s chapter list is not available yet. Please try again later.');
+        chapter.replaceChildren();for(const row of rows){const option=el(doc,'option','',row.chapter==='Inroduction to Algebra'?'Introduction to Algebra':row.chapter);option.value=row.chapter;chapter.append(option);}
+        if(request.chapter){const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');const row=rows.find(r=>norm(r.chapter)===norm(request.chapter));if(!row)throw Error('That chapter is not in this book’s available list. Choose a chapter on screen.');chapter.value=row.chapter;}else chapter.value=rows[0].chapter;
+        chapter.parentNode.hidden=false;paint();return {displayed:true,className:cls.value,subject:sub.value,chapter:chapter.value,role:current||'all',url:full.href};
+      }catch(error){if(own!==version)return {cancelled:true};message.textContent=error.message||'The live tools could not load. Please retry.';retry.hidden=false;frame.removeAttribute('src');return {error:message.textContent};}
+    }
+    function show(role,spoken=false){if(role!=='all'&&!Object.prototype.hasOwnProperty.call(titles,role))return Promise.resolve({error:'Choose Teacher Tools, Student Tools or Worksheet Support.'});current=role;if(spoken){lastCategoryAt=Date.now();box.scrollIntoView?.({behavior:'smooth',block:'start'});}for(const b of cats.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.category===(role==='all'?'teacher':role)));return rows.length?(paint(),Promise.resolve({displayed:true,className:cls.value,subject:sub.value,chapter:chapter.value,role:current,url:full.href})):refresh();}
+    async function open(input={}){clearTimeout(timer);const selected=selection(input);if(selected.className)cls.value=selected.className;if(selected.subject)sub.value=selected.subject;current=['teacher','student','worksheet'].includes(input.role)?input.role:'all';lastCategoryAt=Date.now();for(const b of cats.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.category===(current==='all'?'teacher':current)));box.scrollIntoView?.({behavior:'smooth',block:'start'});return refresh(input);}
+    for(const [role,title] of Object.entries(titles)){const b=el(doc,'button','',title);b.type='button';b.dataset.category=role;b.setAttribute('aria-pressed','false');b.onclick=()=>show(role);cats.append(b);}
+    for(const sel of [cls,sub])sel.addEventListener('change',()=>{current=current||'all';refresh();});chapter.addEventListener('change',paint);retry.onclick=()=>refresh();
+    box.append(fields,cats,message,retry,panel);anchor.before(box);
+    function observe(chunk){const now=Date.now(),text=String(chunk||'').trim();if(!text)return;if(now-lastChunk>1800)buffer='';buffer=text.startsWith(buffer)&&buffer?text:buffer.endsWith(text)?buffer:(buffer+' '+text).trim().slice(-400);lastChunk=now;clearTimeout(timer);const role=categoryFromSpeech(buffer);if(role&&!current)timer=setTimeout(()=>show(role,true),450);}
+    return {show,open,observe,get current(){return current;},recent:()=>Date.now()-lastCategoryAt<5000};
+  }
+  let menuInstance=null,menuDocument=null;
   function setupMenu(doc,win) {
-    if(!menuInstance) menuInstance=installMenu(doc,win);
+    if(!menuInstance||menuDocument!==doc){menuInstance=installMenu(doc,win);menuDocument=doc;}
+    return menuInstance;
   }
   function installEntry(doc,win) {
     const params=new URLSearchParams(win.location.search),id=params.get("arivTool"),role=params.get("arivRole");
-    const group=id==="worksheet-teacher"||id==="worksheet-student"?"worksheet":role;
+    const group=(params.get("arivBrowse")==="1"&&win.location.pathname.endsWith("/scimentra-book-learning-support.html"))||id==="worksheet-teacher"||id==="worksheet-student"?"worksheet":role;
+    const browsing=params.get("arivBrowse")==="1";
     const item=findTool(group,id);
     const worksheet=win.location.pathname.endsWith("/scimentra-book-learning-support.html");
     const portal=win.location.pathname.endsWith("/scimentra-teacher-ai-tools.html");
-    if(!item || !["teacher","student"].includes(role) || (group==="worksheet" ? !worksheet : !portal) ||
-      (group==="worksheet" && id!=="worksheet-"+role)) return;
+    if((!item&&!browsing) || !["teacher","student"].includes(role) || (group==="worksheet" ? !worksheet : !portal) ||
+      (group==="worksheet" && !browsing && id!=="worksheet-"+role)) return;
     const roleButton=doc.getElementById("role-"+role+"-btn");
     if(!roleButton) return;
     const gate=doc.getElementById("role-gate");
     if(gate) {
-      const note=el(doc,"p","","From Ariv: "+item[1]+" · "+clean(params.get("displayChapter")||params.get("chapter"),500));
+      const note=el(doc,"p","","From Ariv: "+(item?item[1]:"Live "+(worksheet?"Worksheet Support":titles[role]))+" · "+clean(params.get("displayChapter")||params.get("chapter"),500));
       note.style.cssText="font-weight:700;color:#126568;margin:8px 0";
       (gate.querySelector(".auth-card")||gate).prepend(note);
     }
     function focusRequested() {
-      if(worksheet) return true;
+      if(worksheet||browsing) return true;
       const button=Array.from(doc.querySelectorAll("button[data-tool]")).find(b=>b.dataset.tool===id && b.getClientRects().length && !b.disabled);
       if(!button) return false;
       const card=button.closest(".tool-card")||button;
@@ -246,13 +195,15 @@
       return true;
     }
     const observer=new MutationObserver(()=>{if(focusRequested()) observer.disconnect();});
-    if(!worksheet) observer.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:["style","hidden","disabled","data-tool"]});
+    if(!worksheet&&!browsing) observer.observe(doc.body,{subtree:true,childList:true,attributes:true,attributeFilter:["style","hidden","disabled","data-tool"]});
     // Use the same role button and authentication flow as the normal portal.
     // Do not repeat a saved history restoration or start any AI operation.
     if(!win.history.state?.scimentraTools) roleButton.click();
     if(!worksheet && focusRequested()) observer.disconnect();
   }
-  return {catalog,titles,classes,subjects,normalizeScope,scopeFromLink,manualScope,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
+  return {catalog,titles,classes,subjects,selection,toolPageUrl,normalizeScope,scopeFromLink,manualScope,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
+    open:input=>menuInstance?.open(input)||Promise.resolve({error:"The live tools panel is unavailable."}),
+    isBrowsing:()=>Boolean(menuInstance?.current),
     observe:text=>menuInstance?.observe(text),
     recentCategoryRequest:()=>Boolean(menuInstance?.recent())};
 });
