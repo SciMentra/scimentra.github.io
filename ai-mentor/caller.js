@@ -234,7 +234,7 @@ function showSampleAssessment(card,imageData){
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
 }
 function showToolExamples(tool,examples){
- if(window.SciMentraArivTools?.recentCategoryRequest())return false;
+ if(window.SciMentraArivTools?.isBrowsing())return false;
  if(!state.publicMode||!state.active||!Array.isArray(examples)||!examples.length)return false;
  const valid=examples.slice(0,2).filter(e=>e&&/^[a-z0-9-]+-\d{2}\.webp$/.test(e.file)&&typeof e.caption==='string'&&typeof e.type==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.imageData||''));
  if(!valid.length)return false;
@@ -261,6 +261,7 @@ function showToolExamples(tool,examples){
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
 }
 function showTeachingCard(card){
+ if(window.SciMentraArivTools?.isBrowsing())return false;
  if(!state.publicMode||!state.active||!card||!Array.isArray(card.points)||!card.points.length)return false;
  const root=$('teachingCard');if(!root)return false;
  clearTeamTour();closeSample();
@@ -780,6 +781,7 @@ async function handleMessage(event,session){
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
+   if(call.name==='show_tool_browser'&&result.toolBrowser&&session===state.session){result=await window.SciMentraArivTools?.open(result.toolBrowser)||{error:'The live tools panel is unavailable.'};}
    if(call.name==='show_sample_assessment'){
     // Never send the large image or any private key to the voice model.
     const image=result.imageData;delete result.imageData;

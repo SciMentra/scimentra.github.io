@@ -21,7 +21,7 @@ export {StudentTutorSession} from './parent-tutor.mjs';
 import {VideoJobCore,VideoError,videos,publicVideoMedia,speech as savedTeacherSpeech} from './video-jobs.mjs';
 import {prepareStudentVideo,studentVideoSpeech,studentVideoVoiceContext,studentVoiceProfile,STUDENT_LEARNING_RULES} from './student-video.mjs';
 import {renderSavedVideo} from './video-render.mjs';
-import {TextbookError,approvedTextbook,textbookAdmin,textbookBookAdmin,textbookPrompt} from './textbook-content.mjs';
+import {TextbookError,approvedTextbook,textbookAdmin,textbookBookAdmin,textbookPrompt,publishedToolCatalog} from './textbook-content.mjs';
 import {textbookAccess} from './textbook-access.mjs';
 
 const C = globalThis.SciMentraMentorContract;
@@ -217,8 +217,18 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
   const url=new URL(request.url), path=url.pathname;
   let origin=request.headers.get('Origin') || '';const allowed=String(env.ALLOWED_ORIGINS || '').split(',').map(x=>x.trim());
   if(!origin&&/^\/videos\/[a-f0-9]{32}\/media$/.test(path)&&['GET','HEAD'].includes(request.method))origin=allowed[0]||'';
+  // The published chapter index is public navigation data; other routes retain their origin and account gates.
+  if(path==='/tool-catalog'){
+    if(request.method!=='GET')return json({message:'Use GET to browse tools.'},405,'*');
+    try{
+      if(!env.LESSONS)fail(503,'The chapter list is temporarily unavailable.');
+      const result=await publishedToolCatalog(env,C,{className:url.searchParams.get('className'),subject:url.searchParams.get('subject')});
+      const response=json(result,200,'*');response.headers.set('Cache-Control','public, max-age=300');return response;
+    }catch(error){return json({message:error instanceof TextbookError||error instanceof ServiceError?error.message:'The chapter list is temporarily unavailable.'},error.status||503,'*');}
+  }
   if (!origin || !allowed.includes(origin)) return json({message:'Origin is not allowed.'},403);
   if (request.method==='OPTIONS') return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, HEAD, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Teacher-Token, X-Mentor-Preview, X-Parent-Token, X-Tutor-Token, Range','Access-Control-Max-Age':'600',Vary:'Origin'}});
+
   let schoolAuthorization;
   const authorizeSchool = () => schoolAuthorization ??= authorize(request, env, fetcher);
   const authorizeChapter = scope => {

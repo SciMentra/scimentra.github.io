@@ -89,6 +89,22 @@ const bookScope=(input)=>{
 async function bookKey(C,input){
  return 'textbook-book:v1:'+await digest(JSON.stringify(Object.values(bookScope(input)).map(tidy)));
 }
+// Public navigation metadata only. Never return textbook text, source titles,
+// drafts, private storage keys, accounts or access credentials.
+export async function publishedToolCatalog(env,C,input){
+ const className=String(input?.className||''),subject=String(input?.subject||'');
+ if(!['6th Class','7th Class','8th Class','9th Class'].includes(className)||!['Math IIT','Physics IIT & NEET','Chemistry IIT & NEET','Biology NEET'].includes(subject))fail(400,'Choose a Foundation class from 6 to 9 and a subject.');
+ const scope={className,board:'IIT & NEET Foundation',subject};
+ const row=await env.LESSONS.get(await bookKey(C,scope),'json'),chapters=new Map();
+ for(const entry of Object.values(row?.approved?.entries||{})){
+  const s=entry?.scope;
+  if(!s||['className','board','subject'].some(k=>tidy(scope[k])!==tidy(s[k]))||typeof s.chapter!=='string'||typeof s.subtopic!=='string')continue;
+  if(!chapters.has(s.chapter))chapters.set(s.chapter,{chapter:s.chapter,subtopics:[]});
+  const topics=chapters.get(s.chapter).subtopics;
+  if(!topics.includes(s.subtopic))topics.push(s.subtopic);
+ }
+ return {...scope,chapters:[...chapters.values()]};
+}
 export async function textbookBookAdmin(env,C,method,input){
  if(method!=='POST')fail(405,'Use POST for textbook management.');
  const scope=bookScope(input?.scope),key=await bookKey(C,scope);
