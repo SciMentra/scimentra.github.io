@@ -7,7 +7,9 @@ const root='https://generativelanguage.googleapis.com/v1beta';
 const fail=(status,message)=>{throw new ParentError(status,message);};
 export function geminiCredential(input){
   const apiKey=typeof input?.apiKey==='string'?input.apiKey.trim():'';
-  if(!/^AIza[A-Za-z0-9_-]{20,196}$/.test(apiKey))fail(400,'Paste the parent’s Gemini API key from Google AI Studio.');
+  // AI Studio now issues longer authorization keys as well as standard keys.
+  // Validate a bounded, header-safe value; Google verifies the credential.
+  if(!/^[A-Za-z0-9._~+/=-]{20,1600}$/.test(apiKey))fail(400,'Copy the complete Gemini API key from Google AI Studio, without quotes, spaces or line breaks.');
   return {provider:'gemini',apiKey};
 }
 export function geminiSettings(env){

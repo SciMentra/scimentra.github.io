@@ -10,7 +10,7 @@ import {geminiTestKey,geminiJSON,geminiVoice,geminiTranscript,voiceWav} from './
 const scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Introduction to Algebra',subtopic:'Constants and Variables',language:'English'};
 const uid='gemini-parent',consent={guardianConsent:true,costConsent:true};
 const stage={heading:'A constant',kind:'concept',board:'5 is a constant',diagram:[],actions:[{narration:'Five stays the same. Can you name another constant?',lines:[0],diagram:[]}]};
-function fixture(){
+function fixture(apiKey=geminiTestKey){
  const rows=new Map(),kv=new Map(),calls=[],actors=new Map(),counts=new Map();
  const env={PARENT_TUTOR_ENABLED:'1',PARENT_ROLE_CHECKS:'1',PARENT_KEY_ENCRYPTION:Buffer.alloc(32,3).toString('base64'),TEACHER_KEY_ENCRYPTION:Buffer.alloc(32,4).toString('base64'),GEMINI_MODEL:'gemini-3.8-flash',GEMINI_FALLBACK_MODEL:'gemini-3.6-flash',GEMINI_TTS_MODEL:'gemini-3.8-flash-tts',
   LESSONS:{put:async(k,v)=>kv.set(k,v),get:async(k,type)=>{const v=kv.get(k);return v===undefined?null:type==='json'?JSON.parse(v):v;},list:async()=>({keys:[]})},
@@ -29,7 +29,7 @@ function fixture(){
   return {fetch:(url,init)=>actors.get(name).fetch(new Request(url,init))};
  }};
  const fetcher=async(url,init)=>{
-  calls.push({url,init});assert.match(url,/^https:\/\/generativelanguage.googleapis.com\/v1beta\//);assert.ok(!url.includes(geminiTestKey));assert.equal(init.headers['x-goog-api-key'],geminiTestKey);assert.equal(init.redirect,'manual');
+  calls.push({url,init});assert.match(url,/^https:\/\/generativelanguage.googleapis.com\/v1beta\//);assert.ok(!url.includes(apiKey));assert.equal(init.headers['x-goog-api-key'],apiKey);assert.equal(init.redirect,'manual');
   const body=JSON.parse(init.body);
   if(body.response_format?.type==='audio'){assert.deepEqual(body.generation_config.speech_config,[{voice:'Charon'}]);assert.equal(body.store,false);return geminiVoice();}
   if(body.input?.some?.(p=>p.type==='audio')){assert.equal(body.input[0].mime_type,'audio/wav');assert.equal(body.store,false);return geminiTranscript('Why does five stay the same?');}
@@ -38,8 +38,18 @@ function fixture(){
  };
  const manage=(path,input,overrides={})=>parentTutorManage({env,uid,path,input,fetcher,...overrides});
  async function ticket(){const value=await manage('/parent/tutor/session',{...scope,subtopics:[scope.subtopic],...consent});const session=await tutorIdentity(new Request('https://tutor.test',{headers:{'X-Tutor-Token':value.token}}),env);return {value,session,run:(path,input)=>tutorRun({env,session,path:'/student/tutor/'+path,input,fetcher})};}
- return {env,rows,kv,calls,actors,counts,fetcher,manage,ticket,connect:()=>manage('/parent/tutor/connect',{apiKey:geminiTestKey,...consent})};
+ return {env,rows,kv,calls,actors,counts,fetcher,manage,ticket,connect:()=>manage('/parent/tutor/connect',{apiKey,...consent})};
 }
+test('long AI Studio authorization keys reach both Gemini probes and the encrypted vault intact',async()=>{
+ const apiKey='AQ.'+'synthetic_key-09_'.repeat(45),f=fixture(apiKey);
+ assert.equal(geminiCredential({apiKey:'  '+apiKey+'\n'}).apiKey,apiKey);
+ await f.connect();assert.equal(f.calls.length,2);
+ const saved=JSON.parse(await openParentKey(f.env,uid,'gemini',f.rows.get(uid)));assert.equal(saved.apiKey,apiKey);
+ const {value}=await f.ticket();assert.equal(value.provider,'gemini');assert.ok(!JSON.stringify(value).includes(apiKey));
+});
+test('parent key validation rejects missing, oversized and unsafe header values',()=>{
+ for(const apiKey of ['', 'short', 'AQ.'+'x'.repeat(1600), 'AQ.'+'a'.repeat(30)+'\r\nX-Injected: value', 'AQ.'+'a'.repeat(30)+' b'])assert.throws(()=>geminiCredential({apiKey}),e=>e.status===400);
+});
 test('new parent setup accepts only a Gemini key and stores it encrypted after both probes pass',async()=>{
  const f=fixture();await assert.rejects(f.manage('/parent/tutor/connect',{accountId:'a'.repeat(32),apiToken:'old_workers_account_token',...consent}),e=>e.status===400);assert.equal(f.calls.length,0);
  const result=await f.connect();assert.deepEqual(result,{connected:true,provider:'gemini'});assert.equal(f.calls.length,2);assert.equal(f.rows.get(uid).provider,'gemini');assert.ok(!JSON.stringify(result).includes(geminiTestKey));assert.ok(!f.rows.get(uid).ciphertext.includes(geminiTestKey));
