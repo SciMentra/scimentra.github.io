@@ -42,10 +42,11 @@ function fixture({saved=false,connected=true,realParent=false,savedTicket=false,
  }
  const parent={get ready(){return ready;},videoCall,destroy(){events.push('parent-destroy');},async authorize(){events.push('authorize');if(activate)await activate();ready=true;parentOptions.onChange(true);return true;}};
  class LiveAudio{
-  constructor(options){this.o=options;this.microphone=false;voice=this;}
+  constructor(options){this.o=options;this.microphone=false;this.questions=[];voice=this;}
   stop(){this.microphone=false;}
   async close(){this.stop();}
   async listen(scope){events.push('microphone');if(microphone)await microphone();await this.o.requestToken(scope);this.microphone=true;this.o.onMicrophoneChange();}
+  async ask(scope,text){this.questions.push({scope,text});await this.o.requestToken(scope);}
  }
  const sandbox={document,URL,AbortController,AbortSignal,crypto:globalThis.crypto,console,Event:document.defaultView.Event,innerWidth:400,innerHeight:800,
   setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},addEventListener(){},removeEventListener(){},
@@ -94,11 +95,11 @@ test('the production Personal Tutor entry prepares a saved video, plays without 
  await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.events.includes('microphone'),false);
  f.q('video').currentTime=42.5;await f.click('askVoice');assert.equal(f.q('video').paused,true);
  const request=f.calls.find(x=>x.path==='/live-token');assert.equal(request.data.videoContext.seconds,42.5);assert.equal(request.data.videoContext.id,f.row.id);
- assert.equal(f.q('chat').hidden,true,'Voice questions do not open a text chat');
+ assert.equal(f.q('chat').hidden,false,'Voice questions open the same question popup as Teacher Mentor');assert.equal(f.q('question').closest('[hidden]'),null);
  await f.voice.o.onBoard({...stage,heading:'Let us clear your doubt'});
- const board=f.document.querySelector('.tm-student-clarification');assert.equal(board.hasAttribute('hidden'),false);assert.equal(board.closest('.tm-tutor-stage'),f.q('shell').querySelector('.tm-tutor-stage'));
- assert.equal(f.q('video').hidden,true);assert.equal(f.q('play').getAttribute('aria-label'),'Resume video');
- await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.q('video').currentTime,42.5);assert.equal(board.hasAttribute('hidden'),true);assert.equal(f.voice.microphone,false);
+ const board=f.q('questionBoard').querySelector('svg');assert.ok(board);assert.equal(f.q('questionBoard').hidden,false);assert.equal(f.q('questionBoard').open,true);assert.ok(f.q('chat').contains(board));
+ assert.equal(f.q('video').hidden,false);assert.equal(f.q('play').getAttribute('aria-label'),'Resume video');
+ await f.click('closeChat');assert.equal(f.q('chat').hidden,true);await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.q('video').currentTime,42.5);assert.equal(f.voice.microphone,false);
  await f.click('forward');assert.equal(f.q('video').currentTime,52.5);assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,1);
  assert.equal(f.events.filter(x=>x==='microphone').length,1,'Watching and resuming never opens the microphone automatically');
 });
@@ -119,12 +120,27 @@ test('student board keeps the approved parent, subtopic and 16:9 layout with ico
  assert.doesNotMatch(f.q('shell').textContent,/minimi[sz]e|exit fullscreen|microphone ready/i);
  await f.click('full');assert.equal(overlay.dataset.playerFullscreen,'inline');assert.equal(f.q('shell').classList.contains('tm-theater'),false);
 });
-test('the question icon opens a spoken doubt at the current time, closes it and resumes without a text panel',async t=>{
+test('the question icon opens the Teacher Mentor text popup, sends a typed question and resumes at the paused time',async t=>{
  const f=fixture({saved:true});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=84;
- await f.click('showChat');assert.equal(f.q('video').paused,true);assert.equal(f.voice.microphone,true);assert.equal(f.q('chat').hidden,true);assert.equal(f.q('showChat').getAttribute('aria-pressed'),'true');
+ await f.click('showChat');assert.equal(f.q('video').paused,true);assert.equal(f.voice.microphone,false);assert.equal(f.q('chat').hidden,false);assert.equal(f.q('showChat').getAttribute('aria-expanded'),'true');assert.ok(f.q('chat').querySelector('.tm-explanation-bubble'));
+ assert.equal(f.q('question').closest('[hidden]'),null);assert.equal(f.q('send').disabled,false);assert.equal(f.calls.some(x=>x.path==='/live-token'),false,'Opening the text box does not start a model or microphone session');
+ f.q('question').value='Why do we use a letter?';await f.click('send');assert.equal(f.voice.questions[0].text,'Why do we use a letter?');assert.equal(f.q('question').value,'');
+ f.voice.o.onTranscript('A letter represents a value that can change.');assert.match(f.q('messages').textContent,/Why do we use a letter\?/);assert.match(f.q('messages').textContent,/A letter represents/);
  assert.equal(f.calls.find(x=>x.path==='/live-token').data.videoContext.seconds,84);
- await f.click('showChat');assert.equal(f.voice.microphone,false);assert.equal(f.q('video').paused,true);assert.equal(f.q('video').currentTime,84);assert.equal(f.q('showChat').getAttribute('aria-pressed'),'false');
+ await f.click('closeChat');assert.equal(f.voice.microphone,false);assert.equal(f.q('chat').hidden,true);assert.equal(f.q('video').paused,true);assert.equal(f.q('video').currentTime,84);assert.equal(f.q('showChat').getAttribute('aria-expanded'),'false');
  await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.q('video').currentTime,84);
+});
+test('spoken questions show their transcript, answer and a usable text box in the same popup',async t=>{
+ const f=fixture({saved:true});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=53;
+ await f.click('askVoice');f.voice.o.onInputStart();f.voice.o.onInputTranscript('What is a constant?');f.voice.o.onTranscript('A constant has a fixed value.');
+ assert.equal(f.q('chat').hidden,false);assert.equal(f.voice.microphone,true);assert.equal(f.q('question').closest('[hidden]'),null);assert.match(f.q('messages').textContent,/What is a constant\?/);assert.match(f.q('messages').textContent,/A constant has a fixed value/);assert.equal(f.q('video').currentTime,53);
+ await f.click('popupVoice');assert.equal(f.voice.microphone,false);assert.equal(f.q('chat').hidden,false);f.q('question').value='Give me one example.';await f.click('send');assert.equal(f.voice.questions[0].text,'Give me one example.');
+ await f.click('closeChat');assert.equal(f.q('video').currentTime,53);assert.equal(f.q('video').paused,true);
+});
+test('the question popup stays usable in the expanded student board and closes before resuming',async t=>{
+ const f=fixture({saved:true});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=116;await f.click('full');await f.click('showChat');
+ const overlay=f.q('shell').closest('.tm-overlay'),panel=f.q('shell').closest('.tm-panel');assert.equal(overlay.dataset.playerFullscreen,'expanded');assert.equal(f.q('chat').parentElement,overlay);assert.equal(f.q('chat').hidden,false);assert.equal(panel.inert,true);assert.equal(panel.getAttribute('aria-hidden'),'true');
+ await f.click('closeChat');assert.ok(!panel.inert);assert.equal(panel.getAttribute('aria-hidden'),null);assert.equal(overlay.dataset.playerFullscreen,'expanded');assert.equal(f.q('video').currentTime,116);await f.click('play');assert.equal(f.q('video').paused,false);
 });
 test('My saved videos is visible below the student board and reopens an existing lesson without generation',async t=>{
  const f=fixture({saved:true});t.after(()=>f.close());const saved=f.q('saved'),panel=f.q('shell').parentElement;
@@ -154,10 +170,10 @@ test('an expired parent connection can be authorised only once and closing preve
  const pending=f.click('play');await settle();await f.click('play');assert.equal(f.events.filter(x=>x==='authorize').length,1);f.close();release();await pending;
  assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,0);
 });
-test('microphone denial is visible without a text box and the student can retry and resume',async t=>{
+test('microphone denial keeps the text box available and the student can type, retry voice and resume',async t=>{
  let attempts=0;const f=fixture({saved:true,microphone:async()=>{if(!attempts++)throw Object.assign(Error('Denied'),{name:'NotAllowedError'});}});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=73;
- await f.click('askVoice');assert.equal(f.q('status').hidden,false);assert.match(f.q('status').textContent,/Microphone access was not allowed/);assert.doesNotMatch(f.q('status').textContent,/type/i);assert.equal(f.q('chat').hidden,true);
- await f.click('askVoice');assert.equal(f.voice.microphone,true);await f.click('play');assert.equal(f.q('video').currentTime,73);assert.equal(f.q('video').paused,false);
+ await f.click('askVoice');assert.equal(f.q('status').hidden,false);assert.match(f.q('questionState').textContent,/Microphone access was not allowed/);assert.match(f.q('questionState').textContent,/type your question/);assert.equal(f.q('chat').hidden,false);assert.equal(f.q('question').closest('[hidden]'),null);
+ f.q('question').value='Please explain this step.';await f.click('send');assert.equal(f.voice.questions[0].text,'Please explain this step.');await f.click('popupVoice');assert.equal(f.voice.microphone,true);await f.click('closeChat');await f.click('play');assert.equal(f.q('video').currentTime,73);assert.equal(f.q('video').paused,false);
 });
 test('disconnecting the parent discards an in-flight saved-video library response',async t=>{
  let release;const f=fixture({libraryCall:()=>new Promise(resolve=>{release=resolve;})});t.after(()=>f.close());const selecting=f.select();await settle();await f.connection(false);release({videos:[f.row]});await selecting;

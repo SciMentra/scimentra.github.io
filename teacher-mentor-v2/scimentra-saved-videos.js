@@ -79,14 +79,13 @@
     const board=global.SciMentraChalkBoard.create(q('board'));
     const questionSVG=q('board').cloneNode(true);questionSVG.removeAttribute('data-v');questionSVG.removeAttribute('hidden');questionSVG.setAttribute('aria-label','Clarification board');q('questionBoard').append(questionSVG);
     const clarificationBoard=global.SciMentraChalkBoard.create(questionSVG);
-    if(student){questionSVG.classList.add('tm-student-clarification');questionSVG.setAttribute('hidden','');q('shell').querySelector('.tm-tutor-stage').append(questionSVG);}
     const explanation=global.SciMentraExplanationPopup.mount(q('chat'),{closeButton:q('closeChat'),content:q('explanationContent'),onDismiss:()=>dismissQuestion()});
     const live=new global.SciMentraLiveAudio.LiveAudio({
       requestToken:value=>call('/live-token',{...value,subtopics:headings,...(active&&manifest?{videoContext:{id:active.id,seconds:bookmark}}:{}),...(lastClarification?.id===active?.id?{previousClarification:{question:lastClarification.question,answer:lastClarification.answer}}:{})}),getOwner:()=>student?'parent:'+connectionEpoch:G.uid(),
       onTranscript:text=>{if(!asking||closed)return;if(!answerBubble)answerBubble=message('Explanation','');answerBubble.textContent+=text;q('questionState').textContent='Explaining…';},
       onInputStart:()=>{if(!asking||closed)return;if(voiceBubble?.textContent||answerBubble?.textContent){rememberClarification();clearQuestion();}if(!voiceBubble)voiceBubble=message('Your question','');if(!answerBubble)answerBubble=message('Explanation','');q('questionState').textContent='Listening…';},
       onInputTranscript:text=>{if(!asking||closed)return;if(!voiceBubble)voiceBubble=message('Your question','');voiceBubble.textContent+=text;},
-      onBoard:async stage=>{if(!asking||closed)return;clarificationBoard.prepare(stage);clarificationBoard.finish();questionSVG.querySelector('[data-tm=heading]').textContent=stage.heading;questionSVG.querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;if(student){media.hidden=true;q('board').setAttribute('hidden','');questionSVG.removeAttribute('hidden');}else{q('questionBoard').hidden=false;q('questionBoard').open=true;}controls();},
+      onBoard:async stage=>{if(!asking||closed)return;clarificationBoard.prepare(stage);clarificationBoard.finish();questionSVG.querySelector('[data-tm=heading]').textContent=stage.heading;questionSVG.querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;q('questionBoard').hidden=false;q('questionBoard').open=true;controls();},
       onSelectTopic:number=>{if(headings[number-1]){q('topic').value=headings[number-1];select();}},
       onMicrophoneChange:()=>{micStarting=false;controls();},onState:text=>{if(asking&&!closed)q('questionState').textContent=text;},onError:error=>{if(!closed&&asking&&!error.cancelled){haltVoice();q('questionState').textContent=error.message;if(student)status(error.message,'error');controls();}},
       onConversationEnd:()=>{if(closed||!asking)return;rememberClarification();q('questionState').textContent=live.microphone?'Listening for your next question. Close to return to your class.':'Ask another question, or close to return to your class.';controls();},
@@ -95,8 +94,8 @@
     const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell:q('shell'),nativeFullscreen:!student,onChange:()=>{if(!closed){restoreChat();revealControls();}}});
     function rememberClarification(){if(active&&voiceBubble?.textContent&&answerBubble?.textContent)lastClarification={id:active.id,question:voiceBubble.textContent.slice(0,1500),answer:answerBubble.textContent.slice(0,6000)};}
     function message(who,text){const row=document.createElement('p'),name=document.createElement('strong'),body=document.createElement('span');name.textContent=who;body.textContent=text;body.className='tm-transcript-text';body.dataset.placeholder=who==='Your question'?'Your spoken question will appear here…':'Your explanation will appear here…';row.append(name,body);q('messages').appendChild(row);return body;}
-    function clearQuestion(){questionSerial++;answerBubble=null;voiceBubble=null;q('messages').replaceChildren();q('explanationContent').scrollTop=0;q('questionState').textContent='';q('questionBoard').hidden=true;if(student)questionSVG.setAttribute('hidden','');clarificationBoard.clear();}
-    function dismissQuestion(){questionSerial++;haltVoice();asking=false;explanation.hide();if(manifest){media.currentTime=bookmark;if(student){questionSVG.setAttribute('hidden','');media.hidden=false;q('board').setAttribute('hidden','');}}controls();status('');}
+    function clearQuestion(){questionSerial++;answerBubble=null;voiceBubble=null;q('messages').replaceChildren();q('explanationContent').scrollTop=0;q('questionState').textContent='';q('questionBoard').hidden=true;clarificationBoard.clear();}
+    function dismissQuestion(){questionSerial++;haltVoice();asking=false;explanation.hide();if(manifest)media.currentTime=bookmark;controls();status('');}
     function timeline(){
       const duration=Number.isFinite(media.duration)?media.duration:manifest?.duration||0,at=Math.max(0,media.currentTime||0);
       q('elapsed').textContent=P.clock(at);q('duration').textContent=P.clock(duration);q('seek').max=String(duration||1);
@@ -112,7 +111,7 @@
       setIcon('askVoice',live.microphone||micStarting?'End voice chat':'Ask by voice',live.microphone||micStarting?'stop':'mic');setIcon('popupVoice',live.microphone||micStarting?'End voice chat':'Ask by voice',live.microphone||micStarting?'stop':'mic');q('popupVoice').setAttribute('aria-pressed',String(!!live.microphone));q('popupVoice').setAttribute('aria-busy',String(micStarting));
       setIcon('play',asking?'Resume video':!media.paused?'Pause video':media.currentTime>0&&!media.ended?'Resume video':'Play video',!asking&&!media.paused?'pause':'play');
       setIcon('full',full()?'Exit full screen':'Full screen',full()?'shrink':'full');
-      if(student){q('showChat').removeAttribute('aria-expanded');q('showChat').setAttribute('aria-pressed',String(asking));setIcon('showChat',asking?'Close question':'Ask a question','chat');}else q('showChat').setAttribute('aria-expanded',String(!q('chat').hidden));
+      q('showChat').setAttribute('aria-expanded',String(!q('chat').hidden));
       q('next').disabled=!ready||loading||headings.indexOf(selected)>=headings.length-1;
       q('next').title=q('next').disabled?'No next selected subtopic':'Next: '+headings[headings.indexOf(selected)+1];
       q('download').hidden=!ready;q('download').disabled=loading;q('retry').hidden=!failed;q('retry').disabled=loading;q('cancel').hidden=!working;q('cancel').disabled=loading;
@@ -173,7 +172,7 @@
       }catch(error){failure(error);}
     }
     function beginQuestion(kind='voice'){
-      if(!manifest)return false;if(!asking)bookmark=media.currentTime;media.pause();haltVoice();clearQuestion();asking=true;q('question').value='';if(!student)explanation.show();controls();return true;
+      if(!manifest)return false;if(!asking)bookmark=media.currentTime;media.pause();haltVoice();clearQuestion();asking=true;q('question').value='';explanation.show();controls();return true;
     }
     async function ask(text){
       text=text.trim();if(!text||!beginQuestion('text'))return;const own=questionSerial;voiceBubble=message('Your question',text);answerBubble=message('Explanation','');q('questionState').textContent='Preparing your explanation…';
@@ -182,7 +181,7 @@
     async function microphone(){
       if(live.microphone||micStarting){haltVoice();q('questionState').textContent='Voice chat ended. Your explanation stays here.';controls();return;}
       if(!beginQuestion('voice'))return;const own=questionSerial;voiceBubble=message('Your question','');answerBubble=message('Explanation','');micStarting=true;q('questionState').textContent='Opening microphone…';controls();
-      try{await live.listen(manifest.scope);}catch(error){if(own!==questionSerial||closed||!asking)return;haltVoice();q('questionState').textContent=error.name==='NotFoundError'?(student?'No microphone was found. Connect a microphone and try again.':'No microphone was found. Type your question below or connect a microphone.'):error.name==='NotAllowedError'?(student?'Microphone access was not allowed. Enable it for SciMentra and tap the microphone to retry.':'Microphone access was not allowed. Enable it for SciMentra or type your question below.'):error.message;if(student)status(q('questionState').textContent,'error');}finally{if(own===questionSerial&&!closed){micStarting=false;controls();}}
+      try{await live.listen(manifest.scope);}catch(error){if(own!==questionSerial||closed||!asking)return;haltVoice();q('questionState').textContent=error.name==='NotFoundError'?'No microphone was found. Type your question below or connect a microphone.':error.name==='NotAllowedError'?'Microphone access was not allowed. Enable it for SciMentra or type your question below.':error.message;if(student)status(q('questionState').textContent,'error');}finally{if(own===questionSerial&&!closed){micStarting=false;controls();}}
     }
     function openChat(){if(!beginQuestion('text'))return;q('questionState').textContent='Ask about the explanation at your paused position.';q('question').focus();}
     function restoreChat(){if(q('chat').parentElement!==overlay)overlay.append(q('chat'));q('chat').classList.remove('tm-video-floating-question');controls();}
@@ -212,7 +211,7 @@
     q('seek').onpointerdown=()=>{scrubbing=true;resumeAfterSeek=!media.paused&&!asking;media.pause();};q('seek').oninput=()=>seek(Number(q('seek').value));
     const finishSeek=()=>{if(!scrubbing)return;scrubbing=false;if(resumeAfterSeek)play();timeline();};q('seek').onchange=finishSeek;q('seek').onpointerup=finishSeek;q('seek').onpointercancel=finishSeek;
     q('send').onclick=()=>{const text=q('question').value;q('question').value='';ask(text);};q('question').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();q('send').click();}};
-    q('askVoice').onclick=q('popupVoice').onclick=microphone;q('showChat').onclick=student?()=>asking?dismissQuestion():microphone():openChat;q('closeChat').onclick=dismissQuestion;
+    q('askVoice').onclick=q('popupVoice').onclick=microphone;q('showChat').onclick=openChat;q('closeChat').onclick=dismissQuestion;
     q('download').onclick=async()=>{try{const permission=await call('/videos/'+active.id+'/play',{}),a=document.createElement('a');a.href=mediaURL(permission.token,true);a.download=active.title.replace(/[^a-z0-9]+/gi,'_')+'.webm';a.referrerPolicy='no-referrer';a.click();}catch(error){failure(error);}};
     q('retry').onclick=()=>jobAction('retry');q('cancel').onclick=()=>jobAction('cancel');q('refresh').onclick=()=>refreshLibrary(true).catch(error=>failure(error));q('saved').ontoggle=()=>{if(q('saved').open)refreshLibrary().catch(error=>failure(error));};
     media.onplay=()=>{if(asking)media.pause();controls();};media.onpause=controls;media.onended=controls;media.ontimeupdate=timeline;media.onloadedmetadata=timeline;media.onerror=()=>{if(media.getAttribute('src'))status('The saved video could not load. Open it again from My saved videos.','error');};
