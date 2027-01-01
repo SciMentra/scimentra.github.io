@@ -126,6 +126,20 @@ test('the question icon opens a spoken doubt at the current time, closes it and 
  await f.click('showChat');assert.equal(f.voice.microphone,false);assert.equal(f.q('video').paused,true);assert.equal(f.q('video').currentTime,84);assert.equal(f.q('showChat').getAttribute('aria-pressed'),'false');
  await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.q('video').currentTime,84);
 });
+test('My saved videos is visible below the student board and reopens an existing lesson without generation',async t=>{
+ const f=fixture({saved:true});t.after(()=>f.close());const saved=f.q('saved'),panel=f.q('shell').parentElement;
+ assert.equal(saved.parentElement,panel);assert.equal(saved.closest('.tm-tutor-compatibility'),null);assert.equal(saved.closest('[hidden]'),null);assert.equal(saved.querySelector('summary').textContent,'My saved videos');
+ const sections=[...panel.children];assert.ok(sections.indexOf(saved)>sections.indexOf(f.q('shell')));assert.ok(sections.indexOf(saved)<sections.indexOf(panel.querySelector('.tm-tutor-footer')));
+ saved.open=true;await saved.ontoggle();await settle();assert.match(f.q('library').textContent,new RegExp(headings[0]));
+ const reopen=()=>f.q('library').querySelector('button').onclick();await reopen();await settle();
+ assert.equal(f.q('topic').value,headings[0]);assert.ok(f.q('video').src.includes(f.row.id));assert.equal(f.q('video').paused,true);
+ await f.select(headings[1]);assert.equal(f.q('video').getAttribute('src'),null);await reopen();await settle();
+ assert.equal(f.q('topic').value,headings[0]);assert.ok(f.q('video').src.includes(f.row.id));assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,0,'Reopening saved lessons must not prepare or charge another generation');
+});
+test('opening the saved-video list without parent authorization explains how to reconnect and sends no library request',async t=>{
+ const f=fixture({connected:false});t.after(()=>f.close());f.q('saved').open=true;await f.q('saved').ontoggle();await settle();
+ assert.match(f.q('library').textContent,/Connect the parent’s Gemini account above/);assert.equal(f.calls.length,0);assert.equal(f.q('saved').closest('[hidden]'),null);
+});
 test('the Teacher Mentor timeline, 10-second arrows and next-subtopic control work on the student player',async t=>{
  const f=fixture({saved:true});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=42;
  await f.click('rewind');assert.equal(f.q('video').currentTime,32);await f.click('forward');assert.equal(f.q('video').currentTime,42);
@@ -147,7 +161,7 @@ test('microphone denial is visible without a text box and the student can retry 
 });
 test('disconnecting the parent discards an in-flight saved-video library response',async t=>{
  let release;const f=fixture({libraryCall:()=>new Promise(resolve=>{release=resolve;})});t.after(()=>f.close());const selecting=f.select();await settle();await f.connection(false);release({videos:[f.row]});await selecting;
- assert.equal(f.q('video').getAttribute('src'),null);assert.equal(f.q('library').textContent,'No videos saved in this account yet.');assert.equal(f.calls.some(x=>x.path.endsWith('/manifest')),false);
+ assert.equal(f.q('video').getAttribute('src'),null);assert.match(f.q('library').textContent,/Connect the parent’s Gemini account above/);assert.equal(f.calls.some(x=>x.path.endsWith('/manifest')),false);
 });
 test('the actual Gemini-only parent connection restores the existing chapter ticket and removes all Groq fields',async t=>{
  const f=fixture({realParent:true,savedTicket:true,saved:true,topics:[headings[0]]});t.after(()=>f.close());await settle();await settle();

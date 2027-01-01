@@ -110,8 +110,8 @@
     icon(q('cancel'),'Cancel video preparation','stop');stage.append(q('ring'),q('cancel'));
     const footer=element('footer','tm-tutor-footer');footer.textContent='Every Step Forward Counts · SciMentra';
     const hidden=element('div','tm-tutor-compatibility');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
-    for(const node of [...panel.children])if(![header,details,heading,shell,q('status')].includes(node))hidden.append(node);
-    panel.replaceChildren(header,details,topic,heading,shell,q('status'),q('note'),footer,hidden);q('note').className='tm-status';
+    for(const node of [...panel.children])if(![header,details,heading,shell,q('status'),q('saved')].includes(node))hidden.append(node);
+    panel.replaceChildren(header,details,topic,heading,shell,q('status'),q('note'),q('saved'),footer,hidden);q('note').className='tm-status';
     overlay.append(q('chat'));q('chat').hidden=true;
     return {update({ready,working,failed,playing,asking,selected}){
       shell.hidden=false;shell.dataset.playing=String(playing&&!asking);shell.dataset.started=String(ready);shell.classList.toggle('tm-controls-visible',!shell.classList.contains('tm-video-controls-hidden'));
@@ -126,7 +126,8 @@
     .tm-overlay .tm-classroom{display:flex;flex-direction:column;gap:14px;width:min(1040px,100%);padding:20px;background:#f2f6f7}
     .tm-overlay.tm-student-overlay{padding:0;background:#f2f6f7}
     .tm-overlay.tm-student-overlay .tm-classroom{width:100%;height:100%;min-height:0;overflow:auto;padding:0;border-radius:0}
-    .tm-classroom>.tm-parent-connection,.tm-classroom>.tm-topic,.tm-classroom>.tm-tutor-topic,.tm-classroom>.tm-student-shell,.tm-classroom>.tm-status{width:min(calc(100% - 32px),1000px);margin-inline:auto;flex-shrink:0}
+    .tm-classroom>.tm-parent-connection,.tm-classroom>.tm-topic,.tm-classroom>.tm-tutor-topic,.tm-classroom>.tm-student-shell,.tm-classroom>.tm-video-saved,.tm-classroom>.tm-status{width:min(calc(100% - 32px),1000px);margin-inline:auto;flex-shrink:0}
+    .tm-classroom>.tm-video-saved{margin:0 auto}.tm-player-expanded .tm-classroom>.tm-video-saved{display:none}
     .tm-classroom [hidden],.tm-tutor-compatibility,.tm-classroom .tm-fullcaption{display:none!important}
     .tm-overlay.tm-student-overlay{background:#f2f6f7}
     /* The hosting page styles every header with a blue gradient. Do not inherit it in the student player. */
