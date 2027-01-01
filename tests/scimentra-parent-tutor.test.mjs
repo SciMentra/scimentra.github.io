@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../backend/teacher-mentor/worker.mjs';
 import '../scimentra-parent-tutor.js';
 import {parentTutorManage,tutorIdentity,tutorRun,tutorBody} from '../backend/teacher-mentor/parent-tutor.mjs';
+import {geminiTestKey,geminiFetcher} from './helpers/parent-gemini-fixture.mjs';
 import {saveParentKey} from '../backend/teacher-mentor/parent-connection.mjs';
 const scope={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Introduction to Algebra',subtopic:'Simple Equations',language:'English'},uid='parent-one';
 const creds={accountId:'a'.repeat(32),apiToken:'test_parent_scoped_token_123456'},consent={guardianConsent:true,costConsent:true};
@@ -179,13 +180,12 @@ test('an incomplete streamed JSON section gets one bounded repair without losing
   const saved=await s.run('lesson',scope,{fetcher});assert.equal(repaired,1);assert.equal(saved.lesson.stages.length,8);
 });
 test('connection saves the encrypted parent credential only after text and male voice probes both pass',async()=>{
-  const f=fixture(),result=await f.manage('/parent/tutor/connect',{...creds,...consent});
-  assert.equal(result.connected,true);assert.equal(f.calls.length,2);assert.equal(f.rows.get(uid).provider,'cloudflare-workers-ai');
-  assert.doesNotMatch(JSON.stringify(f.rows.get(uid)),new RegExp(creds.apiToken));
+  const f=fixture(),calls=[],result=await f.manage('/parent/tutor/connect',{apiKey:geminiTestKey,...consent},{fetcher:geminiFetcher(calls)});
+  assert.equal(result.connected,true);assert.equal(calls.length,2);assert.equal(f.rows.get(uid).provider,'gemini');
+  assert.doesNotMatch(JSON.stringify(f.rows.get(uid)),new RegExp(geminiTestKey));
 });
-test('native JSON-mode objects support both the connection probe and the exact clarification answer',async()=>{
+test('legacy saved classes accept native JSON-mode objects for clarification',async()=>{
   const f=fixture(),fetcher=async(url,init)=>{const response=await f.fetcher(url,init);if(!url.includes('/ai/run/@cf/meta/'))return response;const value=await response.json();value.result.response=JSON.parse(value.result.response);return Response.json(value);};
-  const connected=await f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher});assert.equal(connected.connected,true);
   const s=await f.start(),saved=await s.run('lesson',scope,{fetcher}),reply=await s.run('question',{id:saved.id,question:'Why subtract five?',step:1},{fetcher});
   assert.equal(reply.question,'Why subtract five?');assert.equal(reply.answer,'Subtract five from both sides to preserve equality.');
   await s.run('voice',{id:reply.id,kind:'answer',text:reply.answer});
@@ -213,11 +213,11 @@ test('the classroom revision does not reuse an earlier saved summary',async()=>{
 test('connection rejects redirects without forwarding credentials and reports safe transport failures without saving the key',async()=>{
   const f=fixture(),calls=[];
   for(const status of [301,302,303,307,308]){
-    await assert.rejects(f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher:async(url,init)=>{calls.push(url);assert.equal(init.redirect,'manual');return new Response(null,{status,headers:{Location:'https://untrusted.invalid/collect'}});}}),e=>e.status===502&&/unexpected redirect/.test(e.message));
+    await assert.rejects(f.manage('/parent/tutor/connect',{apiKey:geminiTestKey,...consent},{fetcher:async(url,init)=>{calls.push(url);assert.equal(init.redirect,'manual');return new Response(null,{status,headers:{Location:'https://untrusted.invalid/collect'}});}}),e=>e.status===502&&/unexpected redirect/.test(e.message));
   }
-  assert.equal(calls.length,5);assert.ok(calls.every(url=>url.startsWith('https://api.cloudflare.com/')));assert.equal(f.rows.size,0);
-  await assert.rejects(f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher:async()=>{throw new TypeError('Transport error '+creds.apiToken);}}),e=>e.status===503&&!e.message.includes(creds.apiToken)&&/could not be reached/.test(e.message));
-  await assert.rejects(f.manage('/parent/tutor/connect',{...creds,...consent},{fetcher:async()=>{throw Object.assign(new Error('Timeout'),{name:'TimeoutError'});}}),e=>e.status===504&&/did not respond in time/.test(e.message));
+  assert.equal(calls.length,5);assert.ok(calls.every(url=>url.startsWith('https://generativelanguage.googleapis.com/')));assert.equal(f.rows.size,0);
+  await assert.rejects(f.manage('/parent/tutor/connect',{apiKey:geminiTestKey,...consent},{fetcher:async()=>{throw new TypeError('Transport error '+geminiTestKey);}}),e=>e.status===503&&!e.message.includes(geminiTestKey)&&/could not/.test(e.message));
+  await assert.rejects(f.manage('/parent/tutor/connect',{apiKey:geminiTestKey,...consent},{fetcher:async()=>{throw Object.assign(new Error('Timeout'),{name:'TimeoutError'});}}),e=>e.status===503&&/time limit/.test(e.message));
   assert.equal(f.rows.size,0);
 });
 test('questions use the authorised paused lesson and bounded previous clarification; narration and replies use the same cached male voice',async()=>{
@@ -340,3 +340,4 @@ test('a lost final response recovers the completed preparation, not an older sav
   const progress=await s.step('lesson',{...scope,preparationId:fresh.preparationId,startOnly:true});
   assert.equal(progress.preparing,true);assert.equal(progress.preparationId,fresh.preparationId);
 });
+
