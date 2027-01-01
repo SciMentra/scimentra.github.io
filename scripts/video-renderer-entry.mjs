@@ -33,7 +33,7 @@ window.SciMentraRenderVideo=async({manifest,audioURL,progress=async()=>{},saveCh
         const fraction=P.frameProgress(at.frame,at.seconds,at.frame.duration);if(at.frame.legacy)board.paint(fraction);else board.paintTargets(at.frame.completed,at.frame.targets,fraction);
         const source=new XMLSerializer().serializeToString(svg),url=URL.createObjectURL(new Blob([source],{type:'image/svg+xml'})),image=new Image();
         try{image.src=url;await image.decode();ctx.fillStyle='#14352a';ctx.fillRect(0,0,1920,1080);ctx.drawImage(image,0,0,1920,1080);}finally{URL.revokeObjectURL(url);}
-        const caption=P.captionAt(P.captionCues(section.text),time-section.start,section.duration);
+        const caption=manifest.captions===false?'':P.captionAt(P.captionCues(section.text),time-section.start,section.duration);
         if(caption){ctx.font='500 29px system-ui, sans-serif';const width=Math.min(1700,ctx.measureText(caption).width+40);ctx.fillStyle='#081b16';ctx.fillRect((1920-width)/2,974,width,53);ctx.fillStyle='white';ctx.textAlign='center';ctx.fillText(caption,960,1009,1660);ctx.textAlign='start';}
         await video.add(time,Math.min(1/12,manifest.duration-time));
         if(frame%48===0)await progress('rendering',Math.min(time,manifest.duration),manifest.duration);
@@ -50,3 +50,4 @@ window.SciMentraRenderVideo=async({manifest,audioURL,progress=async()=>{},saveCh
     return {...details,bytes:bytes.length};
   }catch(error){await output.cancel().catch(()=>{});throw error;}
 };
+

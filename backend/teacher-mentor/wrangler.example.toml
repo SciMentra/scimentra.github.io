@@ -7,6 +7,7 @@ keep_vars = true
 
 [vars]
 PARENT_TUTOR_ENABLED = "1"
+PARENT_TUTOR_MODE = "gemini-video"
 ALLOWED_ORIGINS = "https://scimentra.github.io"
 FIREBASE_PROJECT_ID = "stpatricks-questionbank"
 TEACHER_FIREBASE_PROJECT_ID = "scimentra-teacher-mentor"

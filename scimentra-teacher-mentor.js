@@ -65,5 +65,6 @@
   `;document.head.appendChild(playerStyle);
   global.SciMentraPreparedMentor = Object.freeze({prepared});
   global.SciMentraTeacherMentor = Object.freeze({ open: (...args) => {if (!global.SciMentraSavedVideoUI) throw Error("Refresh the page to load Teacher Mentor."); return global.SciMentraSavedVideoUI.open(...args);} });
-  global.SciMentraPersonalTutor = Object.freeze({open: (context,chosen,topic,profile={})=>{if(!global.SciMentraMentorUI)throw Error('Refresh the page to load Personal Tutor.');return global.SciMentraMentorUI.open(context,chosen,topic,{displayName:profile.displayName,schoolName:profile.schoolName,role:'student'});} });
+  global.SciMentraPersonalTutor = Object.freeze({open: (context,chosen,topic,profile={})=>{if(!global.SciMentraSavedVideoUI||!global.SciMentraPersonalPlayer?.mountSavedVideo||!global.SciMentraParentTutor)throw Error('Refresh the page to load Personal Tutor.');return global.SciMentraSavedVideoUI.open(context,chosen,topic,{displayName:profile.displayName,schoolName:profile.schoolName,role:'student'});} });
 })(window);
+

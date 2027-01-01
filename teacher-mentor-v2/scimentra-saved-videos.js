@@ -24,10 +24,11 @@
   const iconButton=(name,label,shape,extra='')=>'<button type="button" class="tm-icon" data-v="'+name+'" aria-label="'+label+'" title="'+label+'" '+extra+'>'+icon(shape)+'</button>';
 
   function open(context,chosen,topic,profile={}){
+    const student=profile.role==='student';
     const previous=current?.({reuseHistory:true}),C=global.SciMentraMentorContract,G=global.SciMentraGeminiConnection,D=global.SciMentraSelect,P=global.SciMentraLessonPlayer;
     const headings=[...new Set((chosen?.length?chosen:[topic]).map(x=>String(x||'').trim()).filter(Boolean))];
     if(!headings.length)throw Error('Select a chapter subtopic first.');C.scope({...context,subtopic:headings[0]});
-    const overlay=document.createElement('div');overlay.className='tm-overlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Teacher Mentor');
+    const overlay=document.createElement('div');overlay.className='tm-overlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label',student?'Personal Tutor':'Teacher Mentor');
     const boardNames=`<svg x="42" y="8" width="422" height="35" overflow="hidden"><text data-v="boardSchool" y="22">SciMentra</text></svg><svg x="496" y="8" width="422" height="35" overflow="hidden"><text data-v="boardTeacher" x="422" y="22" text-anchor="end"></text></svg>`;
     overlay.innerHTML=`<section class="tm-panel tm-video-panel">
       <div class="tm-video-header">${iconButton('back','Back to Teacher Tools','back')}<div class="tm-video-name" role="heading" aria-level="2">Teacher Mentor</div><span aria-hidden="true"></span></div><p class="tm-video-greeting" data-v="greeting"></p>
@@ -48,22 +49,25 @@
       <details class="tm-video-saved" data-v="saved"><summary>My saved videos</summary><div class="tm-video-library-actions">${iconButton('refresh','Refresh saved videos','refresh')}</div><div data-v="library"></div></details>
     </section>`;
     document.body.appendChild(overlay);
-    const q=name=>overlay.querySelector('[data-v="'+name+'"]'),media=q('video'),oldFocus=document.activeElement,oldOverflow=document.body.style.overflow;
+    const refs=new Map([...overlay.querySelectorAll('[data-v]')].map(node=>[node.dataset.v,node]));
+    const q=name=>refs.get(name),media=q('video'),oldFocus=document.activeElement,oldOverflow=document.body.style.overflow;
     document.body.style.overflow='hidden';
     const boardSchool=String(profile.signedInSchoolName||'').trim()||'SciMentra';
     const boardTeacher=String(profile.displayName||'').trim();
     for(const node of overlay.querySelectorAll('[data-v="boardSchool"]'))node.textContent=boardSchool;
+    if(student)for(const node of overlay.querySelectorAll('[data-v="boardSchool"]'))node.textContent=String(profile.schoolName||'').trim()||'SciMentra';
     for(const node of overlay.querySelectorAll('[data-v="boardTeacher"]'))node.textContent=boardTeacher;
     for(const name of headings){const option=document.createElement('option');option.value=option.textContent=name;q('topic').appendChild(option);}D.enhance(overlay);
+    const studentLayout=student?global.SciMentraPersonalPlayer.mountSavedVideo(overlay,q):null;
     for(const [name,value] of [['School',profile.schoolName],['Class',context.className],['Subject',context.subject],['Chapter',context.chapter]])if(value){const p=document.createElement('p');p.textContent=name+': '+value;q('context').appendChild(p);}
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));
     q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-    let closed=false,selected='',active=null,manifest=null,permit=null,library=[],poll=null,epoch=0,loading=false,asking=false,bookmark=0,answerBubble=null,voiceBubble=null,owner=G.uid(),navigation,questionSerial=0,lastClarification=null;
-    let statusKind='',pollFailures=0,libraryRequest=null,libraryUpdated=0,micStarting=false,scrubbing=false,resumeAfterSeek=false,controlsTimer=null,voiceUpdate=false;
-    const call=(path,data,method='POST')=>G.call(path,data,profile,method);
+    let closed=false,selected='',active=null,manifest=null,permit=null,library=[],poll=null,epoch=0,loading=false,asking=false,bookmark=0,answerBubble=null,voiceBubble=null,owner=student?'parent':G.uid(),navigation,questionSerial=0,lastClarification=null,parentTutor=null;
+    let statusKind='',pollFailures=0,libraryRequest=null,libraryUpdated=0,micStarting=false,scrubbing=false,resumeAfterSeek=false,controlsTimer=null,voiceUpdate=false,connectionEpoch=0;
+    const call=(path,data,method='POST')=>student?parentTutor.videoCall(path,data,method):G.call(path,data,profile,method);
     const scope=()=>C.scope({...context,subtopic:selected,language:q('language').value,duration:'complete'});
     const full=()=>fullscreen.active;
-    function revealControls(){clearTimeout(controlsTimer);q('shell').classList.remove('tm-video-controls-hidden');if(full()&&!media.paused&&!asking&&!scrubbing&&!micStarting&&!live.microphone&&q('chat').hidden)controlsTimer=setTimeout(()=>{if(closed||media.paused||asking||scrubbing||live.microphone||q('shell').querySelector(':focus-visible'))return;q('shell').classList.add('tm-video-controls-hidden');},2800);}
+    function revealControls(){clearTimeout(controlsTimer);q('shell').classList.remove('tm-video-controls-hidden');q('shell').classList.add('tm-controls-visible');if(full()&&!media.paused&&!asking&&!scrubbing&&!micStarting&&!live.microphone&&q('chat').hidden)controlsTimer=setTimeout(()=>{if(closed||media.paused||asking||scrubbing||live.microphone||q('shell').querySelector(':focus-visible'))return;q('shell').classList.add('tm-video-controls-hidden');q('shell').classList.remove('tm-controls-visible');},2800);}
     function status(text,kind='info'){if(closed)return;statusKind=kind;q('status').textContent=text||'';q('status').hidden=!text;q('status').dataset.kind=kind;}
     function recovered(){if(statusKind==='network')status('');pollFailures=0;}
     function failure(error,background=false){
@@ -75,23 +79,24 @@
     const board=global.SciMentraChalkBoard.create(q('board'));
     const questionSVG=q('board').cloneNode(true);questionSVG.removeAttribute('data-v');questionSVG.removeAttribute('hidden');questionSVG.setAttribute('aria-label','Clarification board');q('questionBoard').append(questionSVG);
     const clarificationBoard=global.SciMentraChalkBoard.create(questionSVG);
+    if(student){questionSVG.classList.add('tm-student-clarification');questionSVG.setAttribute('hidden','');q('shell').querySelector('.tm-tutor-stage').append(questionSVG);}
     const explanation=global.SciMentraExplanationPopup.mount(q('chat'),{closeButton:q('closeChat'),content:q('explanationContent'),onDismiss:()=>dismissQuestion()});
     const live=new global.SciMentraLiveAudio.LiveAudio({
-      requestToken:value=>call('/live-token',{...value,subtopics:headings,...(active&&manifest?{videoContext:{id:active.id,seconds:bookmark}}:{}),...(lastClarification?.id===active?.id?{previousClarification:{question:lastClarification.question,answer:lastClarification.answer}}:{})}),getOwner:()=>G.uid(),
+      requestToken:value=>call('/live-token',{...value,subtopics:headings,...(active&&manifest?{videoContext:{id:active.id,seconds:bookmark}}:{}),...(lastClarification?.id===active?.id?{previousClarification:{question:lastClarification.question,answer:lastClarification.answer}}:{})}),getOwner:()=>student?'parent:'+connectionEpoch:G.uid(),
       onTranscript:text=>{if(!asking||closed)return;if(!answerBubble)answerBubble=message('Explanation','');answerBubble.textContent+=text;q('questionState').textContent='Explaining…';},
       onInputStart:()=>{if(!asking||closed)return;if(voiceBubble?.textContent||answerBubble?.textContent){rememberClarification();clearQuestion();}if(!voiceBubble)voiceBubble=message('Your question','');if(!answerBubble)answerBubble=message('Explanation','');q('questionState').textContent='Listening…';},
       onInputTranscript:text=>{if(!asking||closed)return;if(!voiceBubble)voiceBubble=message('Your question','');voiceBubble.textContent+=text;},
-      onBoard:async stage=>{if(!asking||closed)return;clarificationBoard.prepare(stage);clarificationBoard.finish();questionSVG.querySelector('[data-tm=heading]').textContent=stage.heading;questionSVG.querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;q('questionBoard').hidden=false;q('questionBoard').open=true;controls();},
+      onBoard:async stage=>{if(!asking||closed)return;clarificationBoard.prepare(stage);clarificationBoard.finish();questionSVG.querySelector('[data-tm=heading]').textContent=stage.heading;questionSVG.querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;if(student){media.hidden=true;q('board').setAttribute('hidden','');questionSVG.removeAttribute('hidden');}else{q('questionBoard').hidden=false;q('questionBoard').open=true;}controls();},
       onSelectTopic:number=>{if(headings[number-1]){q('topic').value=headings[number-1];select();}},
-      onMicrophoneChange:()=>{micStarting=false;controls();},onState:text=>{if(asking&&!closed)q('questionState').textContent=text;},onError:error=>{if(!closed&&asking&&!error.cancelled){haltVoice();q('questionState').textContent=error.message;controls();}},
+      onMicrophoneChange:()=>{micStarting=false;controls();},onState:text=>{if(asking&&!closed)q('questionState').textContent=text;},onError:error=>{if(!closed&&asking&&!error.cancelled){haltVoice();q('questionState').textContent=error.message;if(student)status(error.message,'error');controls();}},
       onConversationEnd:()=>{if(closed||!asking)return;rememberClarification();q('questionState').textContent=live.microphone?'Listening for your next question. Close to return to your class.':'Ask another question, or close to return to your class.';controls();},
       onInterruption:()=>{if(asking)q('questionState').textContent='Listening to your next question…';}
     });
     const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell:q('shell'),onChange:()=>{if(!closed){restoreChat();revealControls();}}});
     function rememberClarification(){if(active&&voiceBubble?.textContent&&answerBubble?.textContent)lastClarification={id:active.id,question:voiceBubble.textContent.slice(0,1500),answer:answerBubble.textContent.slice(0,6000)};}
     function message(who,text){const row=document.createElement('p'),name=document.createElement('strong'),body=document.createElement('span');name.textContent=who;body.textContent=text;body.className='tm-transcript-text';body.dataset.placeholder=who==='Your question'?'Your spoken question will appear here…':'Your explanation will appear here…';row.append(name,body);q('messages').appendChild(row);return body;}
-    function clearQuestion(){questionSerial++;answerBubble=null;voiceBubble=null;q('messages').replaceChildren();q('explanationContent').scrollTop=0;q('questionState').textContent='';q('questionBoard').hidden=true;clarificationBoard.clear();}
-    function dismissQuestion(){questionSerial++;haltVoice();asking=false;explanation.hide();if(manifest)media.currentTime=bookmark;controls();status('');}
+    function clearQuestion(){questionSerial++;answerBubble=null;voiceBubble=null;q('messages').replaceChildren();q('explanationContent').scrollTop=0;q('questionState').textContent='';q('questionBoard').hidden=true;if(student)questionSVG.setAttribute('hidden','');clarificationBoard.clear();}
+    function dismissQuestion(){questionSerial++;haltVoice();asking=false;explanation.hide();if(manifest){media.currentTime=bookmark;if(student){questionSVG.setAttribute('hidden','');media.hidden=false;q('board').setAttribute('hidden','');}}controls();status('');}
     function timeline(){
       const duration=Number.isFinite(media.duration)?media.duration:manifest?.duration||0,at=Math.max(0,media.currentTime||0);
       q('elapsed').textContent=P.clock(at);q('duration').textContent=P.clock(duration);q('seek').max=String(duration||1);
@@ -117,6 +122,7 @@
       q('title').textContent=active?.title||selected||'Choose a subtopic';
       q('note').textContent=working?(active.message||'Creating your video…'):active?.status==='ready'?(voiceUpdate?'Saved in your account · Slower teacher voice available':'Saved in your account'):active?.message||'Create the complete class, then play it here.';
       q('language').disabled=loading||working;q('topic').disabled=loading;D.sync(overlay);timeline();revealControls();
+      if(student){q('play').disabled=loading||!!working||!selected;studentLayout.update({ready,working,failed,playing:!media.paused,asking,selected});}
     }
     function haltVoice(){live.stop();micStarting=false;q('caption').textContent='';}
     function reset(){epoch++;clearTimeout(poll);poll=null;loading=false;media.pause();media.removeAttribute('src');media.load();haltVoice();asking=false;manifest=null;permit=null;active=null;voiceUpdate=false;pollFailures=0;q('board').removeAttribute('hidden');media.hidden=true;board.clear();lastClarification=null;clearQuestion();explanation.hide();restoreChat();status('');controls();}
@@ -132,7 +138,7 @@
         loading=true;controls();
         try{
           const [saved,permission]=await Promise.all([call('/videos/'+row.id+'/manifest',null,'GET'),call('/videos/'+row.id+'/play',{})]);
-          if(closed||own!==epoch||active?.id!==row.id)return;C.validate(saved.manifest.lesson,saved.manifest.scope);manifest=saved.manifest;voiceUpdate=!!saved.currentVoice&&manifest.voice?.revision!==saved.currentVoice.revision;permit=permission;media.defaultPlaybackRate=voiceUpdate ? .85 : 1;media.playbackRate=media.defaultPlaybackRate;media.preservesPitch=true;media.src=mediaURL(permission.token);const first=manifest.lesson.stages[0];board.prepare(first);board.finish();q('board').querySelector('[data-tm=heading]').textContent=first.heading;q('board').querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;media.hidden=true;q('board').removeAttribute('hidden');status('');
+          if(closed||own!==epoch||active?.id!==row.id)return;C.validate(saved.manifest.lesson,saved.manifest.scope);manifest=saved.manifest;voiceUpdate=!student&&!!saved.currentVoice&&manifest.voice?.revision!==saved.currentVoice.revision;permit=permission;media.defaultPlaybackRate=voiceUpdate ? .85 : 1;media.playbackRate=media.defaultPlaybackRate;media.preservesPitch=true;media.src=mediaURL(permission.token);const first=manifest.lesson.stages[0];board.prepare(first);board.finish();q('board').querySelector('[data-tm=heading]').textContent=first.heading;q('board').querySelector('[data-tm=count]').textContent=manifest.scope.subtopic;media.hidden=true;q('board').removeAttribute('hidden');status('');
         }finally{if(!closed&&own===epoch){loading=false;controls();}}
       }else if(!['failed','cancelled'].includes(row.status))schedulePoll(row.id,own);
     }
@@ -144,10 +150,16 @@
       },delay);
     }
     async function create(){
-      if(!selected||loading)return;const regenerate=active?.status==='ready',own=++epoch;clearTimeout(poll);media.pause();haltVoice();loading=true;manifest=null;permit=null;asking=false;q('chat').hidden=true;controls();status('');
-      try{const row=await call('/videos',{...scope(),regenerate,requestId:crypto.randomUUID(),...(voiceUpdate&&active?.id?{reuseVideo:active.id}:{})});if(closed||own!==epoch)return;active=row;library=[row,...library.filter(x=>x.id!==row.id)];renderLibrary();await openJob(row);}catch(error){if(!closed&&own===epoch)failure(error);}finally{if(!closed&&own===epoch){loading=false;controls();}}
+      if(closed||!selected||loading)return;const regenerate=active?.status==='ready',own=++epoch;loading=true;controls();
+      try{
+        if(student&&!parentTutor.ready&&!await parentTutor.authorize())return;
+        if(closed||own!==epoch)return;
+        clearTimeout(poll);media.pause();haltVoice();manifest=null;permit=null;asking=false;q('chat').hidden=true;controls();status('');
+        const row=await call('/videos',{...scope(),regenerate,requestId:crypto.randomUUID(),...(voiceUpdate&&active?.id?{reuseVideo:active.id}:{})});if(closed||own!==epoch)return;active=row;library=[row,...library.filter(x=>x.id!==row.id)];renderLibrary();await openJob(row);
+      }catch(error){if(!closed&&own===epoch)failure(error);}finally{if(!closed&&own===epoch){loading=false;controls();}}
     }
     async function play(){
+      if(student&&!manifest){if(active&&['failed','cancelled'].includes(active.status))return jobAction('retry');return create();}
       if(!manifest||!permit)return;
       if(asking){dismissQuestion();}
       else if(!media.paused){media.pause();return;}
@@ -161,7 +173,7 @@
       }catch(error){failure(error);}
     }
     function beginQuestion(kind='voice'){
-      if(!manifest)return false;if(!asking)bookmark=media.currentTime;media.pause();haltVoice();clearQuestion();asking=true;q('question').value='';explanation.show();controls();return true;
+      if(!manifest)return false;if(!asking)bookmark=media.currentTime;media.pause();haltVoice();clearQuestion();asking=true;q('question').value='';if(!student)explanation.show();controls();return true;
     }
     async function ask(text){
       text=text.trim();if(!text||!beginQuestion('text'))return;const own=questionSerial;voiceBubble=message('Your question',text);answerBubble=message('Explanation','');q('questionState').textContent='Preparing your explanation…';
@@ -170,7 +182,7 @@
     async function microphone(){
       if(live.microphone||micStarting){haltVoice();q('questionState').textContent='Voice chat ended. Your explanation stays here.';controls();return;}
       if(!beginQuestion('voice'))return;const own=questionSerial;voiceBubble=message('Your question','');answerBubble=message('Explanation','');micStarting=true;q('questionState').textContent='Opening microphone…';controls();
-      try{await live.listen(manifest.scope);}catch(error){if(own!==questionSerial||closed||!asking)return;haltVoice();q('questionState').textContent=error.name==='NotFoundError'?'No microphone was found. Type your question below or connect a microphone.':error.name==='NotAllowedError'?'Microphone access was not allowed. Enable it for SciMentra or type your question below.':error.message;}finally{if(own===questionSerial&&!closed){micStarting=false;controls();}}
+      try{await live.listen(manifest.scope);}catch(error){if(own!==questionSerial||closed||!asking)return;haltVoice();q('questionState').textContent=error.name==='NotFoundError'?(student?'No microphone was found. Connect a microphone and try again.':'No microphone was found. Type your question below or connect a microphone.'):error.name==='NotAllowedError'?(student?'Microphone access was not allowed. Enable it for SciMentra and tap the microphone to retry.':'Microphone access was not allowed. Enable it for SciMentra or type your question below.'):error.message;if(student)status(q('questionState').textContent,'error');}finally{if(own===questionSerial&&!closed){micStarting=false;controls();}}
     }
     function openChat(){if(!beginQuestion('text'))return;q('questionState').textContent='Ask about the explanation at your paused position.';q('question').focus();}
     function restoreChat(){if(q('chat').parentElement!==overlay)overlay.append(q('chat'));q('chat').classList.remove('tm-video-floating-question');controls();}
@@ -184,16 +196,17 @@
       }
     }
     async function refreshLibrary(force=false){
+      if(student&&!parentTutor?.ready){library=[];return;}
       if(!force&&libraryUpdated&&Date.now()-libraryUpdated<10000)return;
       if(libraryRequest)return libraryRequest;
-      const uid=G.uid();const request=(async()=>{const result=await call('/videos',null,'GET');if(closed||uid!==G.uid())return;library=result.videos||[];libraryUpdated=Date.now();recovered();renderLibrary();})();libraryRequest=request;
+      const uid=student?'parent':G.uid(),connection=connectionEpoch;const request=(async()=>{const result=await call('/videos',null,'GET');if(closed||connection!==connectionEpoch||student&&!parentTutor.ready||!student&&uid!==G.uid())return;library=result.videos||[];libraryUpdated=Date.now();recovered();renderLibrary();})();libraryRequest=request;
       try{await request;}finally{if(libraryRequest===request)libraryRequest=null;}
     }
     async function jobAction(action){if(!active||loading)return;const own=epoch,id=active.id;loading=true;controls();try{const row=await call('/videos/'+id+'/'+action,{});if(closed||own!==epoch)return;active=row;status('');controls();if(action==='cancel')clearTimeout(poll);else schedulePoll(id,own,1000);}catch(error){if(own===epoch)failure(error);}finally{if(!closed&&own===epoch){loading=false;controls();}}}
     function reconnect(){if(closed||document.visibilityState==='hidden')return;if(active&&!['ready','failed','cancelled'].includes(active.status))schedulePoll(active.id,epoch,100);else refreshLibrary(true).catch(error=>failure(error));}
 
     q('topic').onchange=select;q('language').onchange=()=>{if(selected)select();};q('create').onclick=q('recreate').onclick=q('upgrade').onclick=create;q('play').onclick=play;
-    q('rewind').onclick=()=>seek(media.currentTime-10);q('forward').onclick=()=>seek(media.currentTime+10);
+    q('rewind').onclick=()=>seek(media.currentTime-10);q('forward').onclick=()=>seek(media.currentTime+(student?60:10));
     q('next').onclick=()=>{const next=headings[headings.indexOf(selected)+1];if(next){q('topic').value=next;select();}};
     q('seek').onpointerdown=()=>{scrubbing=true;resumeAfterSeek=!media.paused&&!asking;media.pause();};q('seek').oninput=()=>seek(Number(q('seek').value));
     const finishSeek=()=>{if(!scrubbing)return;scrubbing=false;if(resumeAfterSeek)play();timeline();};q('seek').onchange=finishSeek;q('seek').onpointerup=finishSeek;q('seek').onpointercancel=finishSeek;
@@ -205,12 +218,16 @@
     q('full').onclick=()=>fullscreen.toggle();q('shell').addEventListener('pointerdown',revealControls);q('shell').addEventListener('pointermove',event=>{if(event.pointerType==='mouse')revealControls();});q('shell').addEventListener('focusin',revealControls);
     q('connection').addEventListener('gemini-identity',event=>{if(closed)return;if(owner!==event.detail.uid){owner=event.detail.uid;libraryRequest=null;libraryUpdated=0;reset();library=[];renderLibrary();}if(owner&&owner!=='local')refreshLibrary().then(()=>{if(selected&&!active){const row=library.find(matches);if(row)openJob(row).catch(error=>failure(error));}}).catch(error=>failure(error));else{q('connectionLabel').textContent='Connect Gemini';q('connectionDot').dataset.connected='false';}});
     q('connection').addEventListener('gemini-connection',event=>{if(closed)return;q('connectionDetails').open=!event.detail.connected;q('connectionLabel').textContent=event.detail.connected?'Gemini connected':'Connect Gemini';q('connectionDot').dataset.connected=String(event.detail.connected);});
-    const unmount=G.mount(q('connection'),profile);
+    let unmount;
+    if(student){
+      parentTutor=global.SciMentraParentTutor.mount({overlay,q,live,context,headings,connectionOnly:true,onPause:()=>media.pause(),onChange:ready=>{if(closed)return;connectionEpoch++;libraryRequest=null;libraryUpdated=0;if(!ready){library=[];renderLibrary();reset();}else{const own=epoch;refreshLibrary(true).then(()=>{if(!closed&&own===epoch&&selected&&!active){const row=library.find(matches);if(row)openJob(row).catch(error=>failure(error));}}).catch(error=>{if(!closed&&own===epoch)failure(error);});}}});
+      unmount=()=>parentTutor.destroy();
+    }else unmount=G.mount(q('connection'),profile);
     function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;epoch++;clearTimeout(poll);clearTimeout(controlsTimer);media.pause();media.removeAttribute('src');media.load();live.close().catch(()=>{});unmount();explanation.destroy();clarificationBoard.stop();board.stop();D.dispose(overlay);fullscreen.destroy();document.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',reconnect);global.removeEventListener('online',reconnect);global.removeEventListener('pagehide',pagehide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
-    function keyboard(event){if(explanation.visible)return;if(full())revealControls();if(event.key==='Escape'&&!document.fullscreenElement){if(full()){fullscreen.exit();restoreChat();}else close();}if(event.key==='Tab'){const root=full()?q('shell'):overlay,nodes=[...root.querySelectorAll('button,textarea,input,[tabindex="0"],summary')].filter(e=>!e.disabled&&e.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
+    function keyboard(event){if(student&&asking&&event.key==='Escape'){event.preventDefault();dismissQuestion();return;}if(explanation.visible)return;if(full())revealControls();if(event.key==='Escape'&&!document.fullscreenElement){if(full()){fullscreen.exit();restoreChat();}else close();}if(event.key==='Tab'){const root=full()?q('shell'):overlay,nodes=[...root.querySelectorAll('button,textarea,input,[tabindex="0"],summary')].filter(e=>!e.disabled&&e.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
     function pagehide(){close({fromBack:true});}
-    navigation=new P.ModalHistory(global,()=>{if(explanation.visible){dismissQuestion();navigation.rearm();}else if(full()){fullscreen.exit();restoreChat();navigation.rearm();}else close({fromBack:true});},previous?.history);current=close;q('back').onclick=()=>close();document.addEventListener('keydown',keyboard);document.addEventListener('visibilitychange',reconnect);global.addEventListener('online',reconnect);global.addEventListener('pagehide',pagehide);
-    controls();if(topic&&headings.includes(topic)){q('topic').value=topic;select();}else q('back').focus();return true;
+    navigation=new P.ModalHistory(global,()=>{if(explanation.visible||student&&asking){dismissQuestion();navigation.rearm();}else if(full()){fullscreen.exit();restoreChat();navigation.rearm();}else close({fromBack:true});},previous?.history);current=close;q('back').onclick=()=>close();document.addEventListener('keydown',keyboard);document.addEventListener('visibilitychange',reconnect);global.addEventListener('online',reconnect);global.addEventListener('pagehide',pagehide);
+    controls();if(topic&&headings.includes(topic)||student&&headings.length===1){q('topic').value=topic||headings[0];select();}else q('back').focus();return true;
   }
   const style=document.createElement('style');style.textContent=`
   .tm-video-panel,.tm-video-panel *{box-sizing:border-box}
@@ -254,3 +271,4 @@
   `;
   document.head.appendChild(style);global.SciMentraSavedVideoUI=Object.freeze({open});
 })(window);
+
