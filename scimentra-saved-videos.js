@@ -188,6 +188,7 @@
     function restoreChat(){if(q('chat').parentElement!==overlay)overlay.append(q('chat'));q('chat').classList.remove('tm-video-floating-question');controls();}
     function seek(seconds){if(!manifest)return;if(asking)dismissQuestion();media.currentTime=Math.max(0,Math.min(media.duration||manifest.duration,seconds));controls();}
     function renderLibrary(){
+      if(student&&!parentTutor?.ready){q('library').textContent='Connect the parent’s Gemini account above to see saved videos for this chapter.';return;}
       q('library').replaceChildren();if(!library.length){q('library').textContent='No videos saved in this account yet.';return;}
       for(const row of library){
         const div=document.createElement('div');div.className='tm-video-saved-row';const text=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('p');title.textContent=row.title;detail.textContent=[row.scope.className,row.scope.chapter,row.status==='ready'?P.clock(row.duration):row.status==='failed'?row.message:(row.progress||0)+'%'].filter(Boolean).join(' · ');text.append(title,detail);
@@ -196,7 +197,7 @@
       }
     }
     async function refreshLibrary(force=false){
-      if(student&&!parentTutor?.ready){library=[];return;}
+      if(student&&!parentTutor?.ready){library=[];renderLibrary();return;}
       if(!force&&libraryUpdated&&Date.now()-libraryUpdated<10000)return;
       if(libraryRequest)return libraryRequest;
       const uid=student?'parent':G.uid(),connection=connectionEpoch;const request=(async()=>{const result=await call('/videos',null,'GET');if(closed||connection!==connectionEpoch||student&&!parentTutor.ready||!student&&uid!==G.uid())return;library=result.videos||[];libraryUpdated=Date.now();recovered();renderLibrary();})();libraryRequest=request;
