@@ -92,7 +92,7 @@
       onConversationEnd:()=>{if(closed||!asking)return;rememberClarification();q('questionState').textContent=live.microphone?'Listening for your next question. Close to return to your class.':'Ask another question, or close to return to your class.';controls();},
       onInterruption:()=>{if(asking)q('questionState').textContent='Listening to your next question…';}
     });
-    const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell:q('shell'),onChange:()=>{if(!closed){restoreChat();revealControls();}}});
+    const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell:q('shell'),nativeFullscreen:!student,onChange:()=>{if(!closed){restoreChat();revealControls();}}});
     function rememberClarification(){if(active&&voiceBubble?.textContent&&answerBubble?.textContent)lastClarification={id:active.id,question:voiceBubble.textContent.slice(0,1500),answer:answerBubble.textContent.slice(0,6000)};}
     function message(who,text){const row=document.createElement('p'),name=document.createElement('strong'),body=document.createElement('span');name.textContent=who;body.textContent=text;body.className='tm-transcript-text';body.dataset.placeholder=who==='Your question'?'Your spoken question will appear here…':'Your explanation will appear here…';row.append(name,body);q('messages').appendChild(row);return body;}
     function clearQuestion(){questionSerial++;answerBubble=null;voiceBubble=null;q('messages').replaceChildren();q('explanationContent').scrollTop=0;q('questionState').textContent='';q('questionBoard').hidden=true;if(student)questionSVG.setAttribute('hidden','');clarificationBoard.clear();}

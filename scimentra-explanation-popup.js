@@ -15,9 +15,9 @@
     document.addEventListener('keydown',key,true);
     return {show,hide,get visible(){return !panel.hidden;},destroy(){destroyed=true;document.removeEventListener('keydown',key,true);panel.hidden=true;restore();}};
   }
-  // Fullscreen the whole lesson overlay so its question dialog stays in the
-  // browser's fullscreen layer along with the board, not behind that layer.
-  function createFullscreen({root,shell,onChange=()=>{}}){
+  // Expand the whole lesson overlay so the question board stays with the
+  // player. Student boards use page expansion to avoid native browser notices.
+  function createFullscreen({root,shell,onChange=()=>{},nativeFullscreen=true}){
     const doc=root.ownerDocument,orientation=global.screen?.orientation;
     let expanded=false,native=false,destroyed=false,serial=0;
     function paint(value){expanded=value;if(root.dataset)root.dataset.playerFullscreen=value?(doc.fullscreenElement===root?'native':'expanded'):'inline';root.classList.toggle('tm-player-expanded',value);shell.classList.toggle('tm-theater',value);onChange({expanded:value,native:doc.fullscreenElement===root});}
@@ -27,7 +27,7 @@
     async function enter(){
       if(destroyed||expanded)return;const own=++serial;paint(true);
       try{
-        if(!root.requestFullscreen)return;
+        if(!nativeFullscreen||!root.requestFullscreen)return;
         await root.requestFullscreen({navigationUI:'hide'});
         if(destroyed||own!==serial){if(doc.fullscreenElement===root)await doc.exitFullscreen().catch(()=>{});return;}
         native=doc.fullscreenElement===root;
