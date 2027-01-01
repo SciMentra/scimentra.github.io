@@ -1,4 +1,4 @@
-/* Personal Tutor presents a voice classroom with one primary control. */
+/* Personal Tutor: a proportionate teaching board with touch-revealed player controls. */
 (function(global){
   'use strict';
   const playerScript=document.currentScript?.src||'';
@@ -8,7 +8,7 @@
     play:'<path d="m9 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',
     pause:'<path d="M8 5v14M16 5v14" stroke-width="3"/>',
     rewind:'<path d="M4 8V3m0 5h5M4.5 8a9 9 0 1 1-.5 7"/><text x="12" y="15.5" text-anchor="middle" fill="currentColor" stroke="none" font-size="8" font-family="system-ui">10</text>',
-    forward:'<path d="M20 8V3m0 5h-5m4.5 0a9 9 0 1 0 .5 7"/><text x="12" y="15.5" text-anchor="middle" fill="currentColor" stroke="none" font-size="8" font-family="system-ui">10</text>',
+    forward:'<path d="M20 8V3m0 5h-5m4.5 0a9 9 0 1 0 .5 7"/><text x="12" y="15.5" text-anchor="middle" fill="currentColor" stroke="none" font-size="8" font-family="system-ui">60</text>',
     next:'<path d="m6 5 10 7-10 7Z" fill="currentColor" stroke="none"/><path d="M19 5v14"/>',
     chat:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z"/><path d="M8 8h8m-8 5h5"/>',
     mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
@@ -29,7 +29,7 @@
     button.dataset.playerIcon=key;button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[shape]+'</svg>';
   }
   function element(tag,className){const node=document.createElement(tag);if(className)node.className=className;return node;}
-  function mount(overlay,query,{headings=[]}={}){
+  function mount(overlay,query,{headings=[],profile={}}={}){
     // Keep references while moving nodes. Detached nodes cannot be queried from
     // the overlay until their new parent has been attached.
     const refs=new Map([...overlay.querySelectorAll('[data-tm]')].map(node=>[node.dataset.tm,node]));
@@ -51,14 +51,25 @@
     // Keep the selector in the classroom, not inside the collapsible parent form.
     const topicPicker=q('topicPicker').closest('.tm-topic');topicPicker.hidden=false;
     const topic=element('h2','tm-tutor-topic');
-    const stage=element('div','tm-tutor-stage'),toolbar=element('div','tm-tutor-toolbar'),micStatus=element('span','tm-tutor-mic-status');
-    const voiceBadge=element('div','tm-tutor-voice-badge'),micOrb=element('span','tm-tutor-mic-orb');
-    micOrb.setAttribute('aria-hidden','true');micOrb.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+paths.mic+'</svg>';
-    voiceBadge.append(micOrb,micStatus);
-    micStatus.setAttribute('role','status');micStatus.setAttribute('aria-label','Microphone status');
+    const stage=element('div','tm-tutor-stage'),toolbar=element('div','tm-tutor-toolbar');
+    const rewind=element('button'),forward=element('button'),helpButton=element('button');
+    forward.dataset.tm='forward';icon(forward,'Forward 1 minute','forward');forward.removeAttribute('title');
     const svg=q('svg'),hint=q('hint'),caption=q('fullcaption');caption.hidden=true;
-    stage.append(svg,hint);toolbar.setAttribute('aria-label','Voice classroom controls');toolbar.append(voiceBadge,q('play'),q('cancelPrepare'),q('full'));
-    shell.className='tm-video-shell tm-student-shell tm-tutor-board';shell.replaceChildren(stage,toolbar);shell.hidden=false;
+    // Use the same isolated left/right name slots as Teacher Mentor. Treat
+    // profile values as text so long names cannot overlap or become markup.
+    const ns='http://www.w3.org/2000/svg',names=document.createElementNS(ns,'g');names.setAttribute('class','tm-tutor-board-names');
+    for(const [key,value,x,right] of [['boardSchool',String(profile.schoolName||'').trim()||'SciMentra',42,false],['boardStudent',String(profile.displayName||'').trim(),496,true]]){
+      const slot=document.createElementNS(ns,'svg'),text=document.createElementNS(ns,'text');
+      for(const [name,value] of Object.entries({x,y:8,width:422,height:35,overflow:'hidden'}))slot.setAttribute(name,String(value));
+      text.setAttribute('data-tm',key);text.setAttribute('y','22');
+      if(right){text.setAttribute('x','422');text.setAttribute('text-anchor','end');}
+      text.textContent=value;slot.append(text);names.append(slot);
+    }
+    svg.querySelector('.tm-brand')?.replaceWith(names);
+    svg.setAttribute('preserveAspectRatio','xMidYMid meet');
+    toolbar.setAttribute('aria-label','Class playback controls');toolbar.append(q('play'),forward,q('cancelPrepare'),q('full'));
+    stage.append(svg,hint,toolbar);
+    shell.className='tm-video-shell tm-student-shell tm-tutor-board';shell.replaceChildren(stage);shell.hidden=false;
     const hidden=element('div','tm-tutor-compatibility');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
     hidden.append(q('workspace'),q('context'),q('greeting'),caption);
     // Old teacher controls remain available to shared controller code but have
@@ -66,22 +77,21 @@
     const options=q('saved').closest('details');options.hidden=true;
     const help=element('section'),helpTitle=element('strong'),helpClose=element('button'),helpMessage=element('p'),helpActions=element('div'),helpNotice=element('p'),helpBody=element('div');
     help.hidden=true;helpTitle.textContent='Lesson help';icon(helpClose,'Close lesson help','close');helpActions.append(q('repeat'),q('example'));helpBody.append(helpMessage,helpActions,helpNotice);help.append(helpTitle,helpClose,helpBody);hidden.append(help);
-    const rewind=element('button'),forward=element('button'),helpButton=element('button');hidden.append(rewind,forward,helpButton,q('microphone'),q('nexttopic'),q('timeline'));
+    hidden.append(rewind,helpButton,q('microphone'),q('nexttopic'),q('timeline'));
     helpButton.hidden=true;
     panel.replaceChildren(header,details,topicPicker,topic,shell,q('status'),footer,hidden);
     for(const node of refs.values())if(!panel.contains(node))hidden.append(node);
     const popup=global.SciMentraExplanationPopup.mount(help,{closeButton:helpClose,content:helpBody,onDismiss:()=>helpClose.click()});
-    function labeled(button,label,shape){
-      icon(button,label,shape);let text=button.querySelector('.tm-tutor-button-label');if(!text){text=element('span','tm-tutor-button-label');button.append(text);}text.textContent=label;
-    }
-    function update({busy,playing,selected,starting=false,expanded,parentConnected=false,chatListening=false,voicePhase='idle',liveStarted=false}){
+    function update({busy,playing,selected,starting=false,expanded,parentConnected=false,liveStarted=false,canForward=false}){
       shell.hidden=false;topic.textContent=selected||headings[0]||'Your class';
-      if(!liveStarted){hint.hidden=false;hint.textContent='Tap Start class. Speak whenever you have a question.';}
+      if(!liveStarted&&!busy&&!starting)hint.hidden=true;
+      shell.dataset.playing=String(playing);shell.dataset.started=String(liveStarted);shell.setAttribute('aria-busy',String(busy||starting));
       for(const name of ['prepare','regenerate','download','timeline','microphone','nexttopic'])q(name).hidden=true;
       q('cancelPrepare').hidden=!busy;
-      q('play').disabled=busy||(starting&&!playing);labeled(q('play'),playing?'Pause class':starting?'Starting…':liveStarted?'Resume class':'Start class',playing?'pause':'play');
-      q('cancelPrepare').textContent='Cancel preparation';q('full').disabled=false;icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');
-      micStatus.textContent=chatListening?(voicePhase==='starting'?'Opening microphone':'Microphone on'):parentConnected?'Microphone ready':'Voice classroom';micStatus.dataset.active=String(chatListening&&voicePhase!=='starting');voiceBadge.dataset.active=micStatus.dataset.active;
+      q('play').disabled=busy||(starting&&!playing);icon(q('play'),playing?'Pause class':starting?'Starting…':liveStarted?'Resume class':'Start class',playing?'pause':'play');q('play').removeAttribute('title');
+      forward.disabled=!canForward;
+      icon(q('cancelPrepare'),'Cancel preparation','stop');q('cancelPrepare').removeAttribute('title');
+      q('full').disabled=false;icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');q('full').removeAttribute('title');
       details.dataset.connected=String(parentConnected);if(wasConnected!==parentConnected){details.open=!parentConnected;wasConnected=parentConnected;}
       q('status').hidden=!q('status').textContent;
     }
@@ -115,24 +125,25 @@
     .tm-classroom .tm-topic-option{display:block;width:100%;text-align:left}
     .tm-classroom .tm-topic-option[aria-selected=true]{background:#e0f2ed;color:#126568}
     .tm-player-expanded .tm-classroom>.tm-topic{display:none}
-    .tm-tutor-board{position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden;border:3px solid #e4bf4e;border-radius:13px;background:#14352a}
-    .tm-tutor-stage{position:relative;aspect-ratio:16/9;min-height:min(48vh,420px)}.tm-tutor-stage>svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+    .tm-tutor-board{position:relative;display:block;min-height:0;overflow:hidden;border:3px solid #e4bf4e;border-radius:13px;background:#14352a}
+    .tm-tutor-stage{position:relative;width:100%;aspect-ratio:16/9;min-height:0;overflow:hidden;background:#14352a}.tm-tutor-stage>svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+    .tm-tutor-board-names{font:600 16px system-ui,sans-serif;fill:#b9dbc6}
     .tm-tutor-stage .tm-hint{position:absolute;inset:45% 16px auto;text-align:center;font:15px/1.5 system-ui;color:#d5e7d9;pointer-events:none}
-    /* Ariv's calm voice surface: pale card, teal microphone and clear status.
-       The chalkboard remains the teaching surface, not a video or chat panel. */
-    .tm-tutor-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#f6fbf9;border-top:1px solid #b8dcd3}
-    .tm-tutor-voice-badge{display:flex;align-items:center;gap:10px;min-width:0}
-    .tm-tutor-mic-orb{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid #b8dcd3;border-radius:50%;background:#dcefe9;color:#087b75}
-    .tm-tutor-mic-orb svg{width:23px;height:23px}
-    .tm-tutor-voice-badge[data-active=true] .tm-tutor-mic-orb{box-shadow:0 0 0 4px #087b751a}
-    .tm-classroom .tm-tutor-toolbar>[data-tm=play]{min-width:136px;padding:12px 16px;background:#087b75;color:#fff;border-color:#087b75;border-radius:14px;font:650 15px system-ui}
-    .tm-classroom .tm-tutor-toolbar>[data-tm=play]:hover{background:#066963}
-    .tm-classroom .tm-tutor-toolbar>[data-tm=full]{background:#fff;color:#126568;border-color:#c9dfdd}
-    .tm-tutor-mic-status{color:#12344b;font:600 13px/1.3 system-ui}
+    .tm-tutor-toolbar{position:absolute;inset:0;z-index:5;display:flex;align-items:flex-end;gap:10px;padding:12px;background:linear-gradient(transparent calc(100% - 76px),#061b16b8);pointer-events:none;transition:opacity .18s}
+    .tm-classroom .tm-tutor-toolbar>button{width:44px;height:44px;min-height:44px;padding:10px;border:1px solid #ffffff40;border-radius:50%;background:#071b16bf;color:#fff;pointer-events:auto}
+    .tm-classroom .tm-tutor-toolbar>button:disabled{opacity:.35;cursor:default}
+    .tm-classroom .tm-tutor-toolbar>button:hover:not(:disabled){background:#17644f}
+    .tm-classroom .tm-tutor-toolbar>[data-tm=full]{margin-left:auto}
+    .tm-tutor-board[data-playing=false] .tm-tutor-toolbar>[data-tm=play]{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:62px;height:62px;border-color:#ffffff70;background:#071b16c9}
+    .tm-tutor-board[data-playing=false] .tm-tutor-toolbar>[data-tm=play]>svg{width:28px;height:28px}
+    .tm-tutor-board[data-started=false] .tm-tutor-toolbar{background:none}
+    .tm-player-expanded .tm-tutor-board[data-playing=true]:not(.tm-controls-visible) .tm-tutor-toolbar{opacity:0;visibility:hidden;pointer-events:none}
+    .tm-classroom .tm-tutor-toolbar>button:focus-visible{outline:3px solid #ffda82;outline-offset:3px}
     .tm-classroom>.tm-status{margin:0 auto;padding:0;background:none;color:#496554;font:14px/1.5 system-ui}
     .tm-parent-connect{font:14px/1.5 system-ui}.tm-parent-connect p{color:#536d60}.tm-parent-connect label{display:block;margin:10px 0}.tm-parent-connect input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:10px;font:16px system-ui;border:1px solid #b4c9bd;border-radius:8px}.tm-parent-connect input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#17644f}.tm-parent-connect [data-parent=fields]{max-width:480px}
-    .tm-player-expanded .tm-classroom{height:100%;width:100%;padding:0;background:#102e24;gap:0}.tm-player-expanded .tm-tutor-header,.tm-player-expanded .tm-tutor-topic,.tm-player-expanded .tm-parent-connection,.tm-player-expanded .tm-classroom>.tm-status,.tm-player-expanded .tm-classroom>.tm-tutor-footer{display:none}.tm-player-expanded .tm-tutor-board{flex:1;width:100%;margin:0;border:0;border-radius:0}.tm-player-expanded .tm-tutor-stage{flex:1;aspect-ratio:auto;min-height:0}
-    @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-overlay.tm-student-overlay .tm-classroom{padding:0}.tm-tutor-brand-icon{width:38px;height:38px}.tm-tutor-brand-icon img{width:35px;height:35px}.tm-tutor-brand-text strong{font-size:21px}.tm-tutor-brand-subtitle{font-size:12px}.tm-tutor-brand{gap:9px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-tutor-mic-status{font-size:12px}.tm-tutor-mic-orb{width:34px;height:34px}.tm-tutor-mic-orb svg{width:19px;height:19px}.tm-classroom .tm-tutor-toolbar>[data-tm=play]{min-width:100px;padding:10px;gap:5px}.tm-classroom .tm-tutor-toolbar>[data-tm=play] svg{width:18px;height:18px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
+    .tm-player-expanded .tm-classroom{height:100%;width:100%;padding:0;background:#0a2119;gap:0}.tm-player-expanded .tm-tutor-header,.tm-player-expanded .tm-tutor-topic,.tm-player-expanded .tm-parent-connection,.tm-player-expanded .tm-classroom>.tm-status,.tm-player-expanded .tm-classroom>.tm-tutor-footer{display:none}.tm-player-expanded .tm-tutor-board{display:grid;place-items:center;flex:1;width:100%;height:100%;margin:0;border:0;border-radius:0;background:#0a2119}.tm-player-expanded .tm-tutor-board>.tm-tutor-stage{flex:none;width:min(100%,calc(100vh * 1.77777778));width:min(100%,calc(100dvh * 1.77777778));height:auto;aspect-ratio:16/9;min-height:0;max-height:100%}
+    @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-overlay.tm-student-overlay .tm-classroom{padding:0}.tm-tutor-brand-icon{width:38px;height:38px}.tm-tutor-brand-icon img{width:35px;height:35px}.tm-tutor-brand-text strong{font-size:21px}.tm-tutor-brand-subtitle{font-size:12px}.tm-tutor-brand{gap:9px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
+    @media(prefers-reduced-motion:reduce){.tm-tutor-toolbar{transition:none}}
   `;document.head.appendChild(style);
   global.SciMentraPersonalPlayer=Object.freeze({mount,icon});
 })(window);

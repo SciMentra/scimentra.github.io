@@ -9,7 +9,7 @@ import '../scimentra-lesson-player.js';
 const context={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Introduction to Algebra'};
 const headings=['Constants and Variables','Simple Equations'];
 const stage={heading:'Let us begin',kind:'concept',board:'Constants and Variables',diagram:[],narration:'Hi, Ravi. What do you already know?',actions:[{narration:'Hi, Ravi. What do you already know?',lines:[0],diagram:[]}]};
-function page({connected=true,activate,microphone,speech,role='student',realParent=false,savedTicket=false,failMount=false,deferOpen=false,topics=headings,selectInitial=true}={}){
+function page({connected=true,activate,microphone,speech,role='student',realParent=false,savedTicket=false,failMount=false,deferOpen=false,topics=headings,selectInitial=true,profile={displayName:'Ravi',schoolName:'St. Patrick’s School'}}={}){
  const {document}=parseHTML('<!doctype html><html><head></head><body></body></html>');
  const events=[],requests=[],paints=[];let ready=connected,parentOptions,micHandlers;
  const selectPrototype=Object.getPrototypeOf(document.createElement('select'));
@@ -43,7 +43,7 @@ function page({connected=true,activate,microphone,speech,role='student',realPare
  const Base=sandbox.SciMentraStudentInteraction.Controller;
  sandbox.SciMentraStudentInteraction={Controller:class extends Base{constructor(options){super({...options,mic:{async start(handlers){micHandlers=handlers;events.push('mic');if(microphone)await microphone();},stop(){}}});}}};
  if(failMount)sandbox.SciMentraPersonalPlayer={...sandbox.SciMentraPersonalPlayer,mount(){throw Error('Mount failed');}};
- const open=()=>sandbox.SciMentraMentorUI.open(context,topics,'',{role,displayName:'Ravi'});if(!deferOpen){open();if(role==='student'&&selectInitial&&!q('topicValue').textContent.includes(topics[0]))q('topicOptions').children[0].onclick();}
+ const open=()=>sandbox.SciMentraMentorUI.open(context,topics,'',{...profile,role});if(!deferOpen){open();if(role==='student'&&selectInitial&&!q('topicValue').textContent.includes(topics[0]))q('topicOptions').children[0].onclick();}
  const visible=node=>{for(let n=node;n&&n.nodeType===1;n=n.parentElement)if(n.hidden||(n.tagName==='DETAILS'&&!n.open))return false;return node.isConnected;};
  return {q,document,open,visible,get visibleButtons(){return [...document.querySelectorAll('.tm-overlay button')].filter(visible).map(b=>b.getAttribute('aria-label')||b.textContent);},get nodes(){return [...document.querySelectorAll('*')];},events,requests,paints,parent,click:async name=>{const value=await q(name).onclick?.();await new Promise(setImmediate);return value;},say:async text=>{micHandlers.onStart();await micHandlers.onText(text);await new Promise(setImmediate);},find:className=>document.querySelector('.'+className)};
 }
@@ -75,10 +75,10 @@ test('voice quota or microphone failure leaves a visible voice retry without a t
 });
 test('the real DOM mounts the parent connection and exposes only classroom controls',async()=>{
  const f=page();assert.ok(f.events.includes('parent-mounted'));assert.equal(f.q('shell').hidden,false);
- assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Start class','Full screen']);
+ assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Start class','Forward 1 minute','Full screen']);
  for(const name of ['prepare','regenerate','download','stop','repeat','example','previous','next','nexttopic','preview','question','image','microphone'])assert.equal(f.visible(f.q(name)),false,name+' must stay out of the classroom');
  for(const name of ['fsplay','fspause','exit','caption','fullcaption','seek'])assert.ok(f.q(name)?.isConnected,'Keep shared control '+name+' in the hidden compatibility container');
- await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Pause class','Full screen']);await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Resume class','Full screen']);
+ await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Pause class','Forward 1 minute','Full screen']);await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Resume class','Forward 1 minute','Full screen']);
 });
 test('the actual parent connection is visible above the board without a settings button',async()=>{
  const f=page({realParent:true});await new Promise(setImmediate);
@@ -91,7 +91,7 @@ test('a saved chapter connection restores through the actual parent module witho
  const f=page({realParent:true,savedTicket:true});await new Promise(setImmediate);
  const connection=f.q('connectionDetails');assert.equal(connection.dataset.connected,'true');assert.equal(connection.querySelector('summary').hidden,false);assert.equal(f.q('connectionDetails').open,false);
  assert.match(f.q('connection').textContent,/Gemini connected/);assert.equal(f.requests.find(r=>r.url.endsWith('/library')).options.headers['X-Tutor-Token'],'a'.repeat(64));
- assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Start class','Full screen']);
+ assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Start class','Forward 1 minute','Full screen']);
 });
 test('a mounting failure removes the incomplete screen instead of exposing the teacher tools',()=>{
  const f=page({failMount:true,deferOpen:true});assert.throws(f.open,/Personal Tutor could not open/);assert.equal(f.document.querySelector('.tm-overlay'),null);assert.notEqual(f.document.body.style.overflow,'hidden');
@@ -110,7 +110,7 @@ test('subtopics remain visible outside a collapsed parent connection and start o
  f.q('topicOptions').children[1].onclick();assert.equal(f.q('topicValue').textContent,headings[1]);
  assert.equal(f.q('topicMenu').hidden,true);await f.click('play');
  assert.equal(f.requests[0].subtopic,headings[1]);assert.equal(f.requests[0].path,'lesson');
- assert.ok(f.find('tm-tutor-mic-orb'));assert.equal(f.find('tm-live-compose'),null);
+ assert.equal(f.find('tm-tutor-mic-orb'),null);assert.equal(f.find('tm-live-compose'),null);
 });
 test('a single supplied subtopic is still visible and remains selected',()=>{
  const f=page({topics:[headings[0]],selectInitial:false});
@@ -154,4 +154,48 @@ test('student selector, title and status keep the same centered column as the bo
  for(const selector of ['.tm-classroom>.tm-topic','.tm-classroom .tm-tutor-topic','.tm-classroom>.tm-status']){
    assert.ok(css.includes(selector+'{margin:0 auto;'),selector+' must retain centered margins');
  }
+});
+
+test('board uses saved school and student names safely in separate left and right slots',()=>{
+ const school='St. Patrick’s <School>',name='Ravi <Student>';
+ const f=page({profile:{schoolName:school,displayName:name}}),left=f.q('boardSchool'),right=f.q('boardStudent');
+ assert.equal(left.textContent,school);assert.equal(right.textContent,name);
+ assert.equal(left.children.length+right.children.length,0,'Names remain text');
+ assert.equal(left.parentElement.getAttribute('x'),'42');assert.equal(right.parentElement.getAttribute('x'),'496');
+ assert.equal(right.getAttribute('text-anchor'),'end');
+ assert.equal(f.q('svg').querySelector('.tm-brand'),null);
+ assert.equal(f.q('svg').getAttribute('preserveAspectRatio'),'xMidYMid meet');
+});
+
+test('student player puts icon controls over the board without a microphone strip or instruction overlay',async()=>{
+ const f=page(),toolbar=f.find('tm-tutor-toolbar');
+ assert.equal(toolbar.parentElement,f.find('tm-tutor-stage'));
+ assert.equal(f.find('tm-tutor-voice-badge'),null);assert.equal(f.find('tm-tutor-mic-status'),null);
+ assert.equal(f.q('hint').hidden,true);assert.equal(f.q('forward').disabled,true);
+ for(const name of ['play','forward','full']){
+   assert.ok(f.q(name).querySelector('svg'));assert.equal(f.q(name).getAttribute('title'),null);
+   assert.equal(f.q(name).querySelector('.tm-tutor-button-label'),null);
+ }
+ assert.equal(f.q('play').textContent,'');assert.equal(f.q('full').textContent,'');
+ assert.equal(f.q('forward').textContent,'60');
+ await f.click('full');assert.equal(f.document.querySelector('.tm-overlay').classList.contains('tm-player-expanded'),true);
+ assert.equal(f.q('hint').hidden,true);assert.equal(f.q('full').getAttribute('aria-label'),'Exit full screen');
+ await f.click('full');assert.equal(f.q('full').getAttribute('aria-label'),'Full screen');
+});
+
+test('one-minute forward seeks the actual playback timeline, cancels old audio and resumes at the selected time',async()=>{
+ const f=page(),calls=[];let cancelAudio;
+ f.parent.playFrames=async(frames,index,seconds,{onProgress})=>{
+   calls.push({index,seconds});onProgress(index,seconds,120);
+   return new Promise((resolve,reject)=>{cancelAudio=()=>reject(Object.assign(Error('Stopped'),{cancelled:true}));});
+ };
+ f.parent.stopPlayback=()=>cancelAudio?.();
+ await f.click('play');await f.say('seven');
+ assert.deepEqual(calls,[{index:0,seconds:0}]);assert.equal(f.q('forward').disabled,false);
+ await f.click('forward');assert.deepEqual(calls.at(-1),{index:0,seconds:60});
+ assert.equal(f.q('clock').textContent,'1:00 / 2:00');assert.equal(f.q('play').getAttribute('aria-label'),'Pause class');
+ assert.equal(f.requests.filter(x=>x.action==='greeting').length,1,'Seeking must not restart the greeting');
+ await f.click('play');assert.equal(f.q('play').getAttribute('aria-label'),'Resume class');
+ await f.click('forward');assert.equal(f.q('clock').textContent,'2:00 / 2:00');assert.equal(f.q('forward').disabled,true);
+ f.q('close').click();
 });

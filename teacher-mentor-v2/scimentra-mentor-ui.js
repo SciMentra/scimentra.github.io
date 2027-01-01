@@ -31,7 +31,7 @@
     try{
       if(student){q('workspace').hidden=true;q('connectionDetails').hidden=true;}
       D.enhance(overlay);
-      if(student)studentPlayer=global.SciMentraPersonalPlayer.mount(overlay,q,{headings});
+      if(student)studentPlayer=global.SciMentraPersonalPlayer.mount(overlay,q,{headings,profile});
     }catch(error){D.dispose(overlay);overlay.remove();document.body.style.overflow=oldOverflow;throw Error(toolName+' could not open. Please refresh and try again.');}
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
@@ -46,7 +46,7 @@
     function endPreparation(){if(!preparation)return;clearInterval(preparation.timer);preparation.controller.abort();preparation=null;}
     const shell=q('shell');let controlsTimer=0;
     const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell,onChange:()=>{if(!closed){restoreTimeline();update();revealControls();}}});
-    function revealControls(){if(closed)return;shell.classList.add('tm-controls-visible');clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>{if(!closed&&!scrubbing&&playing&&(!studentPlayer||studentPlayer.help.hidden)&&!shell.querySelector('.tm-fscontrols :focus-visible, .tm-timeline :focus-visible, .tm-video-toolbar :focus-visible'))shell.classList.remove('tm-controls-visible');},2800);}
+    function revealControls(){if(closed)return;shell.classList.add('tm-controls-visible');clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>{if(!closed&&!scrubbing&&playing&&(!studentPlayer||studentPlayer.help.hidden)&&!shell.querySelector('.tm-fscontrols :focus-visible, .tm-timeline :focus-visible, .tm-video-toolbar :focus-visible, .tm-tutor-toolbar :focus-visible'))shell.classList.remove('tm-controls-visible');},2800);}
     for(const event of ['pointermove','pointerdown','touchstart','focusin','keydown'])shell.addEventListener(event,revealControls,{passive:true});
     let store=new S.Store(student?'student-preview-local':G.uid());
     const board=global.SciMentraChalkBoard.create(q('svg'));
@@ -159,7 +159,7 @@
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
       if(passive)passive.hidden=!voiceUnavailable||playing||busy;
       parentTutor?.update();
-      studentPlayer?.update({ready,busy,playing,selected,emptyNote,starting:studentStarting,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:!!studentInteraction?.active,voicePhase:studentInteraction?.phase||'idle',liveTeaching:false,liveStarted:studentHasStarted});
+      studentPlayer?.update({busy,playing,selected,starting:studentStarting,expanded:fullscreen.active,parentConnected:!!parentTutor?.ready,liveStarted:studentHasStarted,canForward:ready&&!busy&&!studentStarting&&timeline.position(index,seconds)<timeline.total-.01});
     }
     function stopStudentInteraction(){
       const old=studentInteraction;studentInteraction=null;old?.stop();restoreInteractionBoard();
@@ -349,7 +349,7 @@
     if(student){
       q('play').onclick=()=>playing?pause():startStudent();
       const skip=delta=>{if(!frames.length||busy)return;const at=Math.max(0,Math.min(timeline.total,timeline.position(index,seconds)+delta)),resume=playing;pause('');introduced.add(C.key(scope));const target=timeline.locate(at);index=target.index;seconds=target.seconds;showFrame(false);update();revealControls();if(resume&&at<timeline.total-.01)safePlay({skipIntro:true});};
-      studentPlayer.rewind.onclick=()=>skip(-10);studentPlayer.forward.onclick=()=>skip(10);
+      studentPlayer.rewind.onclick=()=>skip(-10);studentPlayer.forward.onclick=()=>skip(60);
       studentPlayer.helpClose.onclick=()=>{if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();studentPlayer.helpButton.focus();};
     }
     q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(false);setCaption('');update();};
