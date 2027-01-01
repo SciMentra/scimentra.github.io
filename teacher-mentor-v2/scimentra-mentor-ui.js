@@ -81,7 +81,7 @@
     let parentUnmount=()=>{},studentInteraction=null,interactionLines=null,voiceUnavailable=false,passive=null;
     const unmount=student?()=>parentUnmount():G.mount(q('connection'),profile);
     if(student){
-      q('connectionDetails').open=false;
+      q('connectionDetails').open=true;
       const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Connect the parent AI account for live teaching, or preview a prepared lesson.';q('workspace').prepend(notice);
       passive=document.createElement('button');passive.type='button';passive.textContent='Retry microphone';passive.hidden=true;studentPlayer.actions.append(passive);
       passive.onclick=()=>{voiceUnavailable=false;passive.hidden=true;return isLive()?startLive():startStudent();};

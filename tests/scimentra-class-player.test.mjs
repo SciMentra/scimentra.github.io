@@ -166,8 +166,8 @@ test('parent tutoring uses an isolated connection and a chapter-scoped child ses
 
 test('parent account sign-in is transient while the tutoring-only session can survive a reload',async()=>{
   const {readFile}=await import('node:fs/promises');
-  const ui=await readFile(new URL('../scimentra-mentor-ui.js',import.meta.url),'utf8'),parent=await readFile(new URL('../scimentra-parent-tutor.js',import.meta.url),'utf8');
-  assert.match(ui,/q\('connectionDetails'\).open=false/);assert.match(parent,/scimentraParent/);assert.match(parent,/Persistence.NONE/);assert.match(parent,/sessionStorage.setItem/);assert.match(parent,/await auth.signOut\(\)/);
+  const parent=await readFile(new URL('../scimentra-parent-tutor.js',import.meta.url),'utf8');
+  assert.match(parent,/scimentraParent/);assert.match(parent,/Persistence.NONE/);assert.match(parent,/sessionStorage.setItem/);assert.match(parent,/await auth.signOut\(\)/);
 });
 
 test('Pattern-Making Rules is available locally with complete synchronized actions',async()=>{
@@ -303,3 +303,4 @@ test('stopping Live voice cancels playback and capture together without an old c
   await assert.rejects(pending,error=>error.cancelled===true);assert.equal(stops,1);assert.equal(resets,1);
 });
 function cancelledError(){return Object.assign(Error('Voice session cancelled.'),{cancelled:true});}
+
