@@ -131,3 +131,11 @@ test('student header does not inherit the host page blue banner',()=>{
  assert.match(reset,/box-shadow:none!important/);
  assert.match(css,/\.tm-overlay\.tm-student-overlay\{background:#f2f6f7\}/);
 });
+
+test('the student board and subtopic picker are visible before parent sign-in', async () => {
+ const f=page({realParent:true,selectInitial:false});await new Promise(setImmediate);
+ assert.equal(f.visible(f.q('shell')),true);
+ assert.equal(f.visible(f.q('topic')),true);
+ assert.ok(f.document.querySelector('[data-parent="signin"]'));
+ assert.equal(f.requests.some(r=>r.action==='start'),false,'No lesson starts without parent authorization');
+});

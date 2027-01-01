@@ -268,3 +268,21 @@ test('cancelling the textbook connection keeps the same tools page and draft', a
   assert.equal(p.history.state.scimentraTools.role, 'teacher');
   assert.equal(p.el('scimentra-toast').textContent, '');
 });
+
+test('Personal Tutor opens the board before textbook sign-in; other tools keep the gate', async () => {
+  const storage = new Map([['scimentraStudentProfile', JSON.stringify(studentProfile)]]);
+  const p = await page({storage, bookAccess: async () => {throw Object.assign(Error('Sign-in required'), {cancelled:true});}});
+  const tutorOpens=[];
+  p.sandbox.SciMentraPersonalTutor={open:(context,subtopics,topic,profile)=>tutorOpens.push({context,subtopics,topic,profile})};
+  p.el('tool-btn-11').dataset.tool='personal-tutor';
+  await p.click('role-student-btn');
+  await p.click('tool-btn-11');
+  assert.equal(tutorOpens.length,1);
+  assert.equal(tutorOpens[0].context.chapter,'Nutrition in Plants');
+  assert.deepEqual([...tutorOpens[0].subtopics],['Photosynthesis','Mineral nutrition']);
+  assert.equal(tutorOpens[0].profile.displayName,studentProfile.name);
+  assert.equal(p.bookConnections.length,0,'Parent connection belongs inside Personal Tutor');
+  await p.click('tool-btn-1');
+  assert.equal(p.bookConnections.length,1,'Other student tools retain their textbook access check');
+  assert.equal(tutorOpens.length,1);
+});

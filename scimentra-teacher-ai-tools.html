@@ -4046,6 +4046,19 @@ async function openChatGPT(promptText) {
                  return;
                }
                rememberToolsSession();
+               // Personal Tutor opens its board and parent connection first. Its lesson and textbook
+               // requests still require the server-verified, chapter-scoped parent tutor token.
+               if (tool === "personal-tutor") {
+                 if (selectedRole !== "student") throw new Error("Personal Tutor is available only in student mode.");
+                 if (!window.SciMentraPersonalTutor) throw new Error("Personal Tutor did not load. Refresh this page and try again.");
+                 const chosen = qrSubtopicItems.length ? getSelectedQrSubtopics() : [];
+                 const topic = String(topicInput.value || "").trim();
+                 window.SciMentraPersonalTutor.open(TEACHER_CONTEXT, chosen, topic, {
+                   displayName: currentStudentName,
+                   schoolName: currentStudentSchoolName
+                 });
+                 return;
+               }
                if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
                await window.SciMentraTextbookTools.ensureAccess({
                  context: TEACHER_CONTEXT,
@@ -4083,17 +4096,6 @@ async function openChatGPT(promptText) {
           return;
         }
 
-        if (tool === "personal-tutor") {
-          if (selectedRole !== "student") throw new Error("Personal Tutor is available only in student mode.");
-          if (!window.SciMentraPersonalTutor) throw new Error("Personal Tutor did not load. Refresh this page and try again.");
-          const chosen = qrSubtopicItems.length ? getSelectedQrSubtopics() : [];
-          const topic = String(topicInput.value || "").trim();
-          window.SciMentraPersonalTutor.open(TEACHER_CONTEXT, chosen, topic, {
-            displayName: currentStudentName,
-            schoolName: currentStudentSchoolName
-          });
-          return;
-        }
         if (tool === "teacher-mentor") {
           if (selectedRole !== "teacher") throw new Error("Teacher Mentor is available only in teacher mode.");
           if (!window.SciMentraTeacherMentor) throw new Error("Teacher Mentor did not load. Refresh this page and try again.");
