@@ -3,7 +3,8 @@
 import {ParentError,vaultReady,requireParentRole,registerParent,saveParentKey,openParentKey} from './parent-connection.mjs';
 import {approvedTextbook,textbookPrompt} from './textbook-content.mjs';
 import {runLiveTutor} from './live-tutor.mjs';
-import {geminiCredential,geminiSettings,geminiText,geminiSpeech,geminiTranscribe} from './parent-gemini.mjs';
+import {geminiCredential,geminiSettings,geminiText,geminiSpeech,geminiTranscribe,PARENT_VOICE_REVISION} from './parent-gemini.mjs';
+import {groqCredential,groqText,GROQ_LESSON_MODEL} from './parent-groq.mjs';
 import '../../scimentra-lesson-player.js';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const C=()=>globalThis.SciMentraMentorContract;
@@ -22,18 +23,18 @@ async function connection(env,uid){
   const raw=await openParentKey(env,uid,r.provider,r);
   if(r.provider===GEMINI){
     let value;try{value=raw.trim().startsWith('{')?JSON.parse(raw):{apiKey:raw};}catch(_){reject(409,'Reconnect the parent’s Gemini API key.');}
-    return {row:r,credentials:{...geminiCredential(value),settings:geminiSettings(env),route:value.route}};
+    return {row:r,stored:value,preparation:value.preparation?.provider==='groq'?{...groqCredential(value.preparation),model:env.GROQ_LESSON_MODEL||GROQ_LESSON_MODEL}:null,credentials:{...geminiCredential(value),settings:geminiSettings(env),route:value.route}};
   }
   // Existing saved-class routes can still read their original provider. New
   // connections and every live teaching session require the parent's Gemini key.
   return {row:r,credentials:credentials(JSON.parse(raw))};
 }
 const fingerprint=r=>hash(JSON.stringify([r.provider,r.iv,r.ciphertext]));
-export async function tutorMetadata(env,uid){const r=await row(env,uid);return {tutorAvailable:tutorEnabled(env),tutorConnected:r?.provider===GEMINI,provider:r?.provider||null};}
-async function reserve(env,uid,event,cap){
+export async function tutorMetadata(env,uid){const r=await row(env,uid),preparation=r?.provider===GEMINI?(await connection(env,uid)).preparation:null;return {tutorAvailable:tutorEnabled(env),tutorConnected:r?.provider===GEMINI,provider:r?.provider||null,preparationConnected:!!preparation,preparationProvider:preparation?'groq':null};}
+async function reserve(env,uid,event,cap,bucket='interaction'){
   const day=new Date().toISOString().slice(0,10);
   if(!['questions','generatedLessons','liveSessions'].includes(event))reject(500,'Invalid usage category.');
-  const r=await env.TEACHER_DB.prepare('INSERT INTO mentor_usage(uid,day,'+event+',updatedAt) VALUES(?,?,1,?) ON CONFLICT(uid,day) DO UPDATE SET '+event+'='+event+'+1,updatedAt=excluded.updatedAt WHERE '+event+' < ? RETURNING '+event).bind('parent-tutor:'+uid,day,new Date().toISOString(),cap).first();
+  const r=await env.TEACHER_DB.prepare('INSERT INTO mentor_usage(uid,day,'+event+',updatedAt) VALUES(?,?,1,?) ON CONFLICT(uid,day) DO UPDATE SET '+event+'='+event+'+1,updatedAt=excluded.updatedAt WHERE '+event+' < ? RETURNING '+event).bind((bucket==='preparation'?'parent-preparation:':'parent-tutor:')+uid,day,new Date().toISOString(),cap).first();
   if(!r)reject(429,'This parent account has reached today’s tutoring limit. Saved classes can still be replayed.');
 }
 async function invoke(c,model,input,fetcher,timeout=65000){
@@ -53,6 +54,7 @@ async function streamedText(response){
 }
 async function generate(c,system,data,fetcher,max_tokens=7000,{timeout=65000,stream=false,model=TEXT,format='json',schema,reasoning='low'}={}){
   if(c.provider===GEMINI)return geminiText(c,system,data,fetcher,{maxTokens:max_tokens,timeout,schema,format});
+  if(c.provider==='groq')return groqText(c,system,data,fetcher,{maxTokens:max_tokens,timeout,format,reasoning});
   const r=await invoke(c,model,{messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],max_tokens,temperature:.2,...(format==='json'?{response_format:schema?{type:'json_schema',json_schema:schema}:{type:'json_object'}}:{}),...(model===DRAFT?{reasoning_effort:reasoning}:{}),stream},fetcher,timeout);
   let output;try{
     if(/^text\/event-stream\b/i.test(r.headers.get('Content-Type')||''))output=await streamedText(r);
@@ -200,7 +202,21 @@ export async function parentTutorManage({env,uid,path,input,fetcher}){
     await reserve(env,uid,'questions',100);
     const probe=await generate(c,'Return only {"ok":true}.',{},fetcher,128);if(probe.ok!==true)reject(502,'The parent text service did not pass its connection check.');
     await speech(c,'Your Personal Tutor connection is ready.',fetcher);
-    await saveParentKey(env,uid,GEMINI,JSON.stringify({apiKey:c.apiKey,route:c.route}));return {connected:true,provider:GEMINI};
+    const previous=await row(env,uid),preparation=previous?.provider===GEMINI?(await connection(env,uid)).stored.preparation:undefined;
+    await saveParentKey(env,uid,GEMINI,JSON.stringify({apiKey:c.apiKey,route:c.route,...(preparation?{preparation}:{})}));return {connected:true,provider:GEMINI};
+  }
+  if(path==='/parent/tutor/preparation/connect'){
+    if(input.guardianConsent!==true||input.costConsent!==true)reject(400,'The parent must authorise sharing the selected textbook section with Groq and use of their own Groq allowance.');
+    const current=await connection(env,uid);if(current.row.provider!==GEMINI)reject(409,'Connect Gemini for teaching voice before adding Groq for preparation.');
+    const c={...groqCredential(input),model:env.GROQ_LESSON_MODEL||GROQ_LESSON_MODEL};
+    await reserve(env,uid,'questions',100,'preparation');
+    const probe=await groqText(c,'Return only the JSON object {"ok":true}.',{},fetcher,{maxTokens:1024});
+    if(probe?.ok!==true)reject(502,'Groq did not pass the preparation connection check.');
+    // Keep both keys inside the existing parent's encrypted vault record. No new
+    // database, shared key or credential is exposed to the chapter session.
+    const latest=await connection(env,uid);if(latest.row.provider!==GEMINI)reject(409,'The Gemini connection changed. Reconnect before adding Groq.');
+    await saveParentKey(env,uid,GEMINI,JSON.stringify({...latest.stored,preparation:{provider:'groq',apiKey:c.apiKey}}));
+    return {connected:true,provider:'groq',purpose:'lesson-preparation'};
   }
   if(path==='/parent/tutor/session'){
     if(input.guardianConsent!==true||input.costConsent!==true)reject(400,'The parent must authorise this tutoring session and its account usage.');
@@ -208,7 +224,7 @@ export async function parentTutorManage({env,uid,path,input,fetcher}){
     if(!selected.length)reject(400,'Select the chapter subtopics to authorise.');
     const scope=scopeOf({...input,subtopic:selected[0]}),c=await connection(env,uid),token=await hash(crypto.randomUUID()+crypto.randomUUID()),expires=Date.now()+86400000;
     await env.LESSONS.put('tutor-session:'+await hash(token),JSON.stringify({uid,scope,subtopics:selected,expires,fingerprint:await fingerprint(c.row),consent:'parent-tutor-v1'}),{expirationTtl:86400});
-    return {token,expires,scope,subtopics:selected,provider:c.row.provider};
+    return {token,expires,scope,subtopics:selected,provider:c.row.provider,preparationConnected:!!c.preparation,preparationProvider:c.preparation?'groq':null};
   }
   reject(404,'Unknown parent tutoring operation.');
 }
@@ -295,7 +311,14 @@ async function dialogueRun({env,session,input,fetcher}){
   }
   if(!['warmup','check','interrupt'].includes(mode))reject(400,'Invalid lesson interaction.');
   const c=(await connection(env,uid)).credentials,reference=await approvedTextbook(env,C(),saved.scope);
-  const system=guidance+textbookPrompt(reference);
+  const system=guidance+'Speak like a patient Indian school teacher in clear, natural Indian English. Answer the exact doubt first and return to the current lesson. Keep the explanation short enough to follow while writing. '+textbookPrompt(reference);
+  if(input.action==='silence'){
+    if(mode==='interrupt'||!idOK(input.questionId))reject(400,'Invalid classroom question.');
+    const record=await env.LESSONS.get('tutor-dialogue:'+uid+':'+input.questionId,'json');
+    if(!record||record.lessonId!==saved.id||record.stage!==stageIndex||record.mode!==mode)reject(404,'This question expired. Resume the lesson.');
+    const speech='Let us work through it together. '+record.explanation;
+    return {action:'continue',speech,lines:record.solutionLines,voiceId:await dialogueVoice(env,uid,saved.id,speech)};
+  }
   if(input.action==='prompt'){
     if(mode==='interrupt')reject(400,'Invalid question mode.');
     const round=mode==='warmup'&&input.round===1?1:0;
@@ -376,17 +399,21 @@ export async function tutorRun({env,session,path,input,fetcher}){
     }
     if(!input.regenerate&&!input.preparationId){const saved=await env.LESSONS.get(lessonKey(uid,id),'json');if(saved)return saved;}
     if(input.preparationVersion!==4)reject(409,'Refresh the page to use the updated class preparation.');
+    const account=await connection(env,uid),c=account.row.provider===GEMINI?account.preparation:account.credentials;
+    if(!c)reject(409,'Ask the parent to connect their Groq key in Parent connection to prepare a new lesson. Gemini remains connected for teaching voice and doubts.');
+    if(c.provider==='groq'&&!reference)reject(409,'The uploaded textbook section could not be matched to this subtopic. Ask the Academic In-charge to check its QR mapping.');
+    const preparationProvider=c.provider||'legacy';
     const draftKey='tutor-draft:'+uid+':'+id;let job=!input.regenerate&&await env.LESSONS.get(draftKey,'json');
     if(input.preparationId&&job?.id!==input.preparationId)reject(409,'This class preparation changed or expired. Retry preparation to continue.');
-    if(!job||job.revision!==4||(job.sourceRevision||null)!==sourceRevision){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:4,parts:[],sourceRevision,textbookReference:reference};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
+    if(!job||job.revision!==4||(job.preparationProvider||'legacy')!==preparationProvider||(job.sourceRevision||null)!==sourceRevision){await reserve(env,uid,'generatedLessons',12);job={id:await hash(crypto.randomUUID()),revision:4,preparationProvider,parts:[],sourceRevision,textbookReference:reference};await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});}
     if(input.startOnly===true)return preparationProgress(job);
-    const c=(await connection(env,uid)).credentials;
+    const chargePreparation=()=>reserve(env,uid,'questions',100,c.provider==='groq'?'preparation':'interaction');
     if(job.parts.length<parts.length){
       const index=job.parts.length,data={scope,part:{index,name:parts[index].name},earlierBoards:job.parts.flatMap(p=>p.stages.map(s=>({heading:s.heading,board:s.board})))};
       // A provider repair is a separate, checkpointed request. Two slow
       // generations in one HTTP request can exceed the edge's response window.
       if(!job.pending){
-        const system=narrationPrompt(index)+textbookPrompt(job.textbookReference);await reserve(env,uid,'questions',100);
+        const system=narrationPrompt(index)+textbookPrompt(job.textbookReference);await chargePreparation();
         let script,paragraphs;
         if(job.repair?.type==='narration'){
           script=job.repair.script;
@@ -403,7 +430,7 @@ export async function tutorRun({env,session,path,input,fetcher}){
         }
         job.pending=paragraphs;job.pendingGroups=paragraphs.stageGroups;await env.LESSONS.put(draftKey,JSON.stringify(job),{expirationTtl:86400});return preparationProgress(job,'Spoken script saved. Preparing board steps for '+parts[index].name.toLowerCase()+'…');
       }
-      const paragraphs=job.pending,groups=job.pendingGroups||narrationGroups(paragraphs,index),schema=boardSchema(paragraphs,index,groups),system=boardPrompt(index,paragraphs,schema)+textbookPrompt(job.textbookReference),boardData={...data,task:'lesson-part',stageGroups:groups,paragraphs:paragraphs.map((text,index)=>({index,text,characters:text.length}))};await reserve(env,uid,'questions',100);let candidate,part;
+      const paragraphs=job.pending,groups=job.pendingGroups||narrationGroups(paragraphs,index),schema=boardSchema(paragraphs,index,groups),system=boardPrompt(index,paragraphs,schema)+textbookPrompt(job.textbookReference),boardData={...data,task:'lesson-part',stageGroups:groups,paragraphs:paragraphs.map((text,index)=>({index,text,characters:text.length}))};await chargePreparation();let candidate,part;
       if(job.repair?.type==='board'){
         part=attachNarration(await generate(c,system+' Fix the supplied board plan. Keep one board per supplied stageGroup in order. Do not rewrite or shorten the spoken script.',{...boardData,task:'format-repair',validationError:job.repair.validationError,candidate:job.repair.candidate},fetcher,3000,{schema,model:DRAFT,stream:true}),paragraphs,scope,index,groups);
         delete job.repair;
@@ -420,10 +447,10 @@ export async function tutorRun({env,session,path,input,fetcher}){
       return preparationProgress(job,parts[index].name+' saved. '+(job.parts.length<4?'Preparing '+parts[job.parts.length].name.toLowerCase()+'…':'Checking the complete class…'));
     }
     const draft=classroomLesson({title:scope.subtopic,subtopic:scope.subtopic,stages:job.parts.flatMap((p,index)=>p.stages.map((stage,i)=>({...stage,heading:sectionHeading(stage.heading,index,i,scope)})))},scope);
-    await reserve(env,uid,'questions',100);
+    await chargePreparation();
     const review=await generate(c,guidance+textbookPrompt(job.textbookReference)+'Audit each stage independently against its own spoken actions. Every problem, variable, number, operation, answer and check on that board must match that SAME stage narration. Never use narration from an adjacent stage to justify a different board. Correct mismatched or omitted problems and verify all arithmetic and nonzero-divisor rules. Check the explanation of WHY each step is valid and that the Advanced application uses deeper class-appropriate reasoning. Return {"corrections":[]} only when every stage matches. For an error, return only the corrected stages as {"corrections":[{"index":0,"stage":{"heading":"...","kind":"concept","board":"...","diagram":[],"actions":[{"narration":"...","lines":[0],"diagram":[]}]}}]}. Use zero-based indices; each correction replaces a whole stage. Preserve scope and classroom depth. Each action narration must be at most 500 characters, total narration per stage at most 2000 characters; narration belongs only inside actions. Do not repeat accurate stages.',{scope,task:'accuracy-review',draft:compactLesson(draft)},fetcher,4500,{model:DRAFT,stream:true,reasoning:'medium'});
     const lesson=reviewedLesson(draft,review,scope);
-    const saved={id,preparationId:job.id,scope,lesson,sourceRevision,source:reference?{mode:'textbook',title:reference.title}:{mode:'general'},createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
+    const saved={id,preparationId:job.id,scope,lesson,sourceRevision,preparationProvider,source:reference?{mode:'textbook',title:reference.title}:{mode:'general'},createdAt:new Date().toISOString()};await env.LESSONS.put(lessonKey(uid,id),JSON.stringify(saved));return saved;
   }
   if(path==='/student/tutor/question'){
     const saved=await ownLesson(env,session,input.id),question=clean(input.question);
@@ -448,7 +475,7 @@ export async function tutorRun({env,session,path,input,fetcher}){
       if(!idOK(input.id))reject(400,'Invalid explanation.');const saved=await env.LESSONS.get('tutor-answer:'+uid+':'+input.id,'json');if(!saved||clean(saved.text)!==text)reject(403,'Only the current tutor explanation can be spoken.');ephemeral=saved.ephemeral===true;await ownLesson(env,session,saved.lessonId);
     }else{const saved=await ownLesson(env,session,input.id);if(!saved.lesson.stages.some(s=>clean(s.narration).includes(text)))reject(403,'Only saved class narration can be spoken.');}
     const c=(await connection(env,uid)).credentials,mimeType=c.provider===GEMINI?'audio/wav':'audio/mpeg';
-    const key='tutor-audio:'+uid+':'+await hash((c.provider===GEMINI?'gemini-charon-v1|':'orion-v1|')+text),cached=ephemeral?null:await env.LESSONS.get(key,'arrayBuffer');if(cached)return {audio:cached,mimeType};
+    const key='tutor-audio:'+uid+':'+await hash((c.provider===GEMINI?PARENT_VOICE_REVISION+'|':'orion-v1|')+text),cached=ephemeral?null:await env.LESSONS.get(key,'arrayBuffer');if(cached)return {audio:cached,mimeType};
     await reserve(env,uid,'liveSessions',600);const bytes=await speech(c,text,fetcher);if(!ephemeral)await env.LESSONS.put(key,bytes);return {audio:bytes,mimeType};
   }
   if(path==='/student/tutor/transcribe'){

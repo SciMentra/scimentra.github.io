@@ -193,3 +193,47 @@ and saved lesson; actual answers and new doubts still use the parent's quota.
 The parent sign-in, consent, Gemini key and Charon voice remain unchanged.
 A real signed-in phone test is still needed for microphone echo, latency and
 interruption handling. Deploy both the Worker and the website from main.
+
+### Groq preparation and Gemini teaching
+
+Personal Tutor now has two fixed provider roles. Parents add their own Groq key
+after connecting Gemini in the existing parent section. Groq (`openai/gpt-oss-120b`
+by default, configurable with `GROQ_LESSON_MODEL`) prepares and checks new lessons,
+including the narration script, board actions and Foundation worked examples.
+The selected, approved textbook reference is required for new Groq preparation.
+Gemini provides all narration, speech recognition and spoken doubt responses.
+There is no automatic cross-provider fallback on quota or authentication errors.
+
+The Groq credential is nested in the existing encrypted parent vault payload;
+no schema migration, shared provider key or extra secret is needed. The Gemini
+key remains available to its existing adapter. Replacing Gemini preserves Groq,
+and adding or replacing Groq changes the vault fingerprint, invalidating old
+chapter tickets. The client activates a fresh chapter ticket after a successful
+save. The chapter response exposes connection flags only, never either key.
+Guardian consent explicitly covers the selected textbook section sent to Groq
+and speech sent to Gemini. Existing cached classes can still be reused without
+new preparation. Quota errors retain completed preparation checkpoints; Groq
+preparation and Gemini interaction use separate application usage counters.
+
+All parent speech uses Charon with an Indian English male classroom-teacher
+style instruction. The voice cache revision is `gemini-charon-indian-v2`, so old
+audio does not hide the new delivery. The actual accent, pronunciation and audio
+quality require listening on a signed-in device; the configuration is not an
+acoustic guarantee.
+
+Understanding checks allow five seconds for an answer. Actual speech cancels
+that timer. Silence reuses the checked explanation and continues without
+inventing a student answer or making a new text-model call. Doubts received
+while feedback is being prepared are answered before older feedback is spoken.
+The microphone remains available for final doubts after the recap. Supported
+browsers keep the screen awake during the class; pause and close release it.
+The existing subtopic picker, board, hidden captions/chat and classroom style
+remain in place. Cancellation is available while preparing a lesson.
+
+Regression checks cover encrypted dual-key setup/rotation, no cross-provider
+credential forwarding, complete book-grounded Groq preparation, Gemini-only
+voice and doubts, checkpoint recovery, cached replay, silence continuation,
+follow-ups during generation and final-question listening. Provider requests and
+audio are simulated; a real parent connection and phone microphone/voice check
+remain required for device acceptance. `/health` identifies this deployment with
+`studentDualProviderVersion: 1` and `studentPreparedTutorVersion: 2`.

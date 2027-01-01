@@ -7,12 +7,12 @@ const source=readFileSync(new URL('../scimentra-parent-tutor.js',import.meta.url
 const key='AQ.'+'synthetic_key-09_'.repeat(45);
 function element(){
  const children=new Map(),attributes=new Map();
- return {hidden:false,disabled:false,readOnly:false,value:'',textContent:'',checked:false,open:false,attributes,
+ return {hidden:false,disabled:false,readOnly:false,value:'',textContent:'',checked:false,open:false,attributes,classList:{add(){},remove(){}},dataset:{},
   append(){},before(){},setAttribute:(k,v)=>attributes.set(k,v),removeAttribute:k=>attributes.delete(k),focus(){this.focused=true;},
   querySelector(selector){if(!children.has(selector))children.set(selector,element());return children.get(selector);},
  };
 }
-async function form({connect=async()=>Response.json({connected:true,provider:'gemini'}),activate=async()=>Response.json({token:'chapter-only-ticket',expires:Date.now()+86400000,provider:'gemini'}),existing=false,reauthenticate,authTime=new Date().toISOString()}={}){
+async function form({connect=async()=>Response.json({connected:true,provider:'gemini'}),activate,groqConnect=async()=>Response.json({connected:true,provider:'groq'}),existing=false,reauthenticate,authTime=new Date().toISOString()}={}){
  const root=element(),details=element(),requests=[],storage=new Map();let meta={tutorAvailable:true,tutorConnected:existing,connected:existing},onAuth;
  const el=name=>root.querySelector('[data-parent="'+name+'"]');
  const user={getIdToken:async()=> 'synthetic-parent-token',getIdTokenResult:async()=>({authTime}),reauthenticateWithPopup:reauthenticate};
@@ -25,16 +25,17 @@ async function form({connect=async()=>Response.json({connected:true,provider:'ge
    requests.push({url,options});
    if(url.endsWith('/connection-status'))return Response.json({authReady:true,firebase:{projectId:'sample-parent-project'}});
    if(url.endsWith('/tutor/connect')){const response=await connect(url,options);if(response.ok)meta={tutorAvailable:true,tutorConnected:true,connected:true};return response;}
-   if(url.endsWith('/tutor/session'))return activate(url,options);
+   if(url.endsWith('/tutor/preparation/connect')){const response=await groqConnect(url,options);if(response.ok)meta={...meta,preparationConnected:true,preparationProvider:'groq'};return response;}
+   if(url.endsWith('/tutor/session'))return activate?activate(url,options):Response.json({token:'chapter-only-ticket',expires:Date.now()+86400000,provider:'gemini',preparationConnected:!!meta.preparationConnected});
    if(url.endsWith('/parent/connection'))return Response.json(meta);
    throw Error('Unexpected request');
   },
  };
  runInNewContext(source,sandbox);
- const player={helpBody:element(),help:element(),options:element()};
- const tutor=sandbox.SciMentraParentTutor.mount({q:name=>name==='connection'?root:details,player,live:{},context:{},headings:['Constants'],onChange(){}});
+ const player={helpBody:element(),help:element(),helpMessage:element(),helpActions:element(),helpNotice:element(),helpTitle:element(),options:element(),popup:{hide(){}}};
+ const tutor=sandbox.SciMentraParentTutor.mount({q:name=>name==='connection'?root:details,player,live:{setRemote(){}},context:{},headings:['Constants'],onChange(){}});
  await new Promise(setImmediate);el('key').value=key;el('consent').checked=true;el('save').textContent='Connect Gemini';el('result').hidden=true;
- return {el,details,requests,storage,root,tutor,signOut:async()=>{auth.currentUser=null;await onAuth(null);},submit:()=>el('fields').onsubmit({preventDefault(){}})};
+ return {el,details,requests,storage,root,tutor,signOut:async()=>{auth.currentUser=null;await onAuth(null);},submit:()=>el('fields').onsubmit({preventDefault(){}}),submitGroq:()=>el('groqFields').onsubmit({preventDefault(){}})};
 }
 test('a pasted authorization key stays masked and intact while connecting, then clears only after save',async()=>{
  let finish;const f=await form({connect:()=>new Promise(resolve=>{finish=resolve;})});
@@ -45,7 +46,7 @@ test('a pasted authorization key stays masked and intact while connecting, then 
  assert.equal(f.submit(),undefined);assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/connect')).length,1);
  finish(Response.json({connected:true,provider:'gemini'}));await pending;
  assert.equal(f.el('key').value,'');assert.equal(f.el('key').readOnly,false);assert.equal(f.el('save').disabled,false);
- assert.equal(f.el('setup').hidden,true);assert.match(f.el('state').textContent,/Start class/);assert.equal(f.tutor.ready,true);assert.equal(f.storage.size,1);
+ assert.equal(f.el('fields').hidden,true);assert.equal(f.el('groqFields').hidden,false);assert.match(f.el('state').textContent,/Start class/);assert.equal(f.tutor.ready,true);assert.equal(f.storage.size,1);
  const session=f.requests.find(r=>r.url.endsWith('/tutor/session'));assert.deepEqual(JSON.parse(session.options.body).subtopics,['Constants']);assert.equal(JSON.parse(session.options.body).guardianConsent,true);
  assert.ok(![...f.storage.values()].join().includes(key));
  assert.match(f.root.innerHTML,/type="password" maxlength="1600"/);
@@ -88,4 +89,18 @@ test('a failed connection can be retried without pasting again; sign-out and clo
  await f.submit();assert.equal(f.el('key').value,key);await f.submit();assert.equal(count,2);assert.equal(f.el('key').value,'');
  const signedOut=await form();await signedOut.signOut();assert.equal(signedOut.el('key').value,'');assert.equal(signedOut.el('result').hidden,true);
  const closed=await form();closed.tutor.destroy();assert.equal(closed.el('key').value,'');
+});
+test('connecting Gemini leaves the Groq form available, then connecting Groq renews the chapter and closes setup',async()=>{
+ const f=await form();await f.submit();assert.equal(f.tutor.ready,true);assert.equal(f.el('groqFields').hidden,false);assert.equal(f.details.open,true);
+ const groqKey='gsk_'+'synthetic_groq_key_'.repeat(3);f.el('groqKey').value=groqKey;await f.submitGroq();
+ assert.equal(f.tutor.ready,true);assert.equal(f.el('groqKey').value,'');assert.equal(f.el('groqFields').hidden,true);assert.equal(f.details.open,false);
+ assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/session')).length,2);
+ const call=f.requests.find(r=>r.url.endsWith('/tutor/preparation/connect'));assert.equal(JSON.parse(call.options.body).apiKey,groqKey);
+ assert.ok(![...f.storage.values()].join().includes(groqKey));assert.match(f.el('state').textContent,/Groq prepares.*Gemini teaches/);
+});
+test('Groq failures retain its masked key and leave the saved Gemini chapter usable',async()=>{
+ const f=await form({existing:true,groqConnect:async()=>Response.json({message:'Groq allowance reached. Retry later.'},{status:429})});await f.tutor.authorize();
+ const groqKey='gsk_'+'synthetic_groq_key_'.repeat(3);f.el('groqKey').value=groqKey;await f.submitGroq();
+ assert.equal(f.tutor.ready,true);assert.equal(f.el('groqKey').value,groqKey);assert.equal(f.el('groqKey').readOnly,false);assert.equal(f.el('groqResult').attributes.get('role'),'alert');assert.match(f.el('groqResult').textContent,/allowance/);
+ await f.signOut();assert.equal(f.el('groqKey').value,'');
 });

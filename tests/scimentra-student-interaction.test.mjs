@@ -61,3 +61,35 @@ test('invalid or out-of-range audio progress cannot hide the reply board',async(
   c.active=true;await c.say({speech:'Example.',lines:['Example']},'feedback');
   assert.deepEqual(paints,[0,0,1,0]);
 });
+test('a silent understanding check explains and continues without inventing an answer',async()=>{
+ const calls=[],spoken=[];let fire,cancelled=false;
+ const c=new Controller({lessonId:()=> 'lesson',schedule(fn,ms){assert.equal(ms,5000);fire=fn;return()=>{cancelled=true;};},
+  request:async(_,payload)=>{calls.push(payload);return payload.action==='prompt'?{questionId:'q',speech:'Why keep both sides equal?',lines:[]}:{action:'continue',speech:'Let us work through the equality together.',lines:['Both sides stay equal']};},
+  speak:async r=>spoken.push(r.speech),stopSpeech(){},board(){},narration:()=>'',status(){}});
+ c.active=true;c.controller=new AbortController();const question=c.question({mode:'check',stage:1});await new Promise(setImmediate);fire();await question;
+ assert.deepEqual(calls.map(p=>p.action),['prompt','silence']);assert.equal(calls[1].heard,undefined);assert.match(spoken.at(-1),/together/);c.stop();
+});
+test('starting a spoken answer cancels the silence timer until the complete answer arrives',async()=>{
+ let cancelled=false;const calls=[];
+ const c=new Controller({lessonId:()=> 'lesson',schedule(){return()=>{cancelled=true;};},
+  request:async(_,payload)=>{calls.push(payload);return payload.action==='prompt'?{questionId:'q',speech:'What is four plus three?',lines:[]}:{action:'continue',speech:'Seven.',lines:[]};},
+  speak:async()=>{},stopSpeech(){},board(){},narration:()=>'',status(){}});
+ c.active=true;c.controller=new AbortController();const question=c.question({mode:'warmup',stage:0});await new Promise(setImmediate);c.started();assert.equal(cancelled,true);c.heard('Seven');await question;
+ assert.deepEqual(calls.map(p=>p.action),['prompt','reply']);assert.equal(calls[1].heard,'Seven');c.stop();
+});
+test('a doubt spoken while Gemini is thinking is answered before the older feedback is spoken',async()=>{
+ let release;const calls=[];
+ const c=new Controller({lessonId:()=> 'lesson',request:async(_,payload)=>{calls.push(payload);return calls.length===1?new Promise(resolve=>{release=resolve;}):{action:'resume',speech:'We subtract three to undo addition.',lines:[]};},narration:()=>'',status(){},stopSpeech(){}});
+ c.active=true;c.controller=new AbortController();const pending=c.response({action:'reply',mode:'warmup',stage:0,heard:'Four'});await new Promise(setImmediate);
+ c.started();c.heard('Why do we subtract three?');release({action:'continue',speech:'Older feedback.',lines:[]});const result=await pending;
+ assert.equal(calls.length,2);assert.equal(calls[1].mode,'interrupt');assert.equal(calls[1].heard,'Why do we subtract three?');assert.match(result.speech,/undo addition/);assert.equal(result.action,'continue');c.stop();
+});
+test('a completed classroom keeps listening for a final doubt until the student ends it',async()=>{
+ const events=[];let c;
+ c=new Controller({lessonId:()=> 'lesson',keepListening:true,request:async(_,payload)=>{events.push(payload.heard);return {action:'resume',speech:'A final explanation.',lines:[]};},
+  speak:async()=>{events.push('explained');queueMicrotask(()=>c.stop());},stopSpeech(){},stopPlayback(){},board(){},restore(){},narration:()=>'',status(){},playUntil:async()=>{},
+  complete(){events.push('complete');setImmediate(()=>{assert.equal(c.active,true);c.started();c.heard('One final doubt');});}});
+ c.mic={start:async()=>events.push('microphone'),stop:()=>events.push('stopped')};
+ await c.run({frames:[frames[0]],stages:[stages[0]],position:()=>({index:0,seconds:1}),setPosition(){},valid:()=>true});
+ assert.deepEqual(events.slice(0,4),['microphone','complete','One final doubt','explained']);assert.ok(events.includes('stopped'));
+});

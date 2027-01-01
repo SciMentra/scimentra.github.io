@@ -147,5 +147,5 @@ test('both entry points load live teaching and keep matching deployed scripts',a
 test('health identifies the prepared student tutor deployment',async()=>{
  const response=await handle(new Request('https://mentor.test/health',{headers:{Origin:'https://scimentra.github.io'}}),{ALLOWED_ORIGINS:'https://scimentra.github.io'});
  assert.equal(response.status,200);
- assert.equal((await response.json()).studentPreparedTutorVersion,1);
+ const health=await response.json();assert.equal(health.studentPreparedTutorVersion,2);assert.equal(health.studentDualProviderVersion,1);assert.equal(health.studentPreparationProvider,'groq');assert.equal(health.studentInteractionProvider,'gemini');assert.equal(health.studentVoiceLocale,'en-IN');
 });

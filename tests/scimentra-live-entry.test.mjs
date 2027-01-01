@@ -90,7 +90,7 @@ test('the actual parent connection is visible above the board without a settings
 test('a saved chapter connection restores through the actual parent module without another sign-in',async()=>{
  const f=page({realParent:true,savedTicket:true});await new Promise(setImmediate);
  const connection=f.q('connectionDetails');assert.equal(connection.dataset.connected,'true');assert.equal(connection.querySelector('summary').hidden,false);assert.equal(f.q('connectionDetails').open,false);
- assert.match(f.q('connection').textContent,/Gemini connected for this chapter/);assert.equal(f.requests.find(r=>r.url.endsWith('/library')).options.headers['X-Tutor-Token'],'a'.repeat(64));
+ assert.match(f.q('connection').textContent,/Gemini connected/);assert.equal(f.requests.find(r=>r.url.endsWith('/library')).options.headers['X-Tutor-Token'],'a'.repeat(64));
  assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Choose a subtopic: Constants and Variables','Start class','Full screen']);
 });
 test('a mounting failure removes the incomplete screen instead of exposing the teacher tools',()=>{
