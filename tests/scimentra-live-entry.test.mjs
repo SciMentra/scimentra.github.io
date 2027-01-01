@@ -71,22 +71,23 @@ test('voice quota or microphone failure leaves a visible voice retry without a t
 });
 test('the real DOM mounts the parent connection and exposes only classroom controls',async()=>{
  const f=page();assert.ok(f.events.includes('parent-mounted'));assert.equal(f.q('shell').hidden,false);
- assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Parent settings','Start class','Full screen']);
+ assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Start class','Full screen']);
  for(const name of ['prepare','regenerate','download','stop','repeat','example','previous','next','nexttopic','preview','question','image','microphone'])assert.equal(f.visible(f.q(name)),false,name+' must stay out of the classroom');
  for(const name of ['fsplay','fspause','exit','caption','fullcaption','seek'])assert.ok(f.q(name)?.isConnected,'Keep shared control '+name+' in the hidden compatibility container');
- await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Parent settings','Pause class','Full screen']);await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Parent settings','Resume class','Full screen']);
+ await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Pause class','Full screen']);await f.click('play');assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Resume class','Full screen']);
 });
-test('the actual parent connection renders inside settings without exposing old lesson tools',async()=>{
+test('the actual parent connection is visible above the board without a settings button',async()=>{
  const f=page({realParent:true});await new Promise(setImmediate);
- assert.ok(f.document.querySelector('[data-parent="signin"]'));assert.match(f.q('connection').textContent,/Sign in with Google/);assert.equal(f.q('connectionDetails').open,false);
+ assert.ok(f.document.querySelector('[data-parent="signin"]'));assert.match(f.q('connection').textContent,/Sign in with Google/);assert.equal(f.q('connectionDetails').open,true);assert.equal(f.q('connectionDetails').querySelector('summary').hidden,false);assert.equal(f.document.querySelector('[aria-label="Parent settings"]'),null);
+ const sections=[...f.q('connectionDetails').parentElement.children];assert.ok(sections.indexOf(f.q('connectionDetails'))<sections.indexOf(f.q('shell')));
  await f.click('play');assert.equal(f.q('connectionDetails').open,true);assert.equal(f.q('status').hidden,false);assert.match(f.q('status').textContent,/Sign in with the parent/);
  assert.equal(f.visible(f.document.querySelector('[data-parent="signin"]')),true);assert.equal(f.visible(f.q('question')),false);assert.equal(f.visible(f.q('image')),false);
 });
 test('a saved chapter connection restores through the actual parent module without another sign-in',async()=>{
  const f=page({realParent:true,savedTicket:true});await new Promise(setImmediate);
- const settings=f.document.querySelector('.tm-tutor-settings-button');assert.equal(settings.dataset.connected,'true');assert.equal(f.q('connectionDetails').open,false);
+ const connection=f.q('connectionDetails');assert.equal(connection.dataset.connected,'true');assert.equal(connection.querySelector('summary').hidden,false);assert.equal(f.q('connectionDetails').open,false);
  assert.match(f.q('connection').textContent,/Gemini connected for this chapter/);assert.equal(f.requests.find(r=>r.url.endsWith('/library')).options.headers['X-Tutor-Token'],'a'.repeat(64));
- assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Parent settings','Start class','Full screen']);
+ assert.deepEqual(f.visibleButtons,['Back to Student AI Learning Tools','Start class','Full screen']);
 });
 test('a mounting failure removes the incomplete screen instead of exposing the teacher tools',()=>{
  const f=page({failMount:true,deferOpen:true});assert.throws(f.open,/Personal Tutor could not open/);assert.equal(f.document.querySelector('.tm-overlay'),null);assert.notEqual(f.document.body.style.overflow,'hidden');
