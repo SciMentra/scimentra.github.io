@@ -12,11 +12,11 @@ function element(){
   querySelector(selector){if(!children.has(selector))children.set(selector,element());return children.get(selector);},
  };
 }
-async function form({connect=async()=>Response.json({connected:true,provider:'gemini'}),reauthenticate,authTime=new Date().toISOString()}={}){
- const root=element(),details=element(),requests=[],storage=new Map();let meta={tutorAvailable:true,tutorConnected:false,connected:false},onAuth;
+async function form({connect=async()=>Response.json({connected:true,provider:'gemini'}),activate=async()=>Response.json({token:'chapter-only-ticket',expires:Date.now()+86400000,provider:'gemini'}),existing=false,reauthenticate,authTime=new Date().toISOString()}={}){
+ const root=element(),details=element(),requests=[],storage=new Map();let meta={tutorAvailable:true,tutorConnected:existing,connected:existing},onAuth;
  const el=name=>root.querySelector('[data-parent="'+name+'"]');
  const user={getIdToken:async()=> 'synthetic-parent-token',getIdTokenResult:async()=>({authTime}),reauthenticateWithPopup:reauthenticate};
- const auth={currentUser:user,setPersistence:async()=>{},signOut:async()=>{},onAuthStateChanged(callback){onAuth=callback;queueMicrotask(()=>callback(user));return ()=>{};}};
+ const auth={currentUser:user,setPersistence:async()=>{},signOut:async()=>{auth.currentUser=null;await onAuth(null);},onAuthStateChanged(callback){onAuth=callback;queueMicrotask(()=>callback(user));return ()=>{};}};
  const sandbox={URL,AbortSignal,queueMicrotask,document:{createElement:element},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   SciMentraMentorContract:{key:()=> 'sample-chapter'},SciMentraLessonPlayer:{},SciMentraPersonalPlayer:{icon(){}},
   SciMentraMentorConfig:{endpoint:'https://mentor.test/',teacherFirebase:{projectId:'sample-parent-project'}},
@@ -25,6 +25,7 @@ async function form({connect=async()=>Response.json({connected:true,provider:'ge
    requests.push({url,options});
    if(url.endsWith('/connection-status'))return Response.json({authReady:true,firebase:{projectId:'sample-parent-project'}});
    if(url.endsWith('/tutor/connect')){const response=await connect(url,options);if(response.ok)meta={tutorAvailable:true,tutorConnected:true,connected:true};return response;}
+   if(url.endsWith('/tutor/session'))return activate(url,options);
    if(url.endsWith('/parent/connection'))return Response.json(meta);
    throw Error('Unexpected request');
   },
@@ -44,8 +45,23 @@ test('a pasted authorization key stays masked and intact while connecting, then 
  assert.equal(f.submit(),undefined);assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/connect')).length,1);
  finish(Response.json({connected:true,provider:'gemini'}));await pending;
  assert.equal(f.el('key').value,'');assert.equal(f.el('key').readOnly,false);assert.equal(f.el('save').disabled,false);
- assert.equal(f.el('fields').hidden,true);assert.equal(f.el('start').hidden,false);assert.match(f.el('state').textContent,/Gemini connected/);assert.equal(f.storage.size,0);
+ assert.equal(f.el('setup').hidden,true);assert.match(f.el('state').textContent,/Start live class/);assert.equal(f.tutor.ready,true);assert.equal(f.storage.size,1);
+ const session=f.requests.find(r=>r.url.endsWith('/tutor/session'));assert.deepEqual(JSON.parse(session.options.body).subtopics,['Constants']);assert.equal(JSON.parse(session.options.body).guardianConsent,true);
+ assert.ok(![...f.storage.values()].join().includes(key));
  assert.match(f.root.innerHTML,/type="password" maxlength="1600"/);
+});
+test('an existing saved key activates from Start without a second key connection and deduplicates pending activation',async()=>{
+ let finish;const f=await form({existing:true,activate:()=>new Promise(resolve=>{finish=resolve;})});
+ const first=f.tutor.authorize(),second=f.tutor.authorize();assert.equal(first,second);await new Promise(setImmediate);
+ assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/connect')).length,0);assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/session')).length,1);
+ finish(Response.json({token:'chapter-only-ticket',expires:Date.now()+60000,provider:'gemini'}));assert.equal(await first,true);assert.equal(f.tutor.ready,true);
+});
+test('chapter activation still requires parent consent and failed activation can retry the saved key',async()=>{
+ const blocked=await form({existing:true});blocked.el('consent').checked=false;
+ await assert.rejects(blocked.tutor.authorize(),/guardian authorisation/);assert.equal(blocked.details.open,true);assert.equal(blocked.requests.filter(r=>r.url.endsWith('/tutor/session')).length,0);
+ let calls=0;const f=await form({activate:async()=>++calls===1?Response.json({message:'Chapter service temporarily unavailable.'},{status:503}):Response.json({token:'chapter-ticket',expires:Date.now()+60000,provider:'gemini'})});
+ await f.submit();assert.equal(f.el('key').value,'');assert.equal(f.tutor.ready,false);assert.match(f.el('state').textContent,/temporarily unavailable/);
+ await f.tutor.authorize();assert.equal(f.tutor.ready,true);assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/connect')).length,1);assert.equal(calls,2);
 });
 test('rejected, timed-out, offline and unreadable connections retain the key and show an inline retry message',async()=>{
  for(const connect of [
