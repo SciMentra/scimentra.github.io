@@ -234,6 +234,7 @@ function showSampleAssessment(card,imageData){
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
 }
 function showToolExamples(tool,examples){
+ if(window.SciMentraArivTools?.recentCategoryRequest())return false;
  if(!state.publicMode||!state.active||!Array.isArray(examples)||!examples.length)return false;
  const valid=examples.slice(0,2).filter(e=>e&&/^[a-z0-9-]+-\d{2}\.webp$/.test(e.file)&&typeof e.caption==='string'&&typeof e.type==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.imageData||''));
  if(!valid.length)return false;
@@ -808,7 +809,7 @@ async function handleMessage(event,session){
  }
  const c=value.serverContent;if(!c)return;
  if(c.interrupted){idleActivity();idleModelDone();stopTeamSpeech();stopPlayback();state.currentBot=null;status('voiceError','Listening — interrupted previous answer.')}
- if(c.inputTranscription?.text?.trim()){if(teamTour?.speechStarted)stopTeamSpeech();idleActivity();idleModelWork();chunk('user',c.inputTranscription.text);}
+ if(c.inputTranscription?.text?.trim()){if(teamTour?.speechStarted)stopTeamSpeech();idleActivity();idleModelWork();chunk('user',c.inputTranscription.text);window.SciMentraArivTools?.observe(c.inputTranscription.text);}
  if(c.outputTranscription?.text){idleModelWork();followTeamSpeech(c.outputTranscription.text);chunk('assistant',c.outputTranscription.text);}
  for(const p of c.modelTurn?.parts||[])if(p.inlineData?.data){idleModelWork();speakPCM(p.inlineData.data,p.inlineData.mimeType);}
  if(c.turnComplete){idleModelDone();finishTeamTurn();state.currentUser=null;state.currentBot=null;}
