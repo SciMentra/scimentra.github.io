@@ -33,6 +33,7 @@
     const refs=new Map([...overlay.querySelectorAll('[data-tm]')].map(node=>[node.dataset.tm,node]));
     const q=name=>refs.get(name)||query(name);
     const panel=overlay.querySelector('.tm-panel'),header=overlay.querySelector('.tm-header'),title=header.querySelector('strong'),shell=q('shell');
+    overlay.classList.add('tm-student-overlay');
     panel.classList.add('tm-student-panel','tm-classroom');header.className='tm-tutor-header';title.textContent='Personal Tutor';
     title.setAttribute('role','heading');title.setAttribute('aria-level','2');icon(q('close'),'Back to Student AI Learning Tools','back');
     const balance=element('span');balance.setAttribute('aria-hidden','true');header.replaceChildren(q('close'),title,balance);
@@ -79,7 +80,9 @@
   const style=document.createElement('style');style.textContent=`
     .tm-overlay .tm-classroom{display:flex;flex-direction:column;gap:14px;width:min(1040px,100%);padding:20px;background:#f2f6f7}
     .tm-classroom [hidden],.tm-tutor-compatibility,.tm-classroom .tm-fullcaption{display:none!important}
-    .tm-classroom .tm-tutor-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:12px;margin:0}
+    .tm-overlay.tm-student-overlay{background:#f2f6f7}
+    /* The hosting page styles every header with a blue gradient. Do not inherit it in the student player. */
+    .tm-classroom .tm-tutor-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:12px;margin:0;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#12344b!important}
     .tm-tutor-header>strong{text-align:center;font:700 22px/1.3 system-ui;color:#12344b}
     .tm-classroom .tm-icon{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;border-radius:12px;background:#fff;color:#174e3a;padding:10px;border:1px solid #bdcec4}
     .tm-classroom .tm-icon svg{width:22px;height:22px;flex:none;pointer-events:none}
