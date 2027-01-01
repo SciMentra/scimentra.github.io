@@ -77,7 +77,8 @@
     function update({busy,playing,selected,starting=false,expanded,parentConnected=false,chatListening=false,voicePhase='idle',liveStarted=false}){
       shell.hidden=false;topic.textContent=selected||headings[0]||'Your class';
       if(!liveStarted){hint.hidden=false;hint.textContent='Tap Start class. Speak whenever you have a question.';}
-      for(const name of ['prepare','regenerate','cancelPrepare','download','timeline','microphone','nexttopic'])q(name).hidden=true;
+      for(const name of ['prepare','regenerate','download','timeline','microphone','nexttopic'])q(name).hidden=true;
+      q('cancelPrepare').hidden=!busy;
       q('play').disabled=busy||(starting&&!playing);labeled(q('play'),playing?'Pause class':starting?'Starting…':liveStarted?'Resume class':'Start class',playing?'pause':'play');
       q('cancelPrepare').textContent='Cancel preparation';q('full').disabled=false;icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');
       micStatus.textContent=chatListening?(voicePhase==='starting'?'Opening microphone':'Microphone on'):parentConnected?'Microphone ready':'Voice classroom';micStatus.dataset.active=String(chatListening&&voicePhase!=='starting');voiceBadge.dataset.active=micStatus.dataset.active;

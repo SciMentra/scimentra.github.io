@@ -77,30 +77,45 @@
    c.context.close().catch(()=>{});
   }
  }
- function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
+ const SILENCE=Symbol('student-silence');
+ function deferred(){let finish;const d={done:false,value:null,promise:new Promise(r=>finish=r),resolve(value){if(d.done)return;d.done=true;d.value=value;finish(value);}};return d;}
  class Controller{
-  constructor(o){this.o=o;this.mic=o.mic||new Mic(o.request);this.active=false;this.phase='idle';this.pending=null;this.lastSpeech='';this.barged=false;this.controller=null;}
+  constructor(o){this.o=o;this.mic=o.mic||new Mic(o.request);this.active=false;this.phase='idle';this.pending=null;this.lastSpeech='';this.barged=false;this.controller=null;this.userSpeaking=false;this.queued=[];this.cancelWait=null;this.schedule=o.schedule||((fn,ms)=>{const id=global.setTimeout(fn,ms);return()=>global.clearTimeout(id);});}
   ensure(){if(!this.pending)this.pending=deferred();return this.pending;}
   started(){
-   if(!this.active||!['playing','feedback','prompt','waiting'].includes(this.phase))return;
+   if(!this.active||!['playing','feedback','prompt','waiting','processing'].includes(this.phase))return;
+   this.userSpeaking=true;this.cancelWait?.();this.cancelWait=null;
    this.ensure();
    if(this.phase==='playing'){this.barged=true;this.o.stopPlayback();}
    if(this.phase==='feedback'||this.phase==='prompt'){this.barged=true;this.o.stopSpeech();}
    this.o.status('Listening to your answer or question…');
   }
-  heard(text){if(this.active&&this.pending)this.pending.resolve(text||null);}
-  discarded(){if(this.active&&this.pending)this.pending.resolve(null);}
-  async take(){
+  heard(text){this.userSpeaking=false;if(!this.active)return;if(this.pending&&!this.pending.done)this.pending.resolve(text||null);else if(this.phase==='processing'&&text)this.queued.push(text);}
+  discarded(){this.userSpeaking=false;if(this.active&&this.pending)this.pending.resolve(null);}
+  async take({silenceMs=0}={}){
    while(this.active){
-    const pending=this.ensure(),text=await pending.promise;
+    const pending=this.ensure();
+    if(silenceMs&&!this.userSpeaking&&!pending.done)this.cancelWait=this.schedule(()=>{this.cancelWait=null;pending.resolve(SILENCE);},silenceMs);
+    const text=await pending.promise;this.cancelWait?.();this.cancelWait=null;
     if(this.pending===pending)this.pending=null;
     if(!this.active)throw cancel();
+    if(text===SILENCE)return SILENCE;
     if(!text||isEcho(text,this.lastSpeech)||isEcho(text,this.o.narration()||''))return null;
     return text;
    }
    throw cancel();
   }
   async call(payload){if(!this.active)throw cancel();return this.o.request('interaction',{id:this.o.lessonId(),...payload},this.controller.signal);}
+  async response(payload){
+   this.phase='processing';let reply=await this.call(payload);const action=reply.action;
+   // A student may finish a follow-up while Gemini is preparing the previous
+   // response. Answer that doubt before speaking the older feedback.
+   while(this.active&&(this.userSpeaking||this.pending?.done||this.queued.length)){
+    const next=this.queued.length?this.queued.splice(0).join(' '):await this.take();
+    if(typeof next==='string'&&next.trim())reply=await this.call({action:'reply',mode:'interrupt',stage:payload.stage,heard:next.slice(0,600)});
+   }
+   return {...reply,action};
+  }
   async say(reply,phase){
    if(!this.active)throw cancel();this.phase=phase;this.lastSpeech=reply.speech||'';this.barged=false;
    this.o.board(reply.lines||[],reply.heading||'Tutor explanation',0);
@@ -117,9 +132,9 @@
    let attempt=0,ok=await this.say(prompt,'prompt');
    for(;;){
     if(!this.active)throw cancel();this.phase='waiting';this.barged=false;this.o.status('Listening for your spoken answer…');
-    const heard=await this.take();if(!heard)continue;
+    const heard=await this.take({silenceMs:5000});if(!heard)continue;
     this.phase='processing';
-    const reply=await this.call({action:'reply',mode:marker.mode,stage:marker.stage,questionId:prompt.questionId,attempt,heard});
+    const reply=await this.response(heard===SILENCE?{action:'silence',mode:marker.mode,stage:marker.stage,questionId:prompt.questionId}:{action:'reply',mode:marker.mode,stage:marker.stage,questionId:prompt.questionId,attempt,heard});
     ok=await this.say(reply,'feedback');
     if(!ok)continue;
     if(reply.action==='continue')return prompt.questionId;
@@ -134,7 +149,7 @@
     const heard=await this.take();this.barged=false;
     if(!heard){this.phase='playing';return;}
     this.phase='processing';this.o.status('Preparing your explanation…');
-    const reply=await this.call({action:'reply',mode:'interrupt',stage,heard});
+    const reply=await this.response({action:'reply',mode:'interrupt',stage,heard});
     if(await this.say(reply,'feedback')){this.phase='playing';return;}
    }
   }
@@ -161,7 +176,14 @@
      try{
       await this.o.playUntil(end);
       if(!this.active||!valid())throw cancel();
-      if(end>=frames.length){this.o.complete();return;}
+      if(end>=frames.length){
+       this.o.complete();if(!this.o.keepListening)return;
+       while(this.active&&valid()){
+        this.phase='waiting';this.o.status('The lesson is complete. I am listening for your questions.');
+        await this.interrupt(Math.max(0,stages.length-1));this.o.restore();
+       }
+       return;
+      }
       setPosition(end,0);
      }catch(e){
       if(!this.barged||!this.active||!valid())throw e;
@@ -172,7 +194,7 @@
    }finally{this.stop();}
   }
   stop(){
-   this.active=false;this.phase='idle';this.controller?.abort();this.controller=null;
+   this.active=false;this.phase='idle';this.userSpeaking=false;this.queued=[];this.cancelWait?.();this.cancelWait=null;this.controller?.abort();this.controller=null;
    this.pending?.resolve(null);this.pending=null;this.mic.stop();this.o.stopSpeech();
   }
  }

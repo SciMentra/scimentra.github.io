@@ -84,7 +84,7 @@
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
     let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,activation=null;
     const scopeKey=C.key({...context,subtopic:headings[0],language:'English',duration:'complete'}),storageKey='scimentra-parent-gemini-tutor:'+scopeKey;
-    const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect the parent’s Gemini API key to start Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my Gemini account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button><p data-parent="result" role="status" aria-atomic="true" hidden></p></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
+    const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Gemini speaks and answers doubts in Indian English. Groq prepares lessons from the uploaded SciMentra textbook.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="groqChange" hidden>Change Groq key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including sharing the selected textbook section with Groq for lesson preparation and spoken questions with Gemini, using my own accounts’ allowances.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button><p data-parent="result" role="status" aria-atomic="true" hidden></p></form><form data-parent="groqFields" autocomplete="off" novalidate hidden><p>Groq prepares new lessons and board work. Your Gemini connection handles teaching voice and interaction.</p><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq API key</a><label>Parent’s Groq API key<input data-parent="groqKey" name="scimentra-parent-groq-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-groq new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Groq API key" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><button type="submit" data-parent="groqSave">Connect Groq</button><p data-parent="groqResult" role="status" aria-atomic="true" hidden></p></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
     const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed){el('state').textContent=text;if(!el('result').hidden)el('result').textContent=text;}},summary=q('connectionDetails').querySelector('summary');
     summary.textContent='Parent Gemini connection';
     let endpoint;try{endpoint=new URL(global.SciMentraMentorConfig?.endpoint);if(endpoint.protocol!=='https:'||endpoint.pathname!=='/'||endpoint.search||endpoint.hash||endpoint.username||endpoint.password)endpoint=null;}catch(_){}
@@ -94,7 +94,7 @@
       const token=session.token,timeout=path==='lesson'?90000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
       if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();
       let value;try{value=await response.json();}catch(error){if(signal?.aborted)throw cancelled();if(transportError(error))throw error;if(response.status===401)clearSession();throw Error('The tutoring service returned an incomplete response (HTTP '+response.status+'). '+(path==='lesson'?'Select Prepare lesson to resume.':'Resume the live class to continue.'));}
-      if(!response.ok){if(response.status===401)clearSession();if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Object.assign(Error(value.message||'Personal Tutor could not complete this request.'),{status:response.status});}return value;
+      if(!response.ok){if(response.status===401)clearSession();if(response.status===409&&/Groq/.test(value.message||'')){q('connectionDetails').open=true;state(value.message);}if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Object.assign(Error(value.message||'Personal Tutor could not complete this request.'),{status:response.status});}return value;
     }
     async function parentRequest(path='',data,method='POST'){
       if(!auth?.currentUser)throw Error('Sign in with the parent account.');
@@ -106,8 +106,8 @@
     }
     const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
     async function fresh(){const t=await auth.currentUser.getIdTokenResult();if(!t.authTime||Date.now()-Date.parse(t.authTime)>240000)await auth.currentUser.reauthenticateWithPopup(provider());}
-    async function manage(fn){for(const n of ['signin','signout','save','start','revoke'])el(n).disabled=true;try{await fn();}catch(e){state(e.message);}finally{if(!destroyed)for(const n of ['signin','signout','save','start','revoke'])el(n).disabled=false;}}
-    function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent='Parent Gemini connected';el('device').hidden=false;state('Gemini connected for this chapter. Tap Start class to begin.');q('connectionDetails').open=false;onChange(true);}
+    async function manage(fn){for(const n of ['signin','signout','save','groqSave','groqChange','start','revoke'])el(n).disabled=true;try{await fn();}catch(e){state(e.message);}finally{if(!destroyed)for(const n of ['signin','signout','save','groqSave','groqChange','start','revoke'])el(n).disabled=false;}}
+    function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent=value.preparationConnected?'Parent Gemini + Groq connected':'Parent Gemini connected';el('device').hidden=false;state(value.preparationConnected?'Groq prepares the lesson. Gemini teaches and listens. Tap Start class to begin.':'Gemini connected. Add Groq below for new lessons, or tap Start class for a saved lesson.');q('connectionDetails').open=false;onChange(true);}
     function authorize(){
       if(session?.expires>Date.now())return Promise.resolve(true);
       if(activation)return activation;
@@ -117,16 +117,16 @@
       activation=(async()=>{
         state('Activating live teaching for this chapter…');await fresh();if(destroyed)return false;
         const value=await parentRequest('tutor/session',{...context,language:'English',subtopics:headings,guardianConsent:true,costConsent:true});
-        if(destroyed)return false;connected(value);await auth.signOut();return true;
+        if(destroyed)return false;connected(value);if(value.preparationConnected)await auth.signOut();else q('connectionDetails').open=true;return true;
       })().finally(()=>{activation=null;});
       return activation;
     }
     async function refresh(user){
-      if(destroyed)return;el('signin').hidden=!!user;el('signout').hidden=!user;el('setup').hidden=el('change').hidden=el('revoke').hidden=true;
-      if(!user){el('key').value='';el('result').hidden=true;if(!session)state('Sign in with Google to connect your AI account.');return;}
-      try{parentMeta=await parentRequest('',null,'GET');if(destroyed)return;el('setup').hidden=!parentMeta.tutorAvailable;el('fields').hidden=!!parentMeta.tutorConnected;el('start').hidden=!parentMeta.tutorConnected;el('change').hidden=!parentMeta.tutorConnected;el('revoke').hidden=!parentMeta.connected;
-        summary.textContent=parentMeta.tutorConnected?'Parent Gemini connected':'Parent Gemini connection';
-        state(parentMeta.tutorAvailable?parentMeta.tutorConnected?'Gemini connected. Select Use for this chapter to start tutoring.':'Enter the parent’s Gemini API key below.':parentMeta.message||'The parent AI connection service is temporarily unavailable.');
+      if(destroyed)return;el('signin').hidden=!!user;el('signout').hidden=!user;el('setup').hidden=el('change').hidden=el('groqChange').hidden=el('groqFields').hidden=el('revoke').hidden=true;
+      if(!user){el('key').value='';el('groqKey').value='';el('result').hidden=el('groqResult').hidden=true;if(!session)state('Sign in with Google to connect your AI account.');return;}
+      try{parentMeta=await parentRequest('',null,'GET');if(destroyed)return;el('setup').hidden=!parentMeta.tutorAvailable;el('fields').hidden=!!parentMeta.tutorConnected;el('start').hidden=!parentMeta.tutorConnected;el('change').hidden=!parentMeta.tutorConnected;el('revoke').hidden=!parentMeta.connected;el('groqFields').hidden=!parentMeta.tutorConnected||!!parentMeta.preparationConnected;el('groqChange').hidden=!parentMeta.preparationConnected;
+        summary.textContent=parentMeta.preparationConnected?'Parent Gemini + Groq connected':parentMeta.tutorConnected?'Parent Gemini connected':'Parent Gemini connection';
+        state(parentMeta.tutorAvailable?parentMeta.tutorConnected?parentMeta.preparationConnected?'Gemini and Groq connected. Select Use for this chapter.':'Gemini connected. Add the parent’s Groq key below for new lessons.':'Enter the parent’s Gemini API key below.':parentMeta.message||'The parent AI connection service is temporarily unavailable.');
       }catch(e){state(e.message);}
     }
     el('signin').onclick=()=>manage(async()=>{await auth.signInWithPopup(provider());});
@@ -142,9 +142,22 @@
         el('key').readOnly=true;el('save').textContent='Connecting Gemini…';el('fields').setAttribute('aria-busy','true');state('Checking the parent’s Gemini teaching and voice…');
         await fresh();if(destroyed)return;await parentRequest('tutor/connect',{apiKey,guardianConsent:true,costConsent:true});
         // Clear only after the server has verified and encrypted the key.
-        el('key').value='';if(!destroyed){await refresh(auth.currentUser);if(parentMeta?.tutorConnected)await authorize();}
+        el('key').value='';if(!destroyed){clearSession();await refresh(auth.currentUser);if(parentMeta?.tutorConnected)await authorize();}
       }catch(e){if(!destroyed)el('result').setAttribute('role','alert');throw e;}
       finally{if(!destroyed){el('key').readOnly=false;el('save').textContent='Connect Gemini';el('fields').setAttribute('aria-busy','false');}}
+    });};
+    el('groqChange').onclick=()=>{el('groqFields').hidden=false;el('groqKey').focus();};
+    el('groqKey').oninput=()=>el('groqKey').removeAttribute('aria-invalid');
+    el('groqFields').onsubmit=event=>{event.preventDefault();if(el('groqSave').disabled)return;return manage(async()=>{
+      const apiKey=el('groqKey').value.trim(),result=el('groqResult');result.hidden=false;result.setAttribute('role','status');q('connectionDetails').open=true;
+      try{
+        if(!/^[A-Za-z0-9._~+/=-]{20,1600}$/.test(apiKey)){el('groqKey').setAttribute('aria-invalid','true');el('groqKey').focus();throw Error('Copy the complete Groq API key from GroqCloud, without spaces or line breaks.');}
+        if(!el('consent').checked)throw Error('The parent must authorise Groq preparation and Gemini interaction above.');
+        el('groqKey').readOnly=true;el('groqSave').textContent='Connecting Groq…';el('groqFields').setAttribute('aria-busy','true');result.textContent='Checking the parent’s Groq lesson connection…';
+        await fresh();if(destroyed)return;await parentRequest('tutor/preparation/connect',{apiKey,guardianConsent:true,costConsent:true});
+        el('groqKey').value='';clearSession();await refresh(auth.currentUser);if(!destroyed)await authorize();
+      }catch(error){if(!destroyed){result.setAttribute('role','alert');result.textContent=error.message;}throw error;}
+      finally{if(!destroyed){el('groqKey').readOnly=false;el('groqSave').textContent='Connect Groq';el('groqFields').setAttribute('aria-busy','false');}}
     });};
     el('start').onclick=()=>manage(authorize);
     el('revoke').onclick=()=>manage(async()=>{await fresh();await parentRequest('',null,'DELETE');clearSession();await refresh(auth.currentUser);});
@@ -276,7 +289,7 @@
       catch(e){state(e.message);}
     }
     init();
-    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},authorize,prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,unlockPrepared,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
+    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},authorize,prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,unlockPrepared,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';el('groqKey').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
   global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn,lessonSteps,streamFrames});
 })(typeof window==='undefined'?globalThis:window);

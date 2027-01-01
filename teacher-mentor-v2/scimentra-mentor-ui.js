@@ -36,6 +36,13 @@
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
     let preparation=null,parentTutor=null,parentReady=false,studentStarting=false,studentHasStarted=false;
+    let screenWake=null,wakeTicket=0;
+    function releaseScreen(){wakeTicket++;const lock=screenWake;screenWake=null;lock?.release().catch(()=>{});}
+    async function keepScreenAwake(){
+      if(!student||!playing||closed||screenWake||document.visibilityState==='hidden'||!global.navigator?.wakeLock)return;
+      const own=++wakeTicket;
+      try{const lock=await global.navigator.wakeLock.request('screen');if(closed||!playing||own!==wakeTicket)await lock.release();else{screenWake=lock;lock.addEventListener('release',()=>{if(screenWake===lock)screenWake=null;},{once:true});}}catch(_){}
+    }
     function endPreparation(){if(!preparation)return;clearInterval(preparation.timer);preparation.controller.abort();preparation=null;}
     const shell=q('shell');let controlsTimer=0;
     const fullscreen=global.SciMentraExplanationPopup.createFullscreen({root:overlay,shell,onChange:()=>{if(!closed){restoreTimeline();update();revealControls();}}});
@@ -135,6 +142,7 @@
       studentPlayer?.timeline(at,total,timeline.exact);
     }
     function update(){
+      if(!playing&&screenWake)releaseScreen();
       if(closed)return;const ready=frames.length>0;
       for(const name of ['play','repeat','preview','download','record','example'])q(name).disabled=!ready || busy || (playing && name!=='record' && !(name==='preview'&&audioPrep));
       q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
@@ -178,6 +186,7 @@
       if(full)board.finish();else renderFrame(frame,seconds,timeline.durations[index]||1);syncPosition();
     }
     function pause(message='Paused. Play continues from this position.'){
+      releaseScreen();
       epoch++;playing=false;audioPrep=false;stopStudentInteraction();parentTutor?.stopPlayback();live.stop();board.stop();voiceQuestion=false;q('microphone').textContent='Ask by voice';update();status(message);
     }
     function snapshot(){return {lesson,frames,index,seconds,scope,timeline};}
@@ -260,7 +269,7 @@
       if(index===frames.length-1 && seconds>=timeline.durations[index]){index=0;seconds=0;}
       if(studentPlayer){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();}
       const singleStep=frames[index].step;
-      const own=++epoch;playing=true;voiceQuestion=false;update();revealControls();
+      const own=++epoch;playing=true;voiceQuestion=false;keepScreenAwake();update();revealControls();
       try{
         await live.unlock();if(own!==epoch || closed)return;
         if(!student){
@@ -282,7 +291,8 @@
               seconds=elapsed;renderFrame(frames[index],elapsed,duration);
               setCaption(P.captionAt(P.captionCues(frames[index].narration),elapsed,duration));syncPosition();
             }}),
-            complete:()=>{playing=false;setCaption('');update();status('Lesson complete.');}
+            keepListening:true,
+            complete:()=>{setCaption('');update();status('The lesson is complete. Speak whenever you have a question.');}
           });
           studentInteraction=controller;voiceUnavailable=false;
           try{await controller.run({frames,stages:lesson.stages,
@@ -372,11 +382,11 @@
     q('usage').onclick=async()=>{try{const {counts}=await call('/usage',null,'GET');q('usageText').textContent='Today in SciMentra: '+(counts.generatedLessons || 0)+' classes prepared, '+(counts.liveSessions || 0)+' voice sessions, '+(counts.savedPlayback || 0)+' saved classes opened. Check Google AI Studio for your remaining project quota.';}catch(error){status(error.message);}};
     const outside=e=>{if(!q('topicPicker').contains(e.target))hideTopics();};document.addEventListener('pointerdown',outside);
     function key(event){if(studentPlayer?.popup.visible)return;if(event.key==='Escape'){if(!q('topicMenu').hidden){event.stopPropagation();hideTopics();return;}if(fullscreen.active)exitFull();else if(!document.fullscreenElement)close();}if(event.key==='Tab'){const root=fullscreen.active?shell:overlay,controls=Array.from(root.querySelectorAll('button,input,textarea,select,summary,a')).filter(n=>!n.disabled&&n.getClientRects().length),first=controls[0],last=controls[controls.length-1];if(event.shiftKey&&(document.activeElement===first||!root.contains(document.activeElement))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||!root.contains(document.activeElement))){event.preventDefault();first?.focus();}}}
-    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;stopStudentInteraction();unmount();studentPlayer?.popup.destroy();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();fullscreen.destroy();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
+    function close({fromBack=false,reuseHistory=false}={}){if(closed)return;closed=true;releaseScreen();document.removeEventListener('visibilitychange',keepScreenAwake);clearTimeout(controlsTimer);ticket++;endPreparation();epoch++;stopStudentInteraction();unmount();studentPlayer?.popup.destroy();board.stop();live.close().catch(()=>{});if(recorder.running)recorder.stop();fullscreen.destroy();D.dispose(overlay);document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);global.removeEventListener('pagehide',pageHide);document.body.style.overflow=oldOverflow;overlay.remove();oldFocus?.focus();if(current===close)current=null;return {history:navigation?.release({fromBack,reuse:reuseHistory})};}
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student&&headings.length===1)markTopic(headings[0]);status(student&&selected?'Tap Start class to begin.':'Choose a subtopic to begin the class.');update();if(!student)q('topic').focus();return true;
+    current=close;q('close').onclick=()=>close();if(student)document.addEventListener('visibilitychange',keepScreenAwake);document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student&&headings.length===1)markTopic(headings[0]);status(student&&selected?'Tap Start class to begin.':'Choose a subtopic to begin the class.');update();if(!student)q('topic').focus();return true;
   }
   global.SciMentraMentorUI=Object.freeze({open});
 })(window);

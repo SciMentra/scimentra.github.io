@@ -4,6 +4,8 @@ import {generateText,extractText} from './gemini-api.mjs';
 import {normalizeSpeech} from './video-jobs.mjs';
 import {VOICE_NAME} from './teacher-voice.mjs';
 const root='https://generativelanguage.googleapis.com/v1beta';
+export const PARENT_VOICE_REVISION='gemini-charon-indian-v2';
+export const PARENT_VOICE_STYLE='A warm, patient male Indian school teacher speaking clear Indian English with a natural Indian accent. Conversational and unhurried, with short natural pauses. Explain mathematical symbols, units and scientific words clearly. Say the supplied words faithfully without announcing board actions.';
 const fail=(status,message)=>{throw new ParentError(status,message);};
 export function geminiCredential(input){
   const apiKey=typeof input?.apiKey==='string'?input.apiKey.trim():'';
@@ -43,7 +45,7 @@ async function withModels(models,run){
 }
 export async function geminiSpeech(c,text,fetcher){
   const s=c.settings||{};
-  const value=await withModels([s.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',s.GEMINI_TTS_FALLBACK],model=>request(c,{model,input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:'warm, calm classroom teacher, clear and unhurried'}]}]}],response_format:{type:'audio',mime_type:'audio/wav'},generation_config:{speech_config:[{voice:VOICE_NAME}]}},fetcher));
+  const value=await withModels([s.GEMINI_TTS_MODEL||'gemini-3.8-flash-tts',s.GEMINI_TTS_FALLBACK],model=>request(c,{model,input:[{type:'user_input',content:[{type:'text',text,annotations:[{type:'speech_metadata',style:PARENT_VOICE_STYLE}]}]}],response_format:{type:'audio',mime_type:'audio/wav'},generation_config:{speech_config:[{voice:VOICE_NAME}]}},fetcher));
   const parts=(value.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]).filter(p=>p.type==='audio');
   if(!parts.length)fail(502,'Gemini returned no spoken explanation.');
   const chunks=[];let size=0;
