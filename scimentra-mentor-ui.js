@@ -31,7 +31,7 @@
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
     let preparation=null,parentTutor=null,parentReady=false,studentStarting=false;
-    let liveClass=null,liveScope=null,liveBoard=null,liveBase=[],liveVisible=new Set(),liveComposer=null,liveInput=null,liveSend=null;
+    let liveClass=null,liveScope=null,liveBoard=null,liveBase=[],liveVisible=new Set();
     const isLive=()=>student&&!!parentTutor?.ready&&!!liveScope;
     function endPreparation(){if(!preparation)return;clearInterval(preparation.timer);preparation.controller.abort();preparation=null;}
     const shell=q('shell');let controlsTimer=0;
@@ -78,12 +78,8 @@
     if(student){
       q('connectionDetails').open=false;
       const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Connect the parent AI account for live teaching, or preview a prepared lesson.';q('workspace').prepend(notice);
-      passive=document.createElement('button');passive.type='button';passive.textContent='Play without voice';passive.hidden=true;q('workspace').prepend(passive);
-      passive.onclick=()=>{voiceUnavailable=false;passive.hidden=true;if(isLive())startLive({voice:false});else safePlay({interactive:false});};
-      liveComposer=document.createElement('form');liveComposer.className='tm-live-compose';liveComposer.hidden=true;
-      liveInput=document.createElement('textarea');liveInput.rows=1;liveInput.maxLength=1500;liveInput.placeholder='Your answer or question…';liveInput.setAttribute('aria-label','Your spoken or typed answer');
-      liveSend=document.createElement('button');global.SciMentraPersonalPlayer.icon(liveSend,'Send answer','send');liveSend.type='submit';liveComposer.append(liveInput,liveSend);shell.querySelector('.tm-video-toolbar').append(liveComposer);
-      liveComposer.onsubmit=event=>{event.preventDefault();const text=liveInput.value.trim();if(!text)return;liveInput.value='';sayLive(text);};
+      passive=document.createElement('button');passive.type='button';passive.textContent='Retry microphone';passive.hidden=true;q('workspace').prepend(passive);
+      passive.onclick=()=>{voiceUnavailable=false;passive.hidden=true;return isLive()?startLive():startStudent();};
       const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Device voice'));studentPlayer.options.append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;update();};
       q('language').value='English';q('regenerate').hidden=true;q('question').closest('section').hidden=true;q('shared').hidden=true;q('record').hidden=true;q('video').hidden=true;q('clearAudio').hidden=true;q('usage').hidden=true;q('usageText').hidden=true;q('image').hidden=true;q('paidLabel').hidden=true;q('admin').hidden=true;q('saved').hidden=true;q('savedList').hidden=true;
       if(global.SciMentraParentTutor)parentTutor=global.SciMentraParentTutor.mount({overlay,q,player:studentPlayer,live,context,headings,onPause:()=>pause(''),getContext:()=>({stage:lesson?.stages.indexOf(frames[index]?.stage)??0}),onSelect:select,onChange:ready=>{if(closed)return;const changed=parentReady!==ready;parentReady=ready;label.hidden=ready;q('regenerate').hidden=!ready;notice.textContent=ready?'Parent AI connected · Live teaching':'Connect the parent AI account for live teaching.';update();if(changed){ticket++;endPreparation();busy=false;pause('');if(ready&&selected)prepare();}}});
@@ -97,7 +93,7 @@
         liveClass=new V.Controller({request:parentTutor.requestInteraction,unlock:parentTutor.unlockLive,speak:parentTutor.speakLive,prefetch:parentTutor.prefetchLive,stopSpeech:parentTutor.stopLiveSpeech,status,
           change:active=>{if(closed)return;playing=active;update();revealControls();},
           heard:text=>{q('heard').textContent=text;},notice:status,
-          error:error=>{if(/NotAllowedError|NotFoundError|NotReadableError/.test(error?.name||'')||/microphone/i.test(error?.message||'')){voiceUnavailable=true;passive.textContent='Use text answers';passive.hidden=false;status('Allow microphone access in your browser, or use text answers.');}},
+          error:error=>{if(/NotAllowedError|NotFoundError|NotReadableError/.test(error?.name||'')||/microphone/i.test(error?.message||'')){voiceUnavailable=true;passive.hidden=false;status('Allow microphone access in your browser, then tap Retry microphone.');}},
           begin:reply=>{
             if(closed)return;const stage=reply.stage;
             if(board.pages(stage)!==1)throw Error('The tutor needs a shorter board step. Please repeat your answer.');
@@ -147,7 +143,7 @@
       const progress=P.frameProgress(frame,elapsed,duration);
       if(frame.legacy)board.paint(progress);else board.paintTargets(frame.completed,frame.targets,progress);
     }
-    function setCaption(text){if(q('caption').textContent!==text)q('caption').textContent=text;if(q('fullcaption').textContent!==text)q('fullcaption').textContent=text;}
+    function setCaption(text){if(student)text='';if(q('caption').textContent!==text)q('caption').textContent=text;if(q('fullcaption').textContent!==text)q('fullcaption').textContent=text;}
     function syncPosition(){
       const at=timeline.position(index,seconds),total=timeline.total;
       q('seek').max=String(total || 1);if(!scrubbing)q('seek').value=String(at);
@@ -176,7 +172,6 @@
       if(passive)passive.hidden=!voiceUnavailable||playing||busy;
       parentTutor?.update();
       studentPlayer?.update({ready,busy,playing,selected,emptyNote,starting:studentStarting,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:liveTeaching||!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:liveTeaching?!!liveClass?.active&&liveClass.voice:!!parentTutor?.listening,liveTeaching,liveStarted:!!liveClass?.reply});
-      if(liveComposer){liveComposer.hidden=!liveTeaching;liveSend.disabled=!liveTeaching||['thinking','starting'].includes(liveClass?.phase);}
       if(liveTeaching){q('download').disabled=!liveClass?.notes.length;q('hint').hidden=!!liveBoard;q('hint').textContent='Tap Start live class to talk with your tutor.';q('seek').disabled=true;}
     }
     function stopStudentInteraction(){
@@ -366,7 +361,6 @@
       q('play').onclick=()=>{if(playing)pause();else{if(voiceQuestion||mainLesson)q('resume').click();safePlay();}};
       const skip=delta=>{if(!frames.length||busy)return;const at=Math.max(0,Math.min(timeline.total,timeline.position(index,seconds)+delta)),resume=playing;pause('');introduced.add(C.key(scope));const target=timeline.locate(at);index=target.index;seconds=target.seconds;showFrame(false);update();revealControls();if(resume&&at<timeline.total-.01)safePlay({skipIntro:true});};
       studentPlayer.rewind.onclick=()=>skip(-10);studentPlayer.forward.onclick=()=>skip(10);
-      studentPlayer.helpButton.onclick=()=>{if(isLive()){liveInput.focus();revealControls();return;}if(parentTutor?.lessonReady){parentTutor.openChat();return;}pause('');studentPlayer.popup.show();studentPlayer.moveHelp();update();revealControls();};
       studentPlayer.helpClose.onclick=()=>{if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();studentPlayer.helpButton.focus();};
     }
     q('stop').onclick=()=>{pause('Class stopped.');index=0;seconds=0;showFrame(false);setCaption('');update();};

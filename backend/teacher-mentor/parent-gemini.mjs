@@ -22,7 +22,7 @@ export async function geminiText(c,system,data,fetcher,{maxTokens=1800,timeout=4
     c.route=result.route;
     if(format==='text')return result.text;
     try{return JSON.parse(result.text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}
-    catch(_){fail(502,'Gemini returned an incomplete teaching step. Please repeat your answer.');}
+    catch(_){const e=new ParentError(502,'Gemini returned an incomplete teaching step. Please ask again.');e.formatReason='Return one complete JSON object matching the teaching schema, without code fences or commentary.';throw e;}
   }catch(e){if(e instanceof ParentError)throw e;fail(e.status||503,e.message||'The parent Gemini service could not respond.');}
 }
 async function request(c,payload,fetcher,timeout=65000){
