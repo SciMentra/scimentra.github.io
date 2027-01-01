@@ -143,3 +143,11 @@ test('the student board and subtopic picker are visible before parent sign-in', 
  assert.ok(f.document.querySelector('[data-parent="signin"]'));
  assert.equal(f.requests.some(r=>r.action==='start'),false,'No lesson starts without parent authorization');
 });
+
+test('student selector, title and status keep the same centered column as the board',()=>{
+ const f=page({selectInitial:false});
+ const css=[...f.document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+ for(const selector of ['.tm-classroom>.tm-topic','.tm-classroom .tm-tutor-topic','.tm-classroom>.tm-status']){
+   assert.ok(css.includes(selector+'{margin:0 auto;'),selector+' must retain centered margins');
+ }
+});
