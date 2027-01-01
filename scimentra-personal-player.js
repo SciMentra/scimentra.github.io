@@ -105,11 +105,9 @@
     const details=q('connectionDetails');details.className='tm-parent-connection';details.open=true;
     const topic=q('topic').closest('label');topic.className='tm-topic';if(topic.firstChild?.nodeType===3)topic.firstChild.textContent='Choose a subtopic';
     const heading=q('title');heading.className='tm-tutor-topic';heading.setAttribute('role','heading');heading.setAttribute('aria-level','2');
-    const shell=q('shell'),stage=shell.querySelector('.tm-video-stage'),toolbar=shell.querySelector('.tm-video-toolbar');
-    shell.classList.add('tm-student-shell','tm-tutor-board');stage.classList.add('tm-tutor-stage');toolbar.className='tm-tutor-toolbar';
-    for(const name of ['play','full','forward','askVoice','cancel'])q(name).dataset.tm=name;
-    icon(q('forward'),'Forward 1 minute','forward');icon(q('cancel'),'Cancel video preparation','stop');
-    toolbar.replaceChildren(q('play'),q('forward'),q('askVoice'),q('cancel'),q('full'));stage.append(q('ring'),toolbar);
+    const shell=q('shell'),stage=shell.querySelector('.tm-video-stage');
+    shell.classList.add('tm-student-shell');stage.classList.add('tm-tutor-stage');
+    icon(q('cancel'),'Cancel video preparation','stop');stage.append(q('ring'),q('cancel'));
     const footer=element('footer','tm-tutor-footer');footer.textContent='Every Step Forward Counts · SciMentra';
     const hidden=element('div','tm-tutor-compatibility');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
     for(const node of [...panel.children])if(![header,details,heading,shell,q('status')].includes(node))hidden.append(node);
@@ -117,11 +115,11 @@
     overlay.append(q('chat'));q('chat').hidden=true;
     return {update({ready,working,failed,playing,asking,selected}){
       shell.hidden=false;shell.dataset.playing=String(playing&&!asking);shell.dataset.started=String(ready);shell.classList.toggle('tm-controls-visible',!shell.classList.contains('tm-video-controls-hidden'));
-      q('play').hidden=!!working;q('full').disabled=false;
+      q('play').hidden=false;q('full').disabled=false;
       q('note').hidden=!!playing&&!asking||(!working&&!failed&&!ready);
       if(!ready&&!working&&!failed)q('play').setAttribute('aria-label','Prepare video');
       if(selected&&!ready)q('board').querySelector('[data-tm=heading]').textContent=selected;
-      for(const name of ['play','full','forward','askVoice','cancel'])q(name).removeAttribute('title');
+      for(const name of ['rewind','play','forward','next','showChat','askVoice','full','cancel'])q(name).removeAttribute('title');
     }};
   }
   const style=document.createElement('style');style.textContent=`
@@ -174,9 +172,12 @@
     .tm-student-video .tm-tutor-stage>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
     .tm-student-video .tm-tutor-stage>.tm-video-ring{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4}
     .tm-student-video .tm-tutor-stage>.tm-student-clarification{position:absolute;inset:0;width:100%;height:100%;background:#14352a}
-    .tm-student-video .tm-tutor-toolbar [data-v=askVoice][aria-pressed=true]{background:#a54037;color:#fff}
-    .tm-student-video .tm-tutor-toolbar [data-v=cancel]{margin:auto;position:absolute;left:50%;top:calc(50% + 48px);transform:translateX(-50%)}
-    .tm-student-video .tm-tutor-board.tm-video-controls-hidden .tm-tutor-toolbar{opacity:0;visibility:hidden;pointer-events:none}
+    .tm-student-video .tm-tutor-stage>[data-v=cancel]{position:absolute;left:50%;top:calc(50% + 48px);transform:translateX(-50%);z-index:4;width:40px;height:40px;min-height:40px;margin:0;border:1px solid #ffffff40;border-radius:50%;background:#071b16bf;color:#fff}
+    .tm-student-video .tm-video-buttons>.tm-icon{border-radius:50%}
+    .tm-student-video .tm-video-buttons>.tm-icon svg{width:21px;height:21px}
+    .tm-student-video .tm-video-buttons>[data-v=showChat][aria-pressed=true]{background:#ffffff20}
+    .tm-player-expanded .tm-student-shell{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;width:100%;height:100%;margin:0;border:0;border-radius:0;background:#0a2119}
+    .tm-player-expanded .tm-student-shell.tm-theater>.tm-tutor-stage{flex:none;width:min(100%,calc(100vh * 1.77777778));width:min(100%,calc(100dvh * 1.77777778));height:auto;aspect-ratio:16/9;min-height:0;max-height:100%}
     .tm-student-video .tm-fullcaption,.tm-student-video .tm-video-question,.tm-student-video .tm-video-language{display:none!important}
     .tm-student-video .tm-classroom>.tm-topic .sm-picker{width:100%}
     .tm-student-video .tm-tutor-stage>.tm-video-brand-overlay{pointer-events:none}

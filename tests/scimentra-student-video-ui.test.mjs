@@ -99,14 +99,16 @@ test('the production Personal Tutor entry prepares a saved video, plays without 
  const board=f.document.querySelector('.tm-student-clarification');assert.equal(board.hasAttribute('hidden'),false);assert.equal(board.closest('.tm-tutor-stage'),f.q('shell').querySelector('.tm-tutor-stage'));
  assert.equal(f.q('video').hidden,true);assert.equal(f.q('play').getAttribute('aria-label'),'Resume video');
  await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.q('video').currentTime,42.5);assert.equal(board.hasAttribute('hidden'),true);assert.equal(f.voice.microphone,false);
- await f.click('forward');assert.equal(f.q('video').currentTime,102.5);assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,1);
+ await f.click('forward');assert.equal(f.q('video').currentTime,52.5);assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,1);
  assert.equal(f.events.filter(x=>x==='microphone').length,1,'Watching and resuming never opens the microphone automatically');
 });
 test('student board keeps the approved parent, subtopic and 16:9 layout with icon-only controls and fullscreen tap controls',async t=>{
  const f=fixture({saved:true});t.after(()=>f.close());await f.select();
  assert.ok(f.q('connectionDetails').compareDocumentPosition(f.q('shell'))&4);assert.ok(f.q('topic').closest('.tm-topic'));
  assert.equal(f.q('boardSchool').textContent,'Example School');assert.equal(f.q('boardTeacher').textContent,'Ravi');
- const toolbar=f.q('shell').querySelector('.tm-tutor-toolbar');assert.deepEqual([...toolbar.children].map(n=>n.dataset.v),['play','forward','askVoice','cancel','full']);
+ const toolbar=f.q('shell').querySelector('.tm-video-toolbar'),buttons=toolbar.querySelector('.tm-video-buttons');assert.deepEqual([...buttons.children].map(n=>n.dataset.v),['rewind','play','forward','next','showChat','askVoice','full']);
+ assert.equal(toolbar.parentElement,f.q('shell'));assert.equal(f.q('seek').closest('.tm-video-timeline').parentElement,toolbar);assert.equal(f.q('elapsed').textContent,'0:00');assert.equal(f.q('duration').textContent,'5:00');
+ assert.equal(f.q('rewind').getAttribute('aria-label'),'Back 10 seconds');assert.equal(f.q('forward').getAttribute('aria-label'),'Forward 10 seconds');assert.equal(f.q('forward').querySelector('text').textContent,'10');
  for(const button of toolbar.querySelectorAll('button'))assert.ok(button.querySelector('svg'),'Every classroom control uses an icon');
  assert.equal(f.q('chat').hidden,true);assert.equal(f.q('caption').textContent,'');assert.equal(f.document.querySelector('.tm-tutor-mic-orb'),null);
  const css=[...f.document.querySelectorAll('style')].map(n=>n.textContent).join('\n');assert.match(css,/\.tm-tutor-stage\{[^}]*aspect-ratio:16\/9/);assert.match(css,/\.tm-student-video \.tm-fullcaption/);
@@ -116,6 +118,22 @@ test('student board keeps the approved parent, subtopic and 16:9 layout with ico
  f.q('shell').dispatchEvent(new f.document.defaultView.Event('pointerdown'));assert.equal(f.q('shell').classList.contains('tm-controls-visible'),true);
  assert.doesNotMatch(f.q('shell').textContent,/minimi[sz]e|exit fullscreen|microphone ready/i);
  await f.click('full');assert.equal(overlay.dataset.playerFullscreen,'inline');assert.equal(f.q('shell').classList.contains('tm-theater'),false);
+});
+test('the question icon opens a spoken doubt at the current time, closes it and resumes without a text panel',async t=>{
+ const f=fixture({saved:true});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=84;
+ await f.click('showChat');assert.equal(f.q('video').paused,true);assert.equal(f.voice.microphone,true);assert.equal(f.q('chat').hidden,true);assert.equal(f.q('showChat').getAttribute('aria-pressed'),'true');
+ assert.equal(f.calls.find(x=>x.path==='/live-token').data.videoContext.seconds,84);
+ await f.click('showChat');assert.equal(f.voice.microphone,false);assert.equal(f.q('video').paused,true);assert.equal(f.q('video').currentTime,84);assert.equal(f.q('showChat').getAttribute('aria-pressed'),'false');
+ await f.click('play');assert.equal(f.q('video').paused,false);assert.equal(f.q('video').currentTime,84);
+});
+test('the Teacher Mentor timeline, 10-second arrows and next-subtopic control work on the student player',async t=>{
+ const f=fixture({saved:true});t.after(()=>f.close());await f.select();await f.click('play');f.q('video').currentTime=42;
+ await f.click('rewind');assert.equal(f.q('video').currentTime,32);await f.click('forward');assert.equal(f.q('video').currentTime,42);
+ f.q('seek').onpointerdown();assert.equal(f.q('video').paused,true);f.q('seek').value='125.5';f.q('seek').oninput();f.q('seek').onpointerup();await settle();
+ assert.equal(f.q('video').currentTime,125.5);assert.equal(f.q('video').paused,false);assert.equal(f.q('elapsed').textContent,'2:05');
+ f.q('video').currentTime=4;await f.click('rewind');assert.equal(f.q('video').currentTime,0);f.q('video').currentTime=298;await f.click('forward');assert.equal(f.q('video').currentTime,300);
+ assert.equal(f.q('next').disabled,false);await f.click('next');assert.equal(f.q('topic').value,headings[1]);assert.equal(f.q('video').paused,true);assert.equal(f.q('play').getAttribute('aria-label'),'Prepare video');
+ assert.equal(f.events.includes('microphone'),false);assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,0,'Navigation does not automatically generate a lesson');
 });
 test('an expired parent connection can be authorised only once and closing prevents a late video-generation request',async()=>{
  let release;const f=fixture({connected:false,activate:()=>new Promise(resolve=>{release=resolve;})});await f.select();
