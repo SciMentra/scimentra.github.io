@@ -118,3 +118,24 @@ test('changing the subtopic during a class starts the chosen scope',async()=>{
  assert.equal(f.q('topicValue').textContent,headings[1]);await f.click('play');
  assert.equal(f.requests.filter(x=>x.action==='start').at(-1).subtopic,headings[1]);
 });
+
+test('student header does not inherit the host page blue banner',()=>{
+ const f=page({selectInitial:false});
+ assert.ok(f.document.querySelector('.tm-overlay').classList.contains('tm-student-overlay'));
+ const header=f.find('tm-tutor-header');assert.ok(header);
+ const css=[...f.document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+ const reset=css.match(/\.tm-classroom \.tm-tutor-header\{([^}]+)\}/)?.[1];
+ assert.ok(reset,'Student header has an explicit scoped reset');
+ assert.match(reset,/background:transparent!important/);
+ assert.match(reset,/padding:0!important/);
+ assert.match(reset,/box-shadow:none!important/);
+ assert.match(css,/\.tm-overlay\.tm-student-overlay\{background:#f2f6f7\}/);
+});
+
+test('the student board and subtopic picker are visible before parent sign-in', async () => {
+ const f=page({realParent:true,selectInitial:false});await new Promise(setImmediate);
+ assert.equal(f.visible(f.q('shell')),true);
+ assert.equal(f.visible(f.q('topic')),true);
+ assert.ok(f.document.querySelector('[data-parent="signin"]'));
+ assert.equal(f.requests.some(r=>r.action==='start'),false,'No lesson starts without parent authorization');
+});
