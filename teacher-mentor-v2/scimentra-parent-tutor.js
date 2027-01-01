@@ -84,8 +84,8 @@
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
     let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,liveVoice=null,liveVoiceKey='';
     const scopeKey=C.key({...context,subtopic:headings[0],language:'English',duration:'complete'}),storageKey='scimentra-parent-gemini-tutor:'+scopeKey;
-    const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect the parent’s Gemini API key to start live Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my Gemini account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="200" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
-    const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed)el('state').textContent=text;},summary=q('connectionDetails').querySelector('summary');
+    const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect the parent’s Gemini API key to start live Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my Gemini account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button><p data-parent="result" role="status" aria-atomic="true" hidden></p></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
+    const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed){el('state').textContent=text;if(!el('result').hidden)el('result').textContent=text;}},summary=q('connectionDetails').querySelector('summary');
     summary.textContent='Parent Gemini connection';
     let endpoint;try{endpoint=new URL(global.SciMentraMentorConfig?.endpoint);if(endpoint.protocol!=='https:'||endpoint.pathname!=='/'||endpoint.search||endpoint.hash||endpoint.username||endpoint.password)endpoint=null;}catch(_){}
     function clearSession(){session=null;lessonId=null;audioReady=false;previous=null;try{sessionStorage.removeItem(storageKey);}catch(_){};stopPlayback();dismiss();live.setRemote(null);summary.textContent='Parent Gemini connection';el('device').hidden=true;onChange(false);}
@@ -98,8 +98,11 @@
     }
     async function parentRequest(path='',data,method='POST'){
       if(!auth?.currentUser)throw Error('Sign in with the parent account.');
-      const response=await fetch(endpoint.origin+'/parent/'+(path||'connection'),{method,credentials:'omit',cache:'no-store',headers:{'X-Parent-Token':await auth.currentUser.getIdToken(true),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(140000)});
-      const value=await response.json();if(!response.ok)throw Error(value.message||'The parent connection could not be checked.');return value;
+      const token=await auth.currentUser.getIdToken(true);let response;
+      try{response=await fetch(endpoint.origin+'/parent/'+(path||'connection'),{method,credentials:'omit',cache:'no-store',headers:{'X-Parent-Token':token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(140000)});}
+      catch(e){throw Error(e.name==='TimeoutError'||e.name==='AbortError'?'The parent connection check timed out. Please retry.':'The parent connection service could not be reached. Check your internet connection and retry.');}
+      let value;try{value=await response.json();}catch(_){throw Error('The parent connection service returned an incomplete response (HTTP '+response.status+'). Please retry.');}
+      if(!response.ok)throw Error(value.message||'The parent connection could not be checked (HTTP '+response.status+').');return value;
     }
     const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
     async function fresh(){const t=await auth.currentUser.getIdTokenResult();if(!t.authTime||Date.now()-Date.parse(t.authTime)>240000)await auth.currentUser.reauthenticateWithPopup(provider());}
@@ -107,7 +110,7 @@
     function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent='Parent Gemini connected';el('device').hidden=false;state('Gemini connected for this chapter. Start your live class when ready.');q('connectionDetails').open=false;onChange(true);}
     async function refresh(user){
       if(destroyed)return;el('signin').hidden=!!user;el('signout').hidden=!user;el('setup').hidden=el('change').hidden=el('revoke').hidden=true;
-      if(!user){if(!session)state('Sign in with Google to connect your AI account.');return;}
+      if(!user){el('key').value='';el('result').hidden=true;if(!session)state('Sign in with Google to connect your AI account.');return;}
       try{parentMeta=await parentRequest('',null,'GET');if(destroyed)return;el('setup').hidden=!parentMeta.tutorAvailable;el('fields').hidden=!!parentMeta.tutorConnected;el('start').hidden=!parentMeta.tutorConnected;el('change').hidden=!parentMeta.tutorConnected;el('revoke').hidden=!parentMeta.connected;
         summary.textContent=parentMeta.tutorConnected?'Parent Gemini connected':'Parent Gemini connection';
         state(parentMeta.tutorAvailable?parentMeta.tutorConnected?'Gemini connected. Select Use for this chapter to start tutoring.':'Enter the parent’s Gemini API key below.':parentMeta.message||'The parent AI connection service is temporarily unavailable.');
@@ -118,11 +121,17 @@
     el('device').onclick=()=>{clearSession();state('Disconnected on this device. The parent’s saved classes remain in their account.');};
     el('change').onclick=()=>{el('fields').hidden=false;el('start').hidden=true;};
     el('key').oninput=()=>el('key').removeAttribute('aria-invalid');
-    el('fields').onsubmit=event=>{event.preventDefault();if(el('save').disabled)return;manage(async()=>{
-      const apiKey=el('key').value.trim();el('key').value='';
-      if(!/^AIza[A-Za-z0-9_-]{20,196}$/.test(apiKey)){el('key').setAttribute('aria-invalid','true');el('key').focus();throw Error('Paste the parent’s Gemini API key from Google AI Studio.');}
-      if(!el('consent').checked)throw Error('The parent must authorise tutoring and account usage.');
-      await fresh();state('Checking the parent’s Gemini teaching and voice…');await parentRequest('tutor/connect',{apiKey,guardianConsent:true,costConsent:true});await refresh(auth.currentUser);
+    el('fields').onsubmit=event=>{event.preventDefault();if(el('save').disabled)return;return manage(async()=>{
+      const apiKey=el('key').value.trim();el('result').hidden=false;el('result').setAttribute('role','status');q('connectionDetails').open=true;
+      try{
+        if(!/^[A-Za-z0-9._~+/=-]{20,1600}$/.test(apiKey)){el('key').setAttribute('aria-invalid','true');el('key').focus();throw Error('Copy the complete Gemini API key from Google AI Studio, without quotes, spaces or line breaks.');}
+        if(!el('consent').checked)throw Error('The parent must authorise tutoring and account usage.');
+        el('key').readOnly=true;el('save').textContent='Connecting Gemini…';el('fields').setAttribute('aria-busy','true');state('Checking the parent’s Gemini teaching and voice…');
+        await fresh();if(destroyed)return;await parentRequest('tutor/connect',{apiKey,guardianConsent:true,costConsent:true});
+        // Clear only after the server has verified and encrypted the key.
+        el('key').value='';if(!destroyed)await refresh(auth.currentUser);
+      }catch(e){if(!destroyed)el('result').setAttribute('role','alert');throw e;}
+      finally{if(!destroyed){el('key').readOnly=false;el('save').textContent='Connect Gemini';el('fields').setAttribute('aria-busy','false');}}
     });};
     el('start').onclick=()=>manage(async()=>{if(!el('consent').checked)throw Error('The parent must authorise tutoring and account usage.');await fresh();const value=await parentRequest('tutor/session',{...context,language:'English',subtopics:headings,guardianConsent:true,costConsent:true});connected(value);await auth.signOut();});
     el('revoke').onclick=()=>manage(async()=>{await fresh();await parentRequest('',null,'DELETE');clearSession();await refresh(auth.currentUser);});
