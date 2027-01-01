@@ -45,16 +45,55 @@
     return Object.prototype.hasOwnProperty.call(catalog,role) ?
       catalog[role].find(item => item[0] === id) || null : null;
   }
-  function toolUrl(role,id) {
-    if (!findTool(role,id)) return null;
-    const path = role === "worksheet" ? "scimentra-book-learning-support.html" : "scimentra-teacher-ai-tools.html";
-    const entryRole = role === "worksheet" ? (id === "worksheet-teacher" ? "teacher" : "student") : role;
-    // Exact published sample scope, including the original printed chapter spelling.
-    const url = new URL(path,base);
-    const params = {class:"6th Class",board:"IIT & NEET Foundation",subject:"Math IIT",
-      chapter:"Inroduction to Algebra",displayChapter:"Introduction to Algebra",
+  const classes = ["6th Class","7th Class","8th Class","9th Class"];
+  const subjects = ["Math IIT","Physics IIT & NEET","Chemistry IIT & NEET","Biology NEET"];
+  const boardName = "IIT & NEET Foundation";
+  const clean = (value,max) => String(value || "").trim().slice(0,max);
+  function normalizeScope(input) {
+    if(!input || !classes.includes(input.className) || !subjects.includes(input.subject) ||
+       input.board !== boardName) return null;
+    const chapter=clean(input.chapter,800);
+    if(!chapter || /[\u0000-\u001f]/.test(chapter)) return null;
+    const source=["tools","worksheet"].includes(input.source)?input.source:"manual";
+    return {className:input.className,board:boardName,subject:input.subject,chapter,
+      displayChapter:clean(input.displayChapter,500),subtopics:clean(input.subtopics,4000),
+      subtopicsFormat:input.subtopicsFormat==="lines"?"lines":"",source};
+  }
+  function scopeFromLink(value) {
+    let url;
+    try {url=new URL(String(value || "").trim());} catch(_) {return null;}
+    if(url.origin!==base.slice(0,-1) || url.username || url.password) return null;
+    const source=url.pathname==="/scimentra-teacher-ai-tools.html"?"tools":
+      url.pathname==="/scimentra-book-learning-support.html"?"worksheet":null;
+    if(!source) return null;
+    const first=(names)=>names.map(k=>url.searchParams.get(k)).find(v=>v&&v.trim())||"";
+    // Copy only public chapter scope. Never forward school names, credentials or other URL fields.
+    return normalizeScope({className:first(["class","className","c"]),board:first(["board","b"]),
+      subject:first(["subject","sub","s"]),chapter:first(["chapter","ch"]),
+      displayChapter:first(["displayChapter"]),subtopics:first(["subtopics","subtopic"]),
+      subtopicsFormat:first(["subtopicsFormat"]),source});
+  }
+  function manualScope(className,subject,chapter,subtopics="") {
+    chapter=String(chapter||"").trim();
+    const displayChapter=chapter;
+    // Preserve this known legacy QR key while showing the printed chapter title.
+    if(className==="6th Class" && subject==="Math IIT" && chapter==="Introduction to Algebra")
+      chapter="Inroduction to Algebra";
+    return normalizeScope({className,board:boardName,subject,chapter,displayChapter,
+      subtopics,subtopicsFormat:subtopics.trim()?"lines":"",source:"manual"});
+  }
+  function toolUrl(role,id,input) {
+    const scope=normalizeScope(input);
+    if(!findTool(role,id) || !scope ||
+       (scope.source==="worksheet" && role!=="worksheet") ||
+       (scope.source==="tools" && role==="worksheet")) return null;
+    const path=role==="worksheet"?"scimentra-book-learning-support.html":"scimentra-teacher-ai-tools.html";
+    const entryRole=role==="worksheet"?(id==="worksheet-teacher"?"teacher":"student"):role;
+    const url=new URL(path,base);
+    const params={class:scope.className,board:scope.board,subject:scope.subject,chapter:scope.chapter,
+      displayChapter:scope.displayChapter,subtopics:scope.subtopics,subtopicsFormat:scope.subtopicsFormat,
       arivRole:entryRole,arivTool:id};
-    Object.entries(params).forEach(([k,v]) => url.searchParams.set(k,v));
+    Object.entries(params).forEach(([k,v])=>{if(v) url.searchParams.set(k,v);});
     return url.href;
   }
   function categoryFromSpeech(value) {
@@ -77,41 +116,85 @@
     const style=el(doc,"style");
     style.textContent =
       ".sm-menu{margin:16px 0;padding:16px;border:1px solid #bdd8d7;border-radius:16px;background:#f5fbfa;color:#173d48}" +
-      ".sm-menu h2,.sm-menu h3,.sm-menu p{margin:0 0 8px}.sm-menu button,.sm-menu a{font:inherit}" +
-      ".sm-menu-cats,.sm-menu-grid{display:grid;gap:10px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}" +
+      ".sm-menu h2,.sm-menu h3,.sm-menu p{margin:0 0 8px}.sm-menu button,.sm-menu a,.sm-menu input,.sm-menu select,.sm-menu textarea{font:inherit}" +
+      ".sm-menu-cats,.sm-menu-grid,.sm-menu-fields{display:grid;gap:10px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}" +
       ".sm-menu button,.sm-menu a{border:1px solid #9fbfbd;border-radius:10px;background:white;color:#164d54;padding:10px;cursor:pointer;text-align:left;font-weight:650;text-decoration:none}" +
       ".sm-menu button[aria-pressed=true],.sm-menu a:hover,.sm-menu button:hover{background:#087d80;color:white}" +
       ".sm-menu-grid a{display:flex;flex-direction:column;gap:7px;overflow:hidden}.sm-menu-grid img{width:100%;height:88px;object-fit:contain;background:#edf5f4;border-radius:6px}" +
+      ".sm-menu-context{margin-top:14px;padding:12px;background:#fff;border:1px solid #bdd8d7;border-radius:10px}.sm-menu label{display:grid;gap:5px;font-weight:650}.sm-menu input,.sm-menu select,.sm-menu textarea{width:100%;min-width:0;padding:8px;border:1px solid #91aaa9;border-radius:7px;background:white;color:#173d48}.sm-menu-fields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.sm-menu a[aria-disabled=true]{opacity:.75}" +
       ".sm-menu small{display:block;line-height:1.45;color:#46636a;font-weight:400}.sm-menu .sm-close{background:transparent;border:0;padding:4px 0;text-decoration:underline}" +
-      ".sm-menu [hidden]{display:none!important}.sm-menu a:focus-visible,.sm-menu button:focus-visible{outline:3px solid #0a777b;outline-offset:2px}";
+      ".sm-menu-context{margin-top:14px;padding:12px;background:#fff;border:1px solid #bdd8d7;border-radius:10px}.sm-menu label{display:grid;gap:5px;font-weight:650}" +
+      ".sm-menu input,.sm-menu select,.sm-menu textarea{width:100%;min-width:0;padding:8px;border:1px solid #91aaa9;border-radius:7px;background:white;color:#173d48}" +
+      ".sm-menu a[aria-disabled=true]{opacity:.75}.sm-menu [hidden]{display:none!important}.sm-menu a:focus-visible,.sm-menu button:focus-visible{outline:3px solid #0a777b;outline-offset:2px}";
     doc.head.append(style);
     const box=el(doc,"section","sm-menu");box.id="sm-ariv-menu";
     box.setAttribute("aria-label","Explore SciMentra tools");
-    const title=el(doc,"h2","","Explore SciMentra tools");box.append(title);
-    const cats=el(doc,"div","sm-menu-cats"), panel=el(doc,"div","");panel.hidden=true;
-    panel.setAttribute("aria-live","polite");
-    let current=null,lastCategoryAt=0,timer=null,buffer="",lastChunk=0,lastSignature="";
+    box.append(el(doc,"h2","","Explore SciMentra tools"));
+    const cats=el(doc,"div","sm-menu-cats"), context=el(doc,"div","sm-menu-context"), panel=el(doc,"div","");
+    context.hidden=true;panel.hidden=true;panel.setAttribute("aria-live","polite");
+    context.append(el(doc,"h3","","Choose your book details"),el(doc,"p","","Open the same chapter tools as the book QR, without scanning it."));
+    const fields=el(doc,"div","sm-menu-fields");
+    function selectField(label,values) {
+      const wrap=el(doc,"label","",label),sel=el(doc,"select");
+      const empty=el(doc,"option","","Select "+label.toLowerCase());empty.value="";sel.append(empty);
+      values.forEach(v=>{const opt=el(doc,"option","",v);opt.value=v;sel.append(opt);});
+      wrap.append(sel);fields.append(wrap);return sel;
+    }
+    const cls=selectField("Class",classes),sub=selectField("Subject",subjects);
+    const chapterLabel=el(doc,"label","","Chapter or worksheet title"),chapter=el(doc,"input");
+    chapter.type="text";chapter.maxLength=800;chapter.placeholder="Enter the exact title from the book";
+    chapterLabel.append(chapter);fields.append(chapterLabel);context.append(fields);
+    const extra=el(doc,"details"),extraTitle=el(doc,"summary","","Optional subheadings or chapter link");
+    const subLabel=el(doc,"label","","Subheadings, one per line"),subtopics=el(doc,"textarea");
+    subtopics.rows=3;subtopics.maxLength=4000;subLabel.append(subtopics);
+    const linkLabel=el(doc,"label","","Or paste an existing SciMentra chapter or worksheet link");
+    const link=el(doc,"input");link.type="url";link.placeholder="https://scimentra.github.io/…";link.maxLength=10000;linkLabel.append(link);
+    extra.append(extraTitle,subLabel,linkLabel);context.append(extra);
+    const message=el(doc,"p","");message.setAttribute("role","status");context.append(message);
+    let current=null,lastCategoryAt=0,timer=null,buffer="",lastChunk=0,lastSignature="",links=[];
+    function scope() {
+      if(link.value.trim()) return scopeFromLink(link.value);
+      return manualScope(cls.value,sub.value,chapter.value,subtopics.value);
+    }
+    function refresh() {
+      const chosen=scope();
+      let mismatch=false;
+      for(const item of links) {
+        const href=toolUrl(item.role,item.id,chosen);
+        if(href) {item.a.href=href;item.a.removeAttribute("aria-disabled");}
+        else {item.a.removeAttribute("href");item.a.setAttribute("aria-disabled","true");}
+        if(chosen && !href) mismatch=true;
+      }
+      message.textContent=link.value.trim()&&!chosen?"Use a valid SciMentra teacher-tool or worksheet link for an IIT & NEET Foundation chapter.":
+        mismatch?"For this category, use its matching chapter or worksheet link, or enter book details instead.":
+        chosen?"Chapter selected. Choose any tool below.":"Choose the class, subject and exact chapter or worksheet title to enable the links.";
+    }
+    [cls,sub,chapter,subtopics].forEach(n=>{
+      const change=()=>{link.value="";refresh();};n.addEventListener("input",change);n.addEventListener("change",change);
+    });
+    link.addEventListener("input",refresh);link.addEventListener("change",refresh);
     function show(role,spoken=false) {
       if(role!=="all" && !Object.prototype.hasOwnProperty.call(catalog,role)) return;
-      current=role;
-      if(spoken) lastCategoryAt=Date.now();
+      current=role;if(spoken) lastCategoryAt=Date.now();
       cats.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.category===role)));
-      panel.replaceChildren();panel.hidden=role==="all";
+      panel.replaceChildren();links=[];panel.hidden=role==="all";context.hidden=role==="all";
       if(role!=="all") {
         panel.append(el(doc,"h3","",titles[role]));
-        panel.append(el(doc,"p","","Choose a tool to open the Class 6 Mathematics sample. For your own chapter, use its textbook or worksheet QR."));
         const grid=el(doc,"div","sm-menu-grid");
         catalog[role].forEach(([id,name,thumb])=>{
-          const a=el(doc,"a","");a.href=toolUrl(role,id);a.target="_blank";a.rel="noopener noreferrer";
+          const a=el(doc,"a","");a.target="_blank";a.rel="noopener noreferrer";a.tabIndex=0;
+          a.addEventListener("click",event=>{
+            if(!a.hasAttribute("href")) {event.preventDefault();context.scrollIntoView?.({block:"center"});message.textContent="Choose the book details above first.";}
+          });
           const image=el(doc,"img","");image.src=base+"assets/tool-examples/"+thumb+"-01.webp";image.alt="";image.loading="lazy";
           image.onerror=()=>{image.hidden=true;};
-          a.append(image,el(doc,"span","",name),el(doc,"small","","Open real tool · sample chapter"));
-          grid.append(a);
+          a.append(image,el(doc,"span","",name),el(doc,"small","","Open live tool for selected chapter"));
+          grid.append(a);links.push({role,id,a});
         });
         panel.append(grid);
         const close=el(doc,"button","sm-close","Close tool list");close.type="button";
-        close.onclick=()=>{current=null;panel.hidden=true;cats.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));};
-        panel.append(close);
+        close.onclick=()=>{current=null;panel.hidden=true;context.hidden=true;cats.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));};
+        panel.append(close);refresh();
       }
       if(spoken) box.scrollIntoView({behavior:"smooth",block:"start"});
     }
@@ -119,7 +202,7 @@
       const b=el(doc,"button","",label);b.type="button";b.dataset.category=role;b.setAttribute("aria-pressed","false");
       b.onclick=()=>show(role);cats.append(b);
     });
-    box.append(cats,panel);anchor.before(box);
+    box.append(cats,context,panel);anchor.before(box);
     function observe(chunk) {
       const now=Date.now(),s=String(chunk||"").trim();if(!s) return;
       if(now-lastChunk>1800) {buffer="";lastSignature="";}
@@ -147,7 +230,7 @@
     if(!roleButton) return;
     const gate=doc.getElementById("role-gate");
     if(gate) {
-      const note=el(doc,"p","","From Ariv: "+item[1]+" · Class 6 Mathematics sample");
+      const note=el(doc,"p","","From Ariv: "+item[1]+" · "+clean(params.get("displayChapter")||params.get("chapter"),500));
       note.style.cssText="font-weight:700;color:#126568;margin:8px 0";
       (gate.querySelector(".auth-card")||gate).prepend(note);
     }
@@ -169,7 +252,7 @@
     if(!win.history.state?.scimentraTools) roleButton.click();
     if(!worksheet && focusRequested()) observer.disconnect();
   }
-  return {catalog,titles,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
+  return {catalog,titles,classes,subjects,normalizeScope,scopeFromLink,manualScope,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
     observe:text=>menuInstance?.observe(text),
     recentCategoryRequest:()=>Boolean(menuInstance?.recent())};
 });
