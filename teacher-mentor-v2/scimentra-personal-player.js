@@ -57,7 +57,7 @@
     voiceBadge.append(micOrb,micStatus);
     micStatus.setAttribute('role','status');micStatus.setAttribute('aria-label','Microphone status');
     const svg=q('svg'),hint=q('hint'),caption=q('fullcaption');caption.hidden=true;
-    stage.append(svg,hint);toolbar.setAttribute('aria-label','Voice classroom controls');toolbar.append(voiceBadge,q('play'),q('full'));
+    stage.append(svg,hint);toolbar.setAttribute('aria-label','Voice classroom controls');toolbar.append(voiceBadge,q('play'),q('cancelPrepare'),q('full'));
     shell.className='tm-video-shell tm-student-shell tm-tutor-board';shell.replaceChildren(stage,toolbar);shell.hidden=false;
     const hidden=element('div','tm-tutor-compatibility');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
     hidden.append(q('workspace'),q('context'),q('greeting'),caption);
@@ -79,7 +79,7 @@
       if(!liveStarted){hint.hidden=false;hint.textContent='Tap Start class. Speak whenever you have a question.';}
       for(const name of ['prepare','regenerate','cancelPrepare','download','timeline','microphone','nexttopic'])q(name).hidden=true;
       q('play').disabled=busy||(starting&&!playing);labeled(q('play'),playing?'Pause class':starting?'Starting…':liveStarted?'Resume class':'Start class',playing?'pause':'play');
-      q('full').disabled=false;icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');
+      q('cancelPrepare').textContent='Cancel preparation';q('full').disabled=false;icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');
       micStatus.textContent=chatListening?(voicePhase==='starting'?'Opening microphone':'Microphone on'):parentConnected?'Microphone ready':'Voice classroom';micStatus.dataset.active=String(chatListening&&voicePhase!=='starting');voiceBadge.dataset.active=micStatus.dataset.active;
       details.dataset.connected=String(parentConnected);if(wasConnected!==parentConnected){details.open=!parentConnected;wasConnected=parentConnected;}
       q('status').hidden=!q('status').textContent;

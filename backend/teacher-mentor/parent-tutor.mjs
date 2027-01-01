@@ -290,8 +290,8 @@ async function dialogueRun({env,session,input,fetcher}){
   if(input.action==='greeting'){
     const name=typeof input.name==='string'&&/^[\p{L}\p{M} '’.-]{1,80}$/u.test(input.name)?input.name.trim():'';
     const salutation=({morning:'Good morning',afternoon:'Good afternoon',evening:'Good evening'})[input.period]||'Hello';
-    const speech=salutation+(name?', '+name:'')+'. Today we will discuss '+saved.scope.subtopic+'. Before we begin, let me ask you a few questions.';
-    return {speech,lines:[],voiceId:await dialogueVoice(env,uid,saved.id,speech,true)};
+    const speech=salutation+(name?', '+name:'')+'. Today we will discuss '+saved.scope.subtopic+'. Let us begin with a quick question.';
+    return {speech,lines:[],voiceId:await dialogueVoice(env,uid,saved.id,speech)};
   }
   if(!['warmup','check','interrupt'].includes(mode))reject(400,'Invalid lesson interaction.');
   const c=(await connection(env,uid)).credentials,reference=await approvedTextbook(env,C(),saved.scope);
@@ -304,17 +304,27 @@ async function dialogueRun({env,session,input,fetcher}){
       const old=await env.LESSONS.get('tutor-dialogue:'+uid+':'+input.previousId,'json');
       if(old?.lessonId===saved.id&&old.mode==='warmup')previousQuestion=old.question;
     }
-    await reserve(env,uid,'questions',100);
-    const result=await generate(c,system+
-      'Create one short spoken classroom question. For warmup, ask a prerequisite question before teaching; if previousQuestion is provided, ask a different question. For check, check understanding of this specific difficult idea. Return JSON with question, expected, hint, explanation, boardQuestion, hintLines, solutionLines. boardQuestion is an array of up to 3 concise chalk lines, not the answer. hintLines and solutionLines are arrays of concise chalk lines. Give a non-revealing hint and a fully correct explanation.',
-      {scope:saved.scope,stage:{heading:stage.heading,board:stage.board,narration:stage.narration},mode,round,previousQuestion},fetcher,1400);
-    const record={lessonId:saved.id,stage:stageIndex,mode,question:dialogueText(result.question,400,'question'),
-      expected:dialogueText(result.expected,700,'answer guide'),hint:dialogueText(result.hint,700,'hint'),
-      explanation:dialogueText(result.explanation,1200,'explanation'),
-      hintLines:dialogueLines(result.hintLines),solutionLines:dialogueLines(result.solutionLines)};
-    const board=dialogueLines(result.boardQuestion),id=await hash(crypto.randomUUID());
+    // Reuse the same checked classroom question for this parent's saved lesson.
+    // Only the first request needs a text-model call; voice is cached separately.
+    const id=await hash(JSON.stringify(['classroom-question-v1',uid,saved.id,stageIndex,mode,round,previousQuestion]));
+    const cacheKey='tutor-question-cache:'+uid+':'+id;
+    let record=await env.LESSONS.get(cacheKey,'json');
+    if(!record||record.lessonId!==saved.id||record.stage!==stageIndex||record.mode!==mode){
+      await reserve(env,uid,'questions',100);
+      const result=await generate(c,system+
+        'Create one short spoken classroom question. For warmup, ask a prerequisite question before teaching; if previousQuestion is provided, ask a different question. For check, check understanding of this specific difficult idea. Return JSON with question, expected, hint, explanation, boardQuestion, hintLines, solutionLines. boardQuestion is an array of up to 3 concise chalk lines, not the answer. hintLines and solutionLines are arrays of concise chalk lines. Give a non-revealing hint and a fully correct explanation.',
+        {scope:saved.scope,stage:{heading:stage.heading,board:stage.board,narration:stage.narration},mode,round,previousQuestion},fetcher,1400);
+      record={lessonId:saved.id,stage:stageIndex,mode,question:dialogueText(result.question,400,'question'),
+        expected:dialogueText(result.expected,700,'answer guide'),hint:dialogueText(result.hint,700,'hint'),
+        explanation:dialogueText(result.explanation,1200,'explanation'),
+        hintLines:dialogueLines(result.hintLines),solutionLines:dialogueLines(result.solutionLines)};
+      const board=dialogueLines(result.boardQuestion);
+      await env.LESSONS.put(cacheKey,JSON.stringify({...record,board}),{expirationTtl:2592000});
+      record.board=board;
+    }
+    // Short-lived receipts are refreshed even when the question came from cache.
     await env.LESSONS.put('tutor-dialogue:'+uid+':'+id,JSON.stringify(record),{expirationTtl:3600});
-    return {questionId:id,speech:record.question,lines:board,voiceId:await dialogueVoice(env,uid,saved.id,record.question)};
+    return {questionId:id,speech:record.question,lines:record.board,voiceId:await dialogueVoice(env,uid,saved.id,record.question)};
   }
   if(input.action!=='reply')reject(400,'Invalid lesson interaction.');
   const heard=typeof input.heard==='string'?clean(input.heard):'';

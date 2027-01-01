@@ -6,7 +6,7 @@ const stages=[{kind:'concept'},{kind:'worked-example'},{kind:'misconception'},{k
 const frames=stages.map(stage=>({stage,narration:'The lesson continues.'}));
 
 test('checkpoints follow meaningful board stages, and spoken prompts are not answers',()=>{
-  assert.deepEqual(stops(frames,stages).map(x=>[x.at,x.mode]),[[0,'warmup'],[0,'warmup'],[1,'check'],[3,'check']]);
+  assert.deepEqual(stops(frames,stages).map(x=>[x.at,x.mode]),[[0,'warmup'],[3,'check']]);
   assert.equal(isEcho('What is 4 plus 3?','What is four plus three?'),true);
   assert.equal(isEcho('seven','What is four plus three?'),false);
 });

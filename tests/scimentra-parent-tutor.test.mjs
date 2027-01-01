@@ -296,7 +296,7 @@ test('spoken interaction keeps questions and voice receipts scoped to the parent
   assert.equal(interruption.action,'resume');assert.deepEqual(interruption.lines,['4 + 3 = 7']);
   const greeting=await s.run('interaction',{id:lesson.id,action:'greeting',stage:0,name:'Ravi Kumar',period:'evening'},{fetcher});
   assert.match(greeting.speech,/Good evening, Ravi Kumar/);
-  assert.equal((await f.env.LESSONS.get('tutor-answer:'+uid+':'+greeting.voiceId,'json')).ephemeral,true);
+  assert.equal((await f.env.LESSONS.get('tutor-answer:'+uid+':'+greeting.voiceId,'json')).ephemeral,undefined);
   await assert.rejects(s.run('voice',{kind:'answer',id:correct.voiceId,text:'Different speech'},{fetcher}),e=>e.status===403);
   await assert.rejects(s.run('interaction',{id:lesson.id,action:'reply',mode:'warmup',stage:1,questionId:prompt.questionId,heard:'seven'},{fetcher}),e=>e.status===404);
   assert.ok(seen.some(x=>x.mode==='interrupt'));
@@ -341,3 +341,29 @@ test('a lost final response recovers the completed preparation, not an older sav
   assert.equal(progress.preparing,true);assert.equal(progress.preparationId,fresh.preparationId);
 });
 
+
+test('prepared classroom questions are reused without another text-model call',async()=>{
+  const f=fixture(),s=await f.start(),lesson=await s.run('lesson',scope);
+  let generated=0;
+  const fetcher=async(url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.max_tokens===1400){
+      generated++;
+      return Response.json({result:{response:{question:'What is four plus three?',expected:'Seven',
+        hint:'Count three more after four.',explanation:'Four plus three is seven.',
+        boardQuestion:['4 + 3 = ?'],hintLines:['4, 5, 6, 7'],solutionLines:['4 + 3 = 7']}}});
+    }
+    return f.fetcher(url,init);
+  };
+  const input={id:lesson.id,action:'prompt',mode:'warmup',stage:0,round:0};
+  const first=await s.run('interaction',input,{fetcher});
+  const again=await s.run('interaction',input,{fetcher});
+  assert.equal(generated,1);
+  assert.equal(first.questionId,again.questionId);
+  assert.deepEqual(first.lines,again.lines);
+  assert.equal(first.speech,again.speech);
+  assert.notEqual(first.voiceId,again.voiceId,'each receipt remains independently scoped');
+  const another=await s.run('interaction',{...input,round:1,previousId:first.questionId},{fetcher});
+  assert.equal(generated,2);
+  assert.notEqual(another.questionId,first.questionId);
+});

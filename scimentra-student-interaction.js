@@ -12,12 +12,14 @@
  }
  function stops(frames,stages){
   if(!frames.length)return [];
-  const out=[{at:0,stage:0,mode:'warmup',round:0},{at:0,stage:0,mode:'warmup',round:1}];
+  // A prepared lesson needs only a brief opening check and one check at
+  // its hardest point, not a new model-generated turn for every board action.
+  const out=[{at:0,stage:0,mode:'warmup',round:0}];
   const boundaries=[];
   for(let i=1;i<frames.length;i++)if(frames[i].stage!==frames[i-1].stage)boundaries.push({at:i,stage:stages.indexOf(frames[i-1].stage),kind:frames[i-1].stage.kind});
   const concept=boundaries.find(x=>x.kind==='concept');
   const difficult=boundaries.find(x=>x.kind==='misconception')||boundaries.find(x=>x.kind==='worked-example'&&x!==concept);
-  for(const b of [concept,difficult])if(b&&b.stage>=0&&b.at<frames.length&&!out.some(x=>x.at===b.at&&x.mode==='check'))out.push({...b,mode:'check',round:0});
+  for(const b of [difficult||concept])if(b&&b.stage>=0&&b.at<frames.length&&!out.some(x=>x.at===b.at&&x.mode==='check'))out.push({...b,mode:'check',round:0});
   return out.sort((a,b)=>a.at-b.at||a.round-b.round);
  }
  const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
@@ -77,13 +79,14 @@
  }
  function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
  class Controller{
-  constructor(o){this.o=o;this.mic=new Mic(o.request);this.active=false;this.phase='idle';this.pending=null;this.lastSpeech='';this.barged=false;this.controller=null;}
+  constructor(o){this.o=o;this.mic=o.mic||new Mic(o.request);this.active=false;this.phase='idle';this.pending=null;this.lastSpeech='';this.barged=false;this.controller=null;}
   ensure(){if(!this.pending)this.pending=deferred();return this.pending;}
   started(){
    if(!this.active||!['playing','feedback','prompt','waiting'].includes(this.phase))return;
    this.ensure();
    if(this.phase==='playing'){this.barged=true;this.o.stopPlayback();}
-   if(this.phase==='feedback'){this.barged=true;this.o.stopSpeech();}
+   if(this.phase==='feedback'||this.phase==='prompt'){this.barged=true;this.o.stopSpeech();}
+   this.o.status('Listening to your answer or question…');
   }
   heard(text){if(this.active&&this.pending)this.pending.resolve(text||null);}
   discarded(){if(this.active&&this.pending)this.pending.resolve(null);}
