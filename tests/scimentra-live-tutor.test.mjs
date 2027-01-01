@@ -143,3 +143,9 @@ test('both entry points load live teaching and keep matching deployed scripts',a
  for(const entry of ['scimentra-teacher-ai-tools.html','teacher-mentor-v2/index.html'])assert.match(await readFile(new URL('../'+entry,import.meta.url),'utf8'),/scimentra-live-tutor\.js\?v=2/);
  for(const name of ['scimentra-live-tutor.js','scimentra-parent-tutor.js','scimentra-student-interaction.js','scimentra-personal-player.js','scimentra-mentor-ui.js'])assert.equal(await readFile(new URL('../'+name,import.meta.url),'utf8'),await readFile(new URL('../teacher-mentor-v2/'+name,import.meta.url),'utf8'));
 });
+
+test('health identifies the prepared student tutor deployment',async()=>{
+ const response=await handle(new Request('https://mentor.test/health',{headers:{Origin:'https://scimentra.github.io'}}),{ALLOWED_ORIGINS:'https://scimentra.github.io'});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).studentPreparedTutorVersion,1);
+});
