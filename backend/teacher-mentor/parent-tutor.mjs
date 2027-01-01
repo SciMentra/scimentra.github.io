@@ -5,6 +5,7 @@ import {approvedTextbook,textbookPrompt} from './textbook-content.mjs';
 import {runLiveTutor} from './live-tutor.mjs';
 import {geminiCredential,geminiSettings,geminiText,geminiSpeech,geminiTranscribe,PARENT_VOICE_REVISION} from './parent-gemini.mjs';
 import {groqCredential,groqText,GROQ_LESSON_MODEL} from './parent-groq.mjs';
+import {studentVideoRequest} from './student-video.mjs';
 import '../../scimentra-lesson-player.js';
 const reject=(status,message)=>{throw new ParentError(status,message);};
 const C=()=>globalThis.SciMentraMentorContract;
@@ -23,14 +24,14 @@ async function connection(env,uid){
   const raw=await openParentKey(env,uid,r.provider,r);
   if(r.provider===GEMINI){
     let value;try{value=raw.trim().startsWith('{')?JSON.parse(raw):{apiKey:raw};}catch(_){reject(409,'Reconnect the parent’s Gemini API key.');}
-    return {row:r,stored:value,preparation:value.preparation?.provider==='groq'?{...groqCredential(value.preparation),model:env.GROQ_LESSON_MODEL||GROQ_LESSON_MODEL}:null,credentials:{...geminiCredential(value),settings:geminiSettings(env),route:value.route}};
+    return {row:r,stored:value,preparation:env.PARENT_TUTOR_MODE!=='gemini-video'&&value.preparation?.provider==='groq'?{...groqCredential(value.preparation),model:env.GROQ_LESSON_MODEL||GROQ_LESSON_MODEL}:null,credentials:{...geminiCredential(value),settings:geminiSettings(env),route:value.route}};
   }
   // Existing saved-class routes can still read their original provider. New
   // connections and every live teaching session require the parent's Gemini key.
   return {row:r,credentials:credentials(JSON.parse(raw))};
 }
 const fingerprint=r=>hash(JSON.stringify([r.provider,r.iv,r.ciphertext]));
-export async function tutorMetadata(env,uid){const r=await row(env,uid),preparation=r?.provider===GEMINI?(await connection(env,uid)).preparation:null;return {tutorAvailable:tutorEnabled(env),tutorConnected:r?.provider===GEMINI,provider:r?.provider||null,preparationConnected:!!preparation,preparationProvider:preparation?'groq':null};}
+export async function tutorMetadata(env,uid){const r=await row(env,uid),preparation=r?.provider===GEMINI?(await connection(env,uid)).preparation:null;return {tutorAvailable:tutorEnabled(env),tutorConnected:r?.provider===GEMINI,provider:r?.provider||null,preparationConnected:!!preparation,preparationProvider:env.PARENT_TUTOR_MODE==='gemini-video'?'gemini':preparation?'groq':null,...(env.PARENT_TUTOR_MODE==='gemini-video'?{tutorMode:'saved-video'}:{})};}
 async function reserve(env,uid,event,cap,bucket='interaction'){
   const day=new Date().toISOString().slice(0,10);
   if(!['questions','generatedLessons','liveSessions'].includes(event))reject(500,'Invalid usage category.');
@@ -221,6 +222,7 @@ export async function parentTutorManage({env,uid,path,input,fetcher}){
     await saveParentKey(env,uid,GEMINI,JSON.stringify({apiKey:c.apiKey,route:c.route,...(preparation?{preparation}:{})}));return {connected:true,provider:GEMINI};
   }
   if(path==='/parent/tutor/preparation/connect'){
+    if(env.PARENT_TUTOR_MODE==='gemini-video')reject(410,'Personal Tutor now uses only Gemini. Refresh the chapter page.');
     if(input.guardianConsent!==true||input.costConsent!==true)reject(400,'The parent must authorise sharing the selected textbook section with Groq and use of their own Groq allowance.');
     const current=await connection(env,uid);if(current.row.provider!==GEMINI)reject(409,'Connect Gemini for teaching voice before adding Groq for preparation.');
     const c={...groqCredential(input),model:env.GROQ_LESSON_MODEL||GROQ_LESSON_MODEL};
@@ -251,6 +253,7 @@ export async function tutorIdentity(request,env){
   if(!r||await fingerprint(r)!==session.fingerprint)reject(401,'The parent connection changed. Ask the parent to reconnect.');return session;
 }
 function authorizedScope(session,input){const s=scopeOf(input);if(['className','board','subject','chapter','language'].some(k=>C().norm(s[k])!==C().norm(session.scope[k]))||!session.subtopics.some(t=>C().norm(t)===C().norm(s.subtopic)))reject(403,'This chapter was not authorised by the parent.');return s;}
+export {authorizedScope as authorizedTutorScope};
 async function liveTutorRequest({env,session,input}){
   if(!input||typeof input!=='object'||Array.isArray(input))reject(400,'Choose a valid live tutoring action.');
   if((await row(env,session.uid))?.provider!==GEMINI)reject(409,'Connect the parent’s Gemini API key to start live teaching.');
@@ -395,6 +398,8 @@ async function dialogueRun({env,session,input,fetcher}){
 
 export async function tutorRun({env,session,path,input,fetcher}){
   const uid=session.uid;
+  if(path==='/student/tutor/video')return studentVideoRequest({env,session,input,authorizeScope:data=>authorizedScope(session,data),charge:()=>reserve(env,uid,'generatedLessons',12)});
+  if(env.PARENT_TUTOR_MODE==='gemini-video'&&['/student/tutor/lesson','/student/tutor/live','/student/tutor/interaction'].includes(path))reject(409,'Refresh the chapter page to use the Gemini saved-video tutor.');
   if(path==='/student/tutor/live')return liveTutorRequest({env,session,input});
   if(path==='/student/tutor/interaction')return dialogueRun({env,session,input,fetcher});
   if(path==='/student/tutor/library'){

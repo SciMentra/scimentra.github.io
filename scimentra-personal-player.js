@@ -97,6 +97,33 @@
     }
     return {options,help,popup,helpButton,helpClose,helpTitle,helpMessage,helpActions,helpNotice,helpBody,rewind,forward,actions:toolbar,update,timeline(){},moveHelp(){},progress(){}};
   }
+  function mountSavedVideo(overlay,q){
+    const panel=overlay.querySelector('.tm-panel'),header=overlay.querySelector('.tm-video-header');
+    overlay.classList.add('tm-student-overlay','tm-student-video');panel.classList.add('tm-classroom','tm-student-panel');
+    header.className='tm-tutor-header';const brand=element('div','tm-tutor-brand'),orb=element('span','tm-tutor-brand-icon'),robot=element('img'),text=element('div','tm-tutor-brand-text'),title=element('strong'),subtitle=element('span','tm-tutor-brand-subtitle');
+    robot.src=robotAsset;robot.alt='';orb.append(robot);title.textContent='Personal Tutor';title.setAttribute('role','heading');title.setAttribute('aria-level','2');subtitle.textContent='SciMentra IIT & NEET Foundation';text.append(title,subtitle);brand.append(orb,text);icon(q('back'),'Back to Student AI Learning Tools','back');header.replaceChildren(brand,q('back'));
+    const details=q('connectionDetails');details.className='tm-parent-connection';details.open=true;
+    const topic=q('topic').closest('label');topic.className='tm-topic';if(topic.firstChild?.nodeType===3)topic.firstChild.textContent='Choose a subtopic';
+    const heading=q('title');heading.className='tm-tutor-topic';heading.setAttribute('role','heading');heading.setAttribute('aria-level','2');
+    const shell=q('shell'),stage=shell.querySelector('.tm-video-stage'),toolbar=shell.querySelector('.tm-video-toolbar');
+    shell.classList.add('tm-student-shell','tm-tutor-board');stage.classList.add('tm-tutor-stage');toolbar.className='tm-tutor-toolbar';
+    for(const name of ['play','full','forward','askVoice','cancel'])q(name).dataset.tm=name;
+    icon(q('forward'),'Forward 1 minute','forward');icon(q('cancel'),'Cancel video preparation','stop');
+    toolbar.replaceChildren(q('play'),q('forward'),q('askVoice'),q('cancel'),q('full'));stage.append(q('ring'),toolbar);
+    const footer=element('footer','tm-tutor-footer');footer.textContent='Every Step Forward Counts · SciMentra';
+    const hidden=element('div','tm-tutor-compatibility');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
+    for(const node of [...panel.children])if(![header,details,heading,shell,q('status')].includes(node))hidden.append(node);
+    panel.replaceChildren(header,details,topic,heading,shell,q('status'),q('note'),footer,hidden);q('note').className='tm-status';
+    overlay.append(q('chat'));q('chat').hidden=true;
+    return {update({ready,working,failed,playing,asking,selected}){
+      shell.hidden=false;shell.dataset.playing=String(playing&&!asking);shell.dataset.started=String(ready);shell.classList.toggle('tm-controls-visible',!shell.classList.contains('tm-video-controls-hidden'));
+      q('play').hidden=!!working;q('full').disabled=false;
+      q('note').hidden=!!playing&&!asking||(!working&&!failed&&!ready);
+      if(!ready&&!working&&!failed)q('play').setAttribute('aria-label','Prepare video');
+      if(selected&&!ready)q('board').querySelector('[data-tm=heading]').textContent=selected;
+      for(const name of ['play','full','forward','askVoice','cancel'])q(name).removeAttribute('title');
+    }};
+  }
   const style=document.createElement('style');style.textContent=`
     .tm-overlay .tm-classroom{display:flex;flex-direction:column;gap:14px;width:min(1040px,100%);padding:20px;background:#f2f6f7}
     .tm-overlay.tm-student-overlay{padding:0;background:#f2f6f7}
@@ -144,7 +171,16 @@
     .tm-player-expanded .tm-classroom{height:100%;width:100%;padding:0;background:#0a2119;gap:0}.tm-player-expanded .tm-tutor-header,.tm-player-expanded .tm-tutor-topic,.tm-player-expanded .tm-parent-connection,.tm-player-expanded .tm-classroom>.tm-status,.tm-player-expanded .tm-classroom>.tm-tutor-footer{display:none}.tm-player-expanded .tm-tutor-board{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;width:100%;height:100%;margin:0;border:0;border-radius:0;background:#0a2119}.tm-player-expanded .tm-tutor-board>.tm-tutor-stage{flex:none;width:min(100%,calc(100vh * 1.77777778));width:min(100%,calc(100dvh * 1.77777778));height:auto;aspect-ratio:16/9;min-height:0;max-height:100%}
     @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-overlay.tm-student-overlay .tm-classroom{padding:0}.tm-tutor-brand-icon{width:38px;height:38px}.tm-tutor-brand-icon img{width:35px;height:35px}.tm-tutor-brand-text strong{font-size:21px}.tm-tutor-brand-subtitle{font-size:12px}.tm-tutor-brand{gap:9px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
     @media(prefers-reduced-motion:reduce){.tm-tutor-toolbar{transition:none}}
+    .tm-student-video .tm-tutor-stage>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+    .tm-student-video .tm-tutor-stage>.tm-video-ring{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4}
+    .tm-student-video .tm-tutor-stage>.tm-student-clarification{position:absolute;inset:0;width:100%;height:100%;background:#14352a}
+    .tm-student-video .tm-tutor-toolbar [data-v=askVoice][aria-pressed=true]{background:#a54037;color:#fff}
+    .tm-student-video .tm-tutor-toolbar [data-v=cancel]{margin:auto;position:absolute;left:50%;top:calc(50% + 48px);transform:translateX(-50%)}
+    .tm-student-video .tm-tutor-board.tm-video-controls-hidden .tm-tutor-toolbar{opacity:0;visibility:hidden;pointer-events:none}
+    .tm-student-video .tm-fullcaption,.tm-student-video .tm-video-question,.tm-student-video .tm-video-language{display:none!important}
+    .tm-student-video .tm-classroom>.tm-topic .sm-picker{width:100%}
+    .tm-student-video .tm-tutor-stage>.tm-video-brand-overlay{pointer-events:none}
   `;document.head.appendChild(style);
-  global.SciMentraPersonalPlayer=Object.freeze({mount,icon});
+  global.SciMentraPersonalPlayer=Object.freeze({mount,mountSavedVideo,icon});
 })(window);
 

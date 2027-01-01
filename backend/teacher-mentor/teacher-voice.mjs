@@ -29,6 +29,7 @@ export function stretchPCM(pcm,rate,tempo){
 
 export async function captureNarration(env,apiKey,text,{fetcher=fetch,signal,quotaError,connectTimeoutMs=20000}={}){
   const profile=voiceProfile(env),setup={model:'models/'+profile.model,outputAudioTranscription:{},generationConfig:{responseModalities:['AUDIO'],speechConfig:speechConfig(env.voiceLanguage)},systemInstruction:{parts:[{text:'You are the same warm male classroom teacher used for spoken clarification. Read the supplied NARRATE text faithfully and completely in '+(env.voiceLanguage||'English')+'. Speak slowly and clearly, approximately 115 to 130 words per minute. Give students time to follow each equation and worked step; pause naturally after sentences. Keep the natural voice, not a robotic or exaggerated performance. Never add an introduction, summary, new example or question. Do not say NARRATE. Read mathematics in natural spoken form. No tools or board commands; the prepared board is synchronized separately.'}]}};
+  if(env.studentVideoVoice)setup.systemInstruction.parts[0].text='You are a warm male Indian school teacher. Read the supplied NARRATE text faithfully and completely in clear Indian English, at a normal classroom pace of approximately 120 to 135 words per minute. Every supplied board line and heading must be read, including formulae, units, numbers and diagram labels. Pause naturally between the short written steps so the student can follow. Use natural mathematical pronunciation and a natural Indian accent. Keep the same calm voice for lesson narration and explanations. Never skip words, rush, add new content, give a self-check answer, or announce NARRATE. The app synchronizes the board separately.';
   if(signal?.aborted)throw signal.reason;
   const now=Date.now();
   const auth=await fetcher('https://generativelanguage.googleapis.com/v1beta/auth_tokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({uses:1,expireTime:new Date(now+5*60000).toISOString(),newSessionExpireTime:new Date(now+60000).toISOString(),bidiGenerateContentSetup:setup}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});
@@ -69,3 +70,4 @@ export async function captureNarration(env,apiKey,text,{fetcher=fetch,signal,quo
     if(signal?.aborted){abort();return;}try{socket.send(JSON.stringify({setup}));}catch(_){broken();}
   });
 }
+
