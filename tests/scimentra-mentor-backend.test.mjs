@@ -1,3 +1,4 @@
+import {geminiJSON,geminiVoice,geminiTestKey} from './helpers/parent-gemini-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -379,8 +380,8 @@ test('parents connect directly, including pending registrations, while teacher a
   const headers={Origin:'https://scimentra.github.io','Content-Type':'application/json'},providerCalls=[];
   const fetcher=async(url,init)=>{
     if(url.includes('identitytoolkit'))return f.fetcher(url,init);
-    providerCalls.push({url,init});assert.match(url,/^https:\/\/api.cloudflare.com\/client\/v4\/accounts\/a{32}\/ai\/run\//);
-    return url.includes('aura-2-en')?new Response(new Uint8Array([73,68,51,...new Uint8Array(93)]),{headers:{'Content-Type':'audio/mpeg'}}):Response.json({result:{response:'{"ok":true}'}});
+    providerCalls.push({url,init});assert.match(url,/^https:\/\/generativelanguage.googleapis.com\//);
+    return JSON.parse(init.body).response_format?.type==='audio'?geminiVoice():geminiJSON({ok:true});
   };
   const req=(uid,path='/parent/connection',data)=>new Request('https://mentor.test'+path,{method:data?'POST':'GET',headers:{...headers,'X-Parent-Token':token(true,uid)},...(data?{body:JSON.stringify(data)}:{})});
   const status=async uid=>{const r=await handle(req(uid),f.env,{},fetcher);assert.equal(r.status,200);return r.json();};
@@ -394,7 +395,7 @@ test('parents connect directly, including pending registrations, while teacher a
   assert.equal((await handle(teacherReq('approved',{schoolToken}),f.env,{},f.fetcher)).status,200);
   assert.equal((await handle(teacherReq('blocked',{schoolToken}),f.env,{},f.fetcher)).status,403);
   const registration={guardianDeclaration:true,consentVersion:'parent-preview-v1'};
-  const setup={accountId:'a'.repeat(32),apiToken:'parent_own_test_token_123456789',guardianConsent:true,costConsent:true};
+  const setup={apiKey:geminiTestKey,guardianConsent:true,costConsent:true};
   for(const uid of ['new-parent','pending','test-teacher','dual']){
     const state=await status(uid);assert.equal(state.tutorAvailable,true);assert.equal(state.approvalRequired,false);
   }
@@ -412,8 +413,8 @@ test('parents connect directly, including pending registrations, while teacher a
     assert.deepEqual(role(uid),{parent_allowed:1,teacher_allowed:['test-teacher','dual'].includes(uid)?1:0});
     assert.equal(db.prepare('SELECT consent_version FROM parent_self_registrations WHERE uid=?').get(uid).consent_version,'parent-tutor-v1');
     const state=await status(uid);assert.equal(state.tutorConnected,true);assert.equal(state.approvalRequired,false);
-    assert.doesNotMatch(JSON.stringify(state),new RegExp(setup.apiToken));
-    assert.doesNotMatch(db.prepare('SELECT ciphertext FROM parent_api_credentials WHERE uid=?').get(uid).ciphertext,new RegExp(setup.apiToken));
+    assert.doesNotMatch(JSON.stringify(state),new RegExp(setup.apiKey));
+    assert.doesNotMatch(db.prepare('SELECT ciphertext FROM parent_api_credentials WHERE uid=?').get(uid).ciphertext,new RegExp(setup.apiKey));
   }
   assert.equal(providerCalls.length,8);
   assert.equal(db.prepare('SELECT registered_at FROM parent_self_registrations WHERE uid=?').get('pending').registered_at,'2026-12-16');
@@ -544,3 +545,4 @@ test('teacher live clarification receives the matching uploaded textbook referen
  const response=await handle(req,f.env,{},async(url,init)=>url.includes('/auth_tokens')?Response.json({name:'auth_tokens/test'}):f.fetcher(url,init));
  assert.equal(response.status,200);assert.ok((await response.json()).setup.systemInstruction.parts[0].text.includes(text));
 });
+

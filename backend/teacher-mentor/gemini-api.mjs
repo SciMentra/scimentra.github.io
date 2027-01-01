@@ -21,9 +21,9 @@ export function extractText(result, api) {
   if (result.status !== 'completed') throw new ProviderError(502, 'Gemini did not complete the answer.');
   return (result.steps || []).filter(s=>s.type==='model_output').flatMap(s=>s.content || []).filter(p=>p.type==='text').map(p=>p.text).join('').trim() || result.output_text || '';
 }
-export async function callRoute(env, fetcher, key, route, {input, system='', schema, maxOutputTokens=12000, connectionCheck=false}, timeout=30000) {
+export async function callRoute(env, fetcher, key, route, {input, system='', schema, maxOutputTokens=12000, connectionCheck=false,thinkingLevel:requestedThinking}, timeout=30000) {
   const headers={'Content-Type':'application/json','x-goog-api-key':key};
-  const thinkingLevel=connectionCheck&&textModels.includes(route.model)?(route.model==='gemini-3.8-flash'?'low':'minimal'):null;
+  const thinkingLevel=(connectionCheck||requestedThinking)&&textModels.includes(route.model)?(route.model==='gemini-3.8-flash'?requestedThinking||'low':'minimal'):null;
   let url, payload;
   if (route.api==='generateContent') {
     url=root+'/models/'+encodeURIComponent(route.model)+':generateContent';
@@ -33,10 +33,11 @@ export async function callRoute(env, fetcher, key, route, {input, system='', sch
     payload={model:route.model,input,store:false,...(thinkingLevel?{generation_config:{thinking_level:thinkingLevel}}:{}),...(system?{system_instruction:system}:{}),...(schema?{response_format:{type:'text',mime_type:'application/json',schema}}:{})};
   }
   let response;
-  try { response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)}); }
+  try { response=await fetcher(url,{method:'POST',redirect:'manual',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)}); }
   catch (cause) { const timedOut=cause?.name==='TimeoutError'||cause?.name==='AbortError';const error=new ProviderError(503,timedOut?'The Gemini request exceeded its time limit.':'The Gemini connection could not be established.');error.timedOut=timedOut;throw error; }
   if (!response.ok) {
     await response.body?.cancel().catch(()=>{});
+    if(response.status>=300&&response.status<400){const error=new ProviderError(502,'Gemini returned an unexpected redirect.');error.nonRetryable=true;throw error;}
     throw new ProviderError(response.status, 'Google HTTP '+response.status+' — '+({400:'check the model and request settings',401:'check the API key',402:'the project requires credits',403:'check project verification, permissions and API restrictions',404:'this model or API is unavailable',429:'the project quota or rate limit was reached',503:'the service is temporarily unavailable'}[response.status] || 'the request failed')+'.');
   }
   let data; try { data=await response.json(); } catch (_) { throw new ProviderError(502,'Google returned an unreadable answer.'); }
@@ -57,6 +58,7 @@ export async function generateText(env, fetcher, key, options, preferred, budget
     try { return await callRoute(env,fetcher,key,choices[i],options,Math.min(routeTimeout,Math.max(1,end-Date.now()))); }
     catch(error) {
       last=error;
+      if(error.nonRetryable)throw error;
       attempts.push(choices[i].model+' '+choices[i].api+': '+(error.timedOut?'timed out':error.status));
       // Credential, permission and quota errors need a teacher/project decision, never a model loop.
       if ([401,402,403,429].includes(error.status)) throw error;
@@ -70,3 +72,4 @@ export async function generateText(env, fetcher, key, options, preferred, budget
   if(last && attempts.length>1)throw new ProviderError(last.status,'Gemini could not complete the answer ('+attempts.join('; ')+'). '+last.message);
   throw last || new ProviderError(503,'No Gemini generation route is configured.');
 }
+

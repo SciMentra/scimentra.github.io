@@ -273,7 +273,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
         return json({...state,ownership:'parent',ready:false,connected:false,tutorAvailable:false,approvalRequired:false,message:'Parent connections are unavailable for this account.'},200,origin);
       }
       const result=request.method==='DELETE'?await revokeParentKey(env,uid):await parentMetadata(env,uid);
-      return json({...result,...await tutorMetadata(env,uid),...state,approvalRequired:false,ownership:'parent',ready:tutorEnabled(env)&&['cloudflare-workers-ai','cloudflare-workers-ai-pilot'].includes(result.provider),adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
+      return json({...result,...await tutorMetadata(env,uid),...state,approvalRequired:false,ownership:'parent',ready:tutorEnabled(env)&&result.provider==='gemini',adultPilotAvailable:pilotAllowed(env,uid),adultPilotConnected:pilotAllowed(env,uid)&&result.provider==='cloudflare-workers-ai-pilot'},200,origin);
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Parent connection unavailable.'},known?e.status:503,origin);}
   }
   if(path==='/parent/tutor/connect'||path==='/parent/tutor/session'){
@@ -294,7 +294,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
       const session=await tutorIdentity(request,env);
       if(!(await env.TUTOR_REQUEST_LIMIT.limit({key:'tutor:'+session.uid})).success)fail(429,'Please wait a moment before asking again.');
       const result=await tutorRun({env,session,path,input:await tutorBody(request),fetcher});
-      if(result.audio)return new Response(result.audio,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'private, max-age=0, no-store',Vary:'Origin','Access-Control-Allow-Origin':origin}});
+      if(result.audio)return new Response(result.audio,{headers:{'Content-Type':result.mimeType==='audio/wav'?'audio/wav':'audio/mpeg','Cache-Control':'private, max-age=0, no-store',Vary:'Origin','Access-Control-Allow-Origin':origin}});
       return json(result,200,origin);
     }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Personal Tutor is temporarily unavailable.',...(e instanceof ParentError&&e.formatReason?{diagnostic:String(e.formatReason).slice(0,500)}:{})},e.status||503,origin);}
   }
@@ -312,7 +312,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Adult provider pilot is temporarily unavailable.'},known?e.status:503,origin);}
   }
   if (path.startsWith('/parent/') || path.startsWith('/student/')) return json({message:'Parent-owned student AI is not enabled. No API key is accepted.'},503,origin);
-  if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,studentInteractionVersion:1,studentPreparationVersion:1,studentLiveTutorVersion:1,studentLiveTutorConfigured:!!env.STUDENT_TUTOR,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
+  if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,studentInteractionVersion:1,studentPreparationVersion:1,studentLiveTutorVersion:1,studentTutorProvider:'gemini',studentLiveTutorConfigured:!!env.STUDENT_TUTOR,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
   if (!['/lesson','/question','/connection','/live-pilot-token','/live-token','/usage','/lessons','/illustration','/admin','/admin/preview'].includes(path)) return json({message:'Not found.'},404,origin);
   let teacher;
   try {
