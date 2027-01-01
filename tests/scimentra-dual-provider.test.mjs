@@ -4,7 +4,7 @@ import '../backend/teacher-mentor/worker.mjs';
 import {parentTutorManage,tutorIdentity,tutorRun,tutorMetadata} from '../backend/teacher-mentor/parent-tutor.mjs';
 import {openParentKey} from '../backend/teacher-mentor/parent-connection.mjs';
 import {textbookAdmin} from '../backend/teacher-mentor/textbook-content.mjs';
-import {groqCredential,groqText} from '../backend/teacher-mentor/parent-groq.mjs';
+import {groqCredential,groqText,groqErrorDetails,groqRateLimits} from '../backend/teacher-mentor/parent-groq.mjs';
 import {geminiJSON,geminiVoice,geminiTranscript} from './helpers/parent-gemini-fixture.mjs';
 
 const uid='dual-parent',geminiKey='AIza'+'synthetic_gemini_'.repeat(3),groqKey='gsk_'+'synthetic_groq_'.repeat(3);
@@ -14,6 +14,7 @@ const sourceText='Approved SciMentra example: x + 3 = 7. Subtract 3 from both si
 const sentence='An equation states that both sides have the same value. We use an inverse operation on both sides to preserve this equality. We calculate carefully and substitute the result into the original statement to check that it works.';
 const paragraph=count=>Array.from({length:Math.ceil(count/sentence.split(' ').length)},()=>sentence).join(' ');
 function preparationResult(data){
+ if(data.task==='textbook-guide')return 'An equation expresses equality. Use the same inverse operation on both sides, show all intermediate steps, and check the solution by substitution. Retain any stated conditions on nonzero divisors.';
  if(data.task==='accuracy-review')return {corrections:[]};
  if(data.task==='narration'||data.task==='narration-repair'){
   const words=[140,120,140,90][data.part.index];
@@ -28,7 +29,7 @@ function preparationResult(data){
  }))};
 }
 function fixture(){
- const rows=new Map(),kv=new Map(),counts=new Map(),calls=[];let expectedGemini=geminiKey,blockGroq=false;
+ const rows=new Map(),kv=new Map(),counts=new Map(),calls=[];let expectedGemini=geminiKey,blockGroq=false,groqHeaders={};
  const env={PARENT_TUTOR_ENABLED:'1',PARENT_ROLE_CHECKS:'1',PARENT_KEY_ENCRYPTION:Buffer.alloc(32,3).toString('base64'),TEACHER_KEY_ENCRYPTION:Buffer.alloc(32,4).toString('base64'),GEMINI_MODEL:'gemini-3.8-flash',GEMINI_API_ROUTE:'generateContent',
   LESSONS:{async put(k,v){kv.set(k,v);},async get(k,type){const value=kv.get(k);return value===undefined?null:type==='json'?JSON.parse(value):value;},async list({prefix}){return {keys:[...kv.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name}))};}},
   TEACHER_DB:{prepare(sql){return {bind(...args){return {
@@ -50,7 +51,7 @@ function fixture(){
    const data=JSON.parse(body.messages[1].content);
    if(blockGroq&&data.task)return Response.json({error:{message:groqKey}},{status:429});
    const content=data.task?preparationResult(data):{ok:true};
-   return Response.json({choices:[{finish_reason:'stop',message:{content:typeof content==='string'?content:JSON.stringify(content),reasoning:'Separate internal provider field.'}}]});
+   return Response.json({choices:[{finish_reason:'stop',message:{content:typeof content==='string'?content:JSON.stringify(content),reasoning:'Separate internal provider field.'}}]},{headers:groqHeaders});
   }
   assert.match(url,/^https:\/\/generativelanguage.googleapis.com\/v1beta\//);assert.equal(init.headers.Authorization,undefined);assert.equal(init.headers['x-goog-api-key'],expectedGemini);
   if(body.response_format?.type==='audio')return geminiVoice();
@@ -63,14 +64,15 @@ function fixture(){
  const manage=(path,input,options={})=>parentTutorManage({env,uid,path,input,fetcher,...options});
  async function connect(){await manage('/parent/tutor/connect',{apiKey:geminiKey,...consent});}
  async function connectGroq(options={}){return manage('/parent/tutor/preparation/connect',{apiKey:groqKey,...consent},options);}
- async function publish(){const draft=await textbookAdmin(env,globalThis.SciMentraMentorContract,'POST',{scope,action:'draft',title:'SciMentra approved teaching source',text:sourceText});await textbookAdmin(env,globalThis.SciMentraMentorContract,'POST',{scope,action:'approve',revision:draft.draft.revision,confirm:true});}
+ async function publish(text=sourceText){const draft=await textbookAdmin(env,globalThis.SciMentraMentorContract,'POST',{scope,action:'draft',title:'SciMentra approved teaching source',text});await textbookAdmin(env,globalThis.SciMentraMentorContract,'POST',{scope,action:'approve',revision:draft.draft.revision,confirm:true});}
  async function ticket(){
   const value=await manage('/parent/tutor/session',{...scope,subtopics:[scope.subtopic],...consent});
   const session=await tutorIdentity(new Request('https://tutor.test',{headers:{'X-Tutor-Token':value.token}}),env);
   return {value,session,run:(path,input)=>tutorRun({env,session,path:'/student/tutor/'+path,input,fetcher})};
  }
- async function prepare(t){let id;for(let i=0;i<14;i++){const result=await t.run('lesson',{...scope,preparationVersion:4,...(id?{preparationId:id}:{})});if(!result.preparing)return result;id=result.preparationId;}throw Error('Preparation did not finish');}
- return {env,rows,kv,counts,calls,fetcher,manage,connect,connectGroq,publish,ticket,prepare,set blockGroq(value){blockGroq=value;},set expectedGemini(value){expectedGemini=value;}};
+ function expireCooldown(){for(const [key,value] of kv)if(key.startsWith('tutor-draft:')){const job=JSON.parse(value);job.nextGroqAt=Date.now()-1;kv.set(key,JSON.stringify(job));}}
+ async function prepare(t){let id;for(let i=0;i<64;i++){const result=await t.run('lesson',{...scope,preparationVersion:4,...(id?{preparationId:id}:{})});if(!result.preparing)return result;id=result.preparationId;}throw Error('Preparation did not finish');}
+ return {env,rows,kv,counts,calls,fetcher,manage,connect,connectGroq,publish,ticket,prepare,expireCooldown,set groqHeaders(value){groqHeaders=value;},set blockGroq(value){blockGroq=value;},set expectedGemini(value){expectedGemini=value;}};
 }
 
 test('both parent keys stay encrypted, adding Groq renews the chapter ticket, and rotating Gemini preserves Groq',async()=>{
@@ -91,10 +93,11 @@ test('a complete textbook-based class prepares only through Groq; Gemini alone h
  const f=fixture();await f.connect();await f.connectGroq();await f.publish();const t=await f.ticket(),before=f.calls.length;
  const lesson=await f.prepare(t),preparation=f.calls.slice(before);
  assert.equal(lesson.preparationProvider,'groq');assert.equal(lesson.source.mode,'textbook');assert.ok(lesson.lesson.stages.length>=8);
- assert.equal(preparation.length,9);assert.ok(preparation.every(call=>call.url.startsWith('https://api.groq.com/')));
+ assert.equal(preparation.length,16);assert.ok(preparation.every(call=>call.url.startsWith('https://api.groq.com/')));
+ assert.equal(preparation.filter(call=>JSON.parse(JSON.parse(call.init.body).messages[1].content).task==='accuracy-review').length,8);
  assert.ok(preparation.every(call=>JSON.parse(call.init.body).messages[0].content.includes(sourceText)));
  assert.ok(!JSON.stringify([...f.kv]).includes('Separate internal provider field.'));
- const cached=await f.prepare(t);assert.equal(cached.id,lesson.id);assert.equal(f.calls.length,before+9);
+ const cached=await f.prepare(t);assert.equal(cached.id,lesson.id);assert.equal(f.calls.length,before+16);
  const interactionStart=f.calls.length;
  const prompt=await t.run('interaction',{id:lesson.id,action:'prompt',mode:'warmup',stage:0});
  const silenceStart=f.calls.length;
@@ -117,7 +120,7 @@ test('Groq quota failure preserves the checked script and never sends preparatio
  await assert.rejects(t.run('lesson',{...scope,preparationVersion:4,preparationId:progress.preparationId}),error=>error.status===429&&!error.message.includes(groqKey));
  assert.equal(f.calls.length,before+1);assert.match(f.calls.at(-1).url,/api.groq.com/);
  const checkpoint=JSON.parse([...f.kv].find(([key])=>key.startsWith('tutor-draft:'))[1]);assert.ok(checkpoint.pending.length);assert.equal(checkpoint.parts.length,0);
- f.blockGroq=false;const complete=await f.prepare(t);assert.equal(complete.preparationProvider,'groq');
+ f.blockGroq=false;f.expireCooldown();const complete=await f.prepare(t);assert.equal(complete.preparationProvider,'groq');
 });
 
 test('new Gemini lessons require a Groq connection and matching approved textbook, while wrong keys never overwrite the vault',async()=>{
@@ -145,4 +148,62 @@ test('a Gemini key rotated during a slow Groq connection check is preserved',asy
  }});
  const saved=JSON.parse(await openParentKey(f.env,uid,'gemini',f.rows.get(uid)));
  assert.equal(saved.apiKey,rotated);assert.equal(saved.preparation.apiKey,groqKey);
+});
+
+test('a large approved source is read in complete saved excerpts and never sent as one oversized prompt',async()=>{
+ const f=fixture();await f.connect();await f.connectGroq();
+ const text=(sourceText+' Roots, equality, and a condition: α ≠ 0.\n\n').repeat(90).trim();
+ await f.publish(text);const t=await f.ticket(),lesson=await f.prepare(t);
+ const requests=f.calls.filter(call=>call.url.startsWith('https://api.groq.com/')).map(call=>JSON.parse(call.init.body));
+ const pieces=requests.map(body=>JSON.parse(body.messages[1].content)).filter(data=>data.task==='textbook-guide');
+ assert.ok(pieces.length>1);assert.equal(pieces.map(p=>p.sourceChunk.text).join(''),text,'Every source byte is included, in order');
+ assert.ok(pieces.every(p=>Buffer.byteLength(p.sourceChunk.text)<=4200));
+ const reviews=requests.map(body=>JSON.parse(body.messages[1].content)).filter(data=>data.task==='accuracy-review');
+ assert.equal(reviews.length,lesson.lesson.stages.length);assert.ok(reviews.every(data=>data.draft.stages.length===1));
+ for(const request of requests)assert.ok(Buffer.byteLength(JSON.stringify(request.messages))/3+request.max_completion_tokens<8000,'Keep headroom below the public token allowance');
+ assert.ok(lesson.lesson.stages.some(s=>s.kind==='worked-example'));
+ const count=f.calls.length;assert.equal((await f.prepare(t)).id,lesson.id);assert.equal(f.calls.length,count,'Replay does not prepare the textbook again');
+});
+
+test('successful Groq token headers save a cooldown before another model request',async()=>{
+ const f=fixture();await f.connect();await f.connectGroq();await f.publish();const t=await f.ticket();
+ f.groqHeaders={'x-ratelimit-remaining-tokens':'2000','x-ratelimit-reset-tokens':'7.66s'};
+ const first=await t.run('lesson',{...scope,preparationVersion:4});assert.equal(first.completed,1);assert.ok(first.waitSeconds>=8&&first.waitSeconds<=9);
+ const before=f.calls.length;
+ const waiting=await t.run('lesson',{...scope,preparationVersion:4,preparationId:first.preparationId});
+ assert.equal(waiting.checkpoint,first.checkpoint);assert.ok(waiting.waitSeconds>0);assert.equal(f.calls.length,before,'No request is sent during the recorded cooldown');
+ f.expireCooldown();f.groqHeaders={};const next=await t.run('lesson',{...scope,preparationVersion:4,preparationId:first.preparationId});assert.equal(next.completed,2);
+});
+
+test('Groq distinguishes a first-use oversized request, a temporary minute limit and a daily limit without leaking diagnostics',async()=>{
+ const c=groqCredential({apiKey:groqKey}),privateDetails=' organization-private '+groqKey;
+ const cases=[
+  {status:429,message:'Rate limit on tokens per minute (TPM): Limit 8000, Used 0, Requested 9100.'+privateDetails,kind:'request_size',retry:false},
+  {status:429,message:'Rate limit on tokens per minute (TPM): Limit 8000, Used 7000, Requested 2000.'+privateDetails,kind:'minute_tokens',retry:true},
+  {status:429,message:'Rate limit on requests per minute (RPM): Limit 10, Used 10, Requested 1. Please reduce your request rate.'+privateDetails,kind:'minute_requests',retry:true},
+  {status:429,message:'Rate limit on tokens per day (TPD): Limit 200000, Used 199999, Requested 2000.'+privateDetails,kind:'daily_tokens',retry:false},
+  {status:413,message:'Request body too large.'+privateDetails,kind:'request_size',retry:false}
+ ];
+ for(const value of cases){
+  await assert.rejects(groqText(c,'Return JSON.',{},async()=>Response.json({error:{message:value.message}},{status:value.status,headers:{'retry-after':'2'}})),error=>{
+   assert.equal(error.status,value.status);assert.equal(error.limitType,value.kind);assert.equal(error.retryable,value.retry);
+   const publicValue=JSON.stringify({message:error.message,...groqErrorDetails(error)});
+   assert.ok(!publicValue.includes(groqKey)&&!publicValue.includes('organization-private'));
+   if(value.kind==='request_size')assert.match(error.message,/first use/);
+   return true;
+  });
+ }
+});
+
+test('unreasonably large prompts are rejected locally before spending a Groq request',async()=>{
+ let calls=0;
+ await assert.rejects(groqText(groqCredential({apiKey:groqKey}),'x'.repeat(30000),{},async()=>{calls++;throw Error('Must not send');}),error=>error.status===413&&error.requestTooLarge===true&&!error.retryable);
+ assert.equal(calls,0);
+});
+
+test('Groq reset durations and remaining bucket values are parsed without forwarding header text',()=>{
+ const limits=groqRateLimits(new Response(null,{headers:{'x-ratelimit-remaining-tokens':'0','x-ratelimit-reset-tokens':'1m2.5s','x-ratelimit-remaining-requests':'17','x-ratelimit-reset-requests':'2h3m4s'}}));
+ assert.deepEqual(limits,{remainingTokens:0,resetTokensSeconds:62.5,remainingRequests:17,resetRequestsSeconds:7384});
+ const invalid=groqRateLimits(new Response(null,{headers:{'x-ratelimit-remaining-tokens':'private-'+groqKey,'x-ratelimit-reset-tokens':'private-'+groqKey}}));
+ assert.equal(invalid.remainingTokens,null);assert.equal(invalid.resetTokensSeconds,null);
 });

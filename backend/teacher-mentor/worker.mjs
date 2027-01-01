@@ -11,6 +11,7 @@ import { generateText, ProviderError } from './gemini-api.mjs';
 import { settings, validateSettings, usage, ownUsage, lessonKey, savedLessons, failures, subject, subjectGuidance } from './mentor-services.mjs';
 
 import { ParentError, parentStatus, parentIdentity, parentMetadata, revokeParentKey, requireParentRole, accountRoles, registrationState, registerParent } from './parent-connection.mjs';
+import { groqErrorDetails } from './parent-groq.mjs';
 
 import { pilotAllowed, runPilot } from './parent-ai-pilot.mjs';
 import {tutorEnabled,tutorMetadata,parentTutorManage,tutorIdentity,tutorRun,tutorBody} from './parent-tutor.mjs';
@@ -296,7 +297,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
       const result=await tutorRun({env,session,path,input:await tutorBody(request),fetcher});
       if(result.audio)return new Response(result.audio,{headers:{'Content-Type':result.mimeType==='audio/wav'?'audio/wav':'audio/mpeg','Cache-Control':'private, max-age=0, no-store',Vary:'Origin','Access-Control-Allow-Origin':origin}});
       return json(result,200,origin);
-    }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Personal Tutor is temporarily unavailable.',...(e instanceof ParentError&&e.formatReason?{diagnostic:String(e.formatReason).slice(0,500)}:{})},e.status||503,origin);}
+    }catch(e){return json({message:e instanceof ParentError||e instanceof ServiceError?e.message:'Personal Tutor is temporarily unavailable.',...groqErrorDetails(e),...(e instanceof ParentError&&e.formatReason?{diagnostic:String(e.formatReason).slice(0,500)}:{})},e.status||503,origin);}
   }
   if(path.startsWith('/parent/pilot/')){
     try{
@@ -312,7 +313,7 @@ export async function handle(request, env, ctx = {}, fetcher = fetch) {
     }catch(e){const known=e instanceof ParentError||e instanceof ServiceError;return json({message:known?e.message:'Adult provider pilot is temporarily unavailable.'},known?e.status:503,origin);}
   }
   if (path.startsWith('/parent/') || path.startsWith('/student/')) return json({message:'Parent-owned student AI is not enabled. No API key is accepted.'},503,origin);
-  if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,studentInteractionVersion:2,studentPreparationVersion:1,studentPreparedTutorVersion:2,studentDualProviderVersion:1,studentPreparationProvider:'groq',studentInteractionProvider:'gemini',studentVoice:'Charon',studentVoiceLocale:'en-IN',studentLiveTutorVersion:1,studentTutorFlowVersion:2,studentTutorProvider:'gemini',studentLiveTutorConfigured:!!env.STUDENT_TUTOR,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
+  if (path==='/health' && request.method==='GET') return json({service:'scimentra-teacher-mentor',version:2,studentInteractionVersion:2,studentPreparationVersion:1,studentPreparedTutorVersion:2,studentDualProviderVersion:1,studentPreparationRateLimitsVersion:1,studentPreparationProvider:'groq',studentInteractionProvider:'gemini',studentVoice:'Charon',studentVoiceLocale:'en-IN',studentLiveTutorVersion:1,studentTutorFlowVersion:2,studentTutorProvider:'gemini',studentLiveTutorConfigured:!!env.STUDENT_TUTOR,configured:!!(connectionReady(env) && env.LESSONS && env.REQUEST_LIMIT && env.GENERATION_LIMIT && env.FIREBASE_PROJECT_ID)},200,origin);
   if (!['/lesson','/question','/connection','/live-pilot-token','/live-token','/usage','/lessons','/illustration','/admin','/admin/preview'].includes(path)) return json({message:'Not found.'},404,origin);
   let teacher;
   try {
