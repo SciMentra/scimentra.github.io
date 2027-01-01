@@ -90,3 +90,40 @@ test('cancelling a stalled preparation prevents further status or generation req
   await assert.rejects(lessonSteps(request,scope,{signal:ac.signal,wait:async()=>{ac.abort();}}),e=>e.cancelled);
   assert.equal(calls,2);
 });
+
+test('a temporary Groq rate limit waits for the supplied delay and resumes the same saved step',async()=>{
+ const calls=[],waits=[],messages=[];
+ const request=async(_,input)=>{
+  calls.push({...input});
+  if(calls.length===1)return {preparing:true,preparationId:'saved',progress:10,checkpoint:2,message:'Saved'};
+  if(calls.length===2)throw Object.assign(Error('Groq needs a pause.'),{provider:'groq',status:429,retryable:true,retryAfterSeconds:12});
+  assert.equal(input.preparationId,'saved');assert.equal(input.regenerate,false);return {id:'ready'};
+ };
+ assert.equal((await lessonSteps(request,scope,{wait:async ms=>waits.push(ms),onProgress:m=>messages.push(m)})).id,'ready');
+ assert.deepEqual(waits,[5000,5000,2000]);assert.equal(calls.length,3);assert.ok(messages.some(m=>m.includes('continue automatically')));
+});
+
+test('a successful checkpoint cooldown is honored without being mistaken for stalled preparation',async()=>{
+ const waits=[];let calls=0;
+ const request=async(_,input)=>{
+  calls++;
+  if(calls===1)return {preparing:true,preparationId:'saved',progress:10,checkpoint:2,waitSeconds:6};
+  assert.equal(input.preparationId,'saved');assert.equal(input.startOnly,false);return {id:'ready'};
+ };
+ assert.equal((await lessonSteps(request,scope,{wait:async ms=>waits.push(ms)})).id,'ready');assert.deepEqual(waits,[5000,1000]);assert.equal(calls,2);
+});
+
+test('daily limits, oversized requests and unrelated application limits never trigger automatic Groq retries',async()=>{
+ for(const error of [Object.assign(Error('Daily limit'),{provider:'groq',status:429,retryable:false,retryAfterSeconds:60}),Object.assign(Error('Too large'),{provider:'groq',status:413,retryable:false}),Object.assign(Error('App limit'),{status:429})]){
+  let calls=0;await assert.rejects(lessonSteps(async()=>{calls++;throw error;},scope,{wait:async()=>assert.fail('Must not wait')}),e=>e===error);assert.equal(calls,1);
+ }
+});
+
+test('temporary rate retries are bounded and a cancel during a cooldown sends no further generation',async()=>{
+ let calls=0;const rate=Object.assign(Error('Temporary rate'),{provider:'groq',status:429,retryable:true,retryAfterSeconds:1});
+ await assert.rejects(lessonSteps(async()=>{calls++;throw rate;},scope,{wait:fast}),e=>e===rate);assert.equal(calls,4);
+ calls=0;const ac=new AbortController();
+ await assert.rejects(lessonSteps(async()=>{calls++;return {preparing:true,preparationId:'saved',progress:10,checkpoint:2,waitSeconds:60};},scope,{signal:ac.signal,wait:async()=>ac.abort()}),e=>e.cancelled);
+ assert.equal(calls,1);
+});
+

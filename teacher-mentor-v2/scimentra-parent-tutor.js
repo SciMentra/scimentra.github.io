@@ -27,13 +27,24 @@
   // Recover only from saved checkpoints. A lost response may still be running
   // on the server, so never blindly repeat a billable generation.
   async function lessonSteps(request,scope,{regenerate=false,signal,onProgress=()=>{},wait=delay}={}){
-    let preparationId,progress=0,checkpoint=0;
-    for(let step=0;step<24;step++){
+    let preparationId,progress=0,checkpoint=0,rateRetries=0;
+    async function ratePause(seconds){
+      for(let left=seconds;left>0;){
+        if(signal?.aborted)throw cancelled();
+        onProgress('Groq is waiting for its rate limit to reset ('+left+' seconds). Your saved preparation will continue automatically.',progress);
+        const part=Math.min(left,5);await wait(part*1000,signal);left-=part;
+      }
+      if(signal?.aborted)throw cancelled();
+    }
+    for(let step=0;step<96;step++){
       if(signal?.aborted)throw cancelled();
       let value;
       try{value=await request('lesson',{...scope,regenerate:step===0&&regenerate,startOnly:step===0,preparationVersion:4,preparationId},signal);}
       catch(error){
         if(signal?.aborted)throw cancelled();
+        if(error.provider==='groq'&&error.status===429&&error.retryable===true&&Number.isInteger(error.retryAfterSeconds)&&error.retryAfterSeconds>0&&error.retryAfterSeconds<=120&&rateRetries<3){
+          rateRetries++;await ratePause(error.retryAfterSeconds);step--;continue;
+        }
         if(!transportError(error))throw error;
         if(step===0&&regenerate)throw Error('Connection interrupted while starting the new class. Select Prepare again to retry.');
         onProgress('Connection interrupted. Checking saved lesson progress…',progress);
@@ -48,6 +59,11 @@
         if(!value)throw Error('Connection interrupted. Select Prepare lesson to resume from the last saved section.');
       }
       if(!value.preparing)return value;
+      if((value.checkpoint??value.progress)>checkpoint)rateRetries=0;
+      if(Number.isInteger(value.waitSeconds)&&value.waitSeconds>0&&value.waitSeconds<=120){
+        preparationId=value.preparationId;progress=value.progress;checkpoint=value.checkpoint??value.progress;
+        await ratePause(value.waitSeconds);continue;
+      }
       if(step>0&&value.preparationId===preparationId&&(value.checkpoint??value.progress)<=checkpoint){
         onProgress('Waiting for the current saved section to advance…',progress);
         let advanced=false;
@@ -94,7 +110,7 @@
       const token=session.token,timeout=path==='lesson'?90000:70000;const response=await fetch(endpoint.origin+'/student/tutor/'+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','X-Tutor-Token':session.token},body:JSON.stringify(data||{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
       if(session?.token!==token)throw cancelled();if(response.ok&&path==='voice')return response.arrayBuffer();
       let value;try{value=await response.json();}catch(error){if(signal?.aborted)throw cancelled();if(transportError(error))throw error;if(response.status===401)clearSession();throw Error('The tutoring service returned an incomplete response (HTTP '+response.status+'). '+(path==='lesson'?'Select Prepare lesson to resume.':'Resume the live class to continue.'));}
-      if(!response.ok){if(response.status===401)clearSession();if(response.status===409&&/Groq/.test(value.message||'')){q('connectionDetails').open=true;state(value.message);}if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Object.assign(Error(value.message||'Personal Tutor could not complete this request.'),{status:response.status});}return value;
+      if(!response.ok){if(response.status===401)clearSession();if(response.status===409&&/Groq/.test(value.message||'')){q('connectionDetails').open=true;state(value.message);}if(typeof value.diagnostic==='string')console.warn('Personal Tutor section check:',value.diagnostic.slice(0,500));throw Object.assign(Error(value.message||'Personal Tutor could not complete this request.'),{status:response.status,...(value.provider==='groq'?{provider:'groq',retryable:value.retryable===true,retryAfterSeconds:value.retryAfterSeconds}:{})});}return value;
     }
     async function parentRequest(path='',data,method='POST'){
       if(!auth?.currentUser)throw Error('Sign in with the parent account.');

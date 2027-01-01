@@ -215,6 +215,25 @@ and speech sent to Gemini. Existing cached classes can still be reused without
 new preparation. Quota errors retain completed preparation checkpoints; Groq
 preparation and Gemini interaction use separate application usage counters.
 
+Groq preparation is sized for the free account's per-minute limits. Larger
+references are read in saved UTF-8 excerpts, with a bounded working coverage
+guide; no source suffix is silently discarded. These derived notes are labelled
+as working notes rather than a new approved textbook. Each complete teaching
+board receives its own saved accuracy check instead of sending the entire
+class in one review request. Existing completed lessons and partial scripts
+remain reusable. Output reservations leave conservative prompt headroom; this
+estimate is not an exact tokenizer or a guarantee of an account's allowance.
+
+Remaining-token/reset headers save a preparation cooldown. The client displays
+the wait and resumes automatically, including after a refresh. Temporary Groq
+429 responses honor a bounded retry delay; daily limits, request-size failures,
+authentication errors and application limits are not automatically retried.
+The provider's diagnostic body is used only for limit classification; raw
+messages, organization identifiers and keys are never returned or logged.
+First-time preparation may take several minutes on a free account. Saved
+replay does not repeat textbook preparation. `/health` exposes
+`studentPreparationRateLimitsVersion: 1` for this behavior.
+
 All parent speech uses Charon with an Indian English male classroom-teacher
 style instruction. The voice cache revision is `gemini-charon-indian-v2`, so old
 audio does not hide the new delivery. The actual accent, pronunciation and audio
