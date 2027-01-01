@@ -134,7 +134,7 @@
       if(session?.expires>Date.now())return Promise.resolve(true);
       if(activation)return activation;
       q('connectionDetails').open=true;
-      const message=!auth?.currentUser?'Sign in with the parent account to start this chapter.':!parentMeta?.tutorConnected?'Connect the parent’s Gemini API key above to start the class.':!el('consent').checked?'Confirm the parent or guardian authorisation above, then select Start live class.':null;
+      const message=!auth?.currentUser?'Sign in with the parent account to start this chapter.':!parentMeta?.tutorConnected?'Connect the parent’s Gemini API key above to start the class.':!el('consent').checked?(connectionOnly?'Confirm the parent or guardian authorisation above, then select Use for this chapter.':'Confirm the parent or guardian authorisation above, then select Start live class.'):null;
       if(message){state(message);return Promise.reject(Error(message));}
       activation=(async()=>{
         state(connectionOnly?'Activating this chapter’s saved-video tutor…':'Activating live teaching for this chapter…');await fresh();if(destroyed)return false;
