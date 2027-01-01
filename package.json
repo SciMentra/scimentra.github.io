@@ -10,5 +10,8 @@
     "@cloudflare/puppeteer": "2.0.1",
     "esbuild": "0.28.2",
     "mediabunny": "1.66.5"
+  },
+  "devDependencies": {
+    "linkedom": "0.18.12"
   }
 }

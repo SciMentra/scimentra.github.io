@@ -25,9 +25,14 @@
     const P=global.SciMentraLessonPlayer,D=global.SciMentraSelect;
     const q=name=>overlay.querySelector('[data-tm="'+name+'"]');
     const oldOverflow=document.body.style.overflow,oldFocus=document.activeElement;
-    document.body.style.overflow='hidden';D.enhance(overlay);
+    document.body.style.overflow='hidden';
     q('close').textContent='← Back';q('close').setAttribute('aria-label',student?'Back to Student AI Learning Tools':profile.adminPreview?'Back to lesson check':'Back to Teacher Tools');
-    const studentPlayer=student?global.SciMentraPersonalPlayer.mount(overlay,q):null;
+    let studentPlayer=null;
+    try{
+      if(student){q('workspace').hidden=true;q('connectionDetails').hidden=true;}
+      D.enhance(overlay);
+      if(student)studentPlayer=global.SciMentraPersonalPlayer.mount(overlay,q,{headings});
+    }catch(error){D.dispose(overlay);overlay.remove();document.body.style.overflow=oldOverflow;throw Error(toolName+' could not open. Please refresh and try again.');}
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
     let preparation=null,parentTutor=null,parentReady=false,studentStarting=false;
@@ -78,7 +83,7 @@
     if(student){
       q('connectionDetails').open=false;
       const notice=document.createElement('p');notice.className='tm-status tm-student-notice';notice.textContent='Connect the parent AI account for live teaching, or preview a prepared lesson.';q('workspace').prepend(notice);
-      passive=document.createElement('button');passive.type='button';passive.textContent='Retry microphone';passive.hidden=true;q('workspace').prepend(passive);
+      passive=document.createElement('button');passive.type='button';passive.textContent='Retry microphone';passive.hidden=true;studentPlayer.actions.append(passive);
       passive.onclick=()=>{voiceUnavailable=false;passive.hidden=true;return isLive()?startLive():startStudent();};
       const label=document.createElement('label'),toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' Device voice'));studentPlayer.options.append(label);toggle.onchange=()=>{pause('');live.enabled=toggle.checked;update();};
       q('language').value='English';q('regenerate').hidden=true;q('question').closest('section').hidden=true;q('shared').hidden=true;q('record').hidden=true;q('video').hidden=true;q('clearAudio').hidden=true;q('usage').hidden=true;q('usageText').hidden=true;q('image').hidden=true;q('paidLabel').hidden=true;q('admin').hidden=true;q('saved').hidden=true;q('savedList').hidden=true;
@@ -171,8 +176,8 @@
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
       if(passive)passive.hidden=!voiceUnavailable||playing||busy;
       parentTutor?.update();
-      studentPlayer?.update({ready,busy,playing,selected,emptyNote,starting:studentStarting,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:liveTeaching||!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:liveTeaching?!!liveClass?.active&&liveClass.voice:!!parentTutor?.listening,liveTeaching,liveStarted:!!liveClass?.reply});
-      if(liveTeaching){q('download').disabled=!liveClass?.notes.length;q('hint').hidden=!!liveBoard;q('hint').textContent='Tap Start live class to talk with your tutor.';q('seek').disabled=true;}
+      studentPlayer?.update({ready,busy,playing,selected,emptyNote,starting:studentStarting,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:liveTeaching||!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:liveTeaching?!!liveClass?.active&&liveClass.voice:!!parentTutor?.listening,voicePhase:liveClass?.phase||'idle',liveTeaching,liveStarted:!!liveClass?.reply});
+      if(liveTeaching){q('download').disabled=!liveClass?.notes.length;q('hint').hidden=!!liveBoard;q('hint').textContent='Tap Start class. Speak whenever you have a question.';q('seek').disabled=true;}
     }
     function stopStudentInteraction(){
       const old=studentInteraction;studentInteraction=null;old?.stop();restoreInteractionBoard();
@@ -358,7 +363,7 @@
     if(student){q('prepare').onclick=()=>startStudent();q('regenerate').onclick=()=>startStudent({restart:true});}
     q('play').onclick=q('fsplay').onclick=()=>safePlay();q('pause').onclick=q('fspause').onclick=()=>pause();
     if(student){
-      q('play').onclick=()=>{if(playing)pause();else{if(voiceQuestion||mainLesson)q('resume').click();safePlay();}};
+      q('play').onclick=()=>playing?pause():startStudent();
       const skip=delta=>{if(!frames.length||busy)return;const at=Math.max(0,Math.min(timeline.total,timeline.position(index,seconds)+delta)),resume=playing;pause('');introduced.add(C.key(scope));const target=timeline.locate(at);index=target.index;seconds=target.seconds;showFrame(false);update();revealControls();if(resume&&at<timeline.total-.01)safePlay({skipIntro:true});};
       studentPlayer.rewind.onclick=()=>skip(-10);studentPlayer.forward.onclick=()=>skip(10);
       studentPlayer.helpClose.onclick=()=>{if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();studentPlayer.helpButton.focus();};
@@ -397,7 +402,7 @@
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student)markTopic(headings[0]);status(student?'Select Start live class to begin.':'Choose a subtopic to begin the class.');update();q('topic').focus();return true;
+    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student)markTopic(headings[0]);status(student?'Tap Start class to begin.':'Choose a subtopic to begin the class.');update();if(!student)q('topic').focus();return true;
   }
   global.SciMentraMentorUI=Object.freeze({open});
 })(window);
