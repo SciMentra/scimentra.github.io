@@ -110,10 +110,12 @@ test('student board keeps the approved parent, subtopic and 16:9 layout with ico
  for(const button of toolbar.querySelectorAll('button'))assert.ok(button.querySelector('svg'),'Every classroom control uses an icon');
  assert.equal(f.q('chat').hidden,true);assert.equal(f.q('caption').textContent,'');assert.equal(f.document.querySelector('.tm-tutor-mic-orb'),null);
  const css=[...f.document.querySelectorAll('style')].map(n=>n.textContent).join('\n');assert.match(css,/\.tm-tutor-stage\{[^}]*aspect-ratio:16\/9/);assert.match(css,/\.tm-student-video \.tm-fullcaption/);
- await f.click('play');await f.click('full');assert.equal(f.q('shell').classList.contains('tm-theater'),true);
+ let nativeRequests=0;const overlay=f.q('shell').closest('.tm-overlay');overlay.requestFullscreen=async()=>{nativeRequests++;f.document.fullscreenElement=overlay;};
+ await f.click('play');await f.click('full');assert.equal(f.q('shell').classList.contains('tm-theater'),true);assert.equal(overlay.dataset.playerFullscreen,'expanded');assert.equal(nativeRequests,0,'The student expand icon must not trigger Chrome’s fullscreen notice');
  await f.timer(2800);assert.equal(f.q('shell').classList.contains('tm-controls-visible'),false);
  f.q('shell').dispatchEvent(new f.document.defaultView.Event('pointerdown'));assert.equal(f.q('shell').classList.contains('tm-controls-visible'),true);
  assert.doesNotMatch(f.q('shell').textContent,/minimi[sz]e|exit fullscreen|microphone ready/i);
+ await f.click('full');assert.equal(overlay.dataset.playerFullscreen,'inline');assert.equal(f.q('shell').classList.contains('tm-theater'),false);
 });
 test('an expired parent connection can be authorised only once and closing prevents a late video-generation request',async()=>{
  let release;const f=fixture({connected:false,activate:()=>new Promise(resolve=>{release=resolve;})});await f.select();
