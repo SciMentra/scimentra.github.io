@@ -30,7 +30,7 @@
     const studentPlayer=student?global.SciMentraPersonalPlayer.mount(overlay,q):null;
     let closed=false,busy=false,playing=false,selected='',lesson=null,frames=[],index=0,seconds=0,epoch=0,ticket=0,scope=null,mainLesson=null,voiceQuestion=false;
     let timeline=new P.Timeline(),scrubbing=false,resumeAfterSeek=false,navigation=null,emptyNote='Choose a subtopic to prepare its class.';
-    let preparation=null,parentTutor=null,parentReady=false;
+    let preparation=null,parentTutor=null,parentReady=false,studentStarting=false;
     let liveClass=null,liveScope=null,liveBoard=null,liveBase=[],liveVisible=new Set(),liveComposer=null,liveInput=null,liveSend=null;
     const isLive=()=>student&&!!parentTutor?.ready&&!!liveScope;
     function endPreparation(){if(!preparation)return;clearInterval(preparation.timer);preparation.controller.abort();preparation=null;}
@@ -114,6 +114,21 @@
       }
       await liveClass.start(liveScope,profile.displayName||'',options);update();
     }
+    async function startStudent({restart=false}={}){
+      if(studentStarting||closed)return;
+      studentStarting=true;update();
+      try{
+        if(!selected)markTopic(headings[0]);
+        if(!parentTutor)throw Error('Refresh this page to load the parent tutor connection.');
+        // Unlock audio during the Start gesture, before chapter activation awaits.
+        await parentTutor.unlockLive();
+        if(!parentTutor.ready&&!await parentTutor.authorize())return;
+        if(closed)return;
+        if(restart||!isLive())await prepare(restart);
+        if(!closed)await startLive();
+      }catch(error){if(!closed){q('connectionDetails').open=!parentTutor?.ready;status(error.message||'The live class could not start. Please retry.');}}
+      finally{studentStarting=false;if(!closed)update();}
+    }
     async function sayLive(text){
       if(!isLive())return;if(!liveClass?.active)await startLive({voice:false});
       await liveClass?.heard(text,{typed:true});
@@ -149,6 +164,7 @@
       q('play').textContent=audioPrep?'Preparing voice…':playing?'Teaching…':seconds>0?'Resume class':'Play class';q('fsplay').disabled=q('play').disabled;q('fsplay').hidden=playing;q('fspause').hidden=!playing;if(!playing)revealControls();
       q('pause').disabled=q('fspause').disabled=!playing;q('stop').disabled=!ready && !playing;
       for(const name of ['prepare','regenerate','ask','microphone'])q(name).disabled=busy || !selected;
+      if(student)q('prepare').disabled=q('regenerate').disabled=busy||studentStarting;
       q('previous').disabled=!ready||busy||(frames[index]?.step===0&&index===0&&seconds===0);q('next').disabled=!ready||busy||frames[index]?.step>=stepTotal()-1;
       q('nexttopic').disabled=busy || !selected || headings.indexOf(selected)>=headings.length-1;
       q('cancelPrepare').hidden=!preparation;q('language').disabled=busy||student;D.sync(overlay);
@@ -159,7 +175,7 @@
       overlay.setAttribute('aria-busy',String(busy));syncPosition();
       if(passive)passive.hidden=!voiceUnavailable||playing||busy;
       parentTutor?.update();
-      studentPlayer?.update({ready,busy,playing,selected,emptyNote,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:liveTeaching||!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:liveTeaching?!!liveClass?.active&&liveClass.voice:!!parentTutor?.listening,liveTeaching,liveStarted:!!liveClass?.reply});
+      studentPlayer?.update({ready,busy,playing,selected,emptyNote,starting:studentStarting,voiceEnabled:!!parentTutor?.ready||live.enabled,expanded:fullscreen.active,explanation:frames[index]?.stage.narration||frames[index]?.narration||'',voiceReady:liveTeaching||!!parentTutor?.lessonReady,parentConnected:!!parentTutor?.ready,chatListening:liveTeaching?!!liveClass?.active&&liveClass.voice:!!parentTutor?.listening,liveTeaching,liveStarted:!!liveClass?.reply});
       if(liveComposer){liveComposer.hidden=!liveTeaching;liveSend.disabled=!liveTeaching||['thinking','starting'].includes(liveClass?.phase);}
       if(liveTeaching){q('download').disabled=!liveClass?.notes.length;q('hint').hidden=!!liveBoard;q('hint').textContent='Tap Start live class to talk with your tutor.';q('seek').disabled=true;}
     }
@@ -344,6 +360,7 @@
     q('language').onchange=()=>{if(selected)prepare();};
     q('cancelPrepare').onclick=()=>{studentPlayer?.progress(null);ticket++;endPreparation();busy=false;emptyNote='Preparation cancelled. Select Prepare lesson to try again.';update();status(emptyNote);};
     q('prepare').onclick=()=>prepare();q('regenerate').onclick=()=>prepare(true);
+    if(student){q('prepare').onclick=()=>startStudent();q('regenerate').onclick=()=>startStudent({restart:true});}
     q('play').onclick=q('fsplay').onclick=()=>safePlay();q('pause').onclick=q('fspause').onclick=()=>pause();
     if(student){
       q('play').onclick=()=>{if(playing)pause();else{if(voiceQuestion||mainLesson)q('resume').click();safePlay();}};
@@ -386,7 +403,7 @@
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);status(student?'':'Choose a subtopic to begin the class.');update();q('topic').focus();return true;
+    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student)markTopic(headings[0]);status(student?'Select Start live class to begin.':'Choose a subtopic to begin the class.');update();q('topic').focus();return true;
   }
   global.SciMentraMentorUI=Object.freeze({open});
 })(window);

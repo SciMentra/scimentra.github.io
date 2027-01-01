@@ -82,7 +82,7 @@
   }
   function mount({overlay,q,player,live,context,headings,onPause,onChange,getContext,onSelect}){
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
-    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,liveVoice=null,liveVoiceKey='';
+    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,liveVoice=null,liveVoiceKey='',activation=null;
     const scopeKey=C.key({...context,subtopic:headings[0],language:'English',duration:'complete'}),storageKey='scimentra-parent-gemini-tutor:'+scopeKey;
     const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect the parent’s Gemini API key to start live Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my Gemini account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button><p data-parent="result" role="status" aria-atomic="true" hidden></p></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
     const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed){el('state').textContent=text;if(!el('result').hidden)el('result').textContent=text;}},summary=q('connectionDetails').querySelector('summary');
@@ -107,7 +107,20 @@
     const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
     async function fresh(){const t=await auth.currentUser.getIdTokenResult();if(!t.authTime||Date.now()-Date.parse(t.authTime)>240000)await auth.currentUser.reauthenticateWithPopup(provider());}
     async function manage(fn){for(const n of ['signin','signout','save','start','revoke'])el(n).disabled=true;try{await fn();}catch(e){state(e.message);}finally{if(!destroyed)for(const n of ['signin','signout','save','start','revoke'])el(n).disabled=false;}}
-    function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent='Parent Gemini connected';el('device').hidden=false;state('Gemini connected for this chapter. Start your live class when ready.');q('connectionDetails').open=false;onChange(true);}
+    function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent='Parent Gemini connected';el('device').hidden=false;state('Gemini connected for this chapter. Tap Start live class to begin.');q('connectionDetails').open=false;onChange(true);}
+    function authorize(){
+      if(session?.expires>Date.now())return Promise.resolve(true);
+      if(activation)return activation;
+      q('connectionDetails').open=true;
+      const message=!auth?.currentUser?'Sign in with the parent account to start this chapter.':!parentMeta?.tutorConnected?'Connect the parent’s Gemini API key above to start live teaching.':!el('consent').checked?'Confirm the parent or guardian authorisation above, then select Start live class.':null;
+      if(message){state(message);return Promise.reject(Error(message));}
+      activation=(async()=>{
+        state('Activating live teaching for this chapter…');await fresh();if(destroyed)return false;
+        const value=await parentRequest('tutor/session',{...context,language:'English',subtopics:headings,guardianConsent:true,costConsent:true});
+        if(destroyed)return false;connected(value);await auth.signOut();return true;
+      })().finally(()=>{activation=null;});
+      return activation;
+    }
     async function refresh(user){
       if(destroyed)return;el('signin').hidden=!!user;el('signout').hidden=!user;el('setup').hidden=el('change').hidden=el('revoke').hidden=true;
       if(!user){el('key').value='';el('result').hidden=true;if(!session)state('Sign in with Google to connect your AI account.');return;}
@@ -129,11 +142,11 @@
         el('key').readOnly=true;el('save').textContent='Connecting Gemini…';el('fields').setAttribute('aria-busy','true');state('Checking the parent’s Gemini teaching and voice…');
         await fresh();if(destroyed)return;await parentRequest('tutor/connect',{apiKey,guardianConsent:true,costConsent:true});
         // Clear only after the server has verified and encrypted the key.
-        el('key').value='';if(!destroyed)await refresh(auth.currentUser);
+        el('key').value='';if(!destroyed){await refresh(auth.currentUser);if(parentMeta?.tutorConnected)await authorize();}
       }catch(e){if(!destroyed)el('result').setAttribute('role','alert');throw e;}
       finally{if(!destroyed){el('key').readOnly=false;el('save').textContent='Connect Gemini';el('fields').setAttribute('aria-busy','false');}}
     });};
-    el('start').onclick=()=>manage(async()=>{if(!el('consent').checked)throw Error('The parent must authorise tutoring and account usage.');await fresh();const value=await parentRequest('tutor/session',{...context,language:'English',subtopics:headings,guardianConsent:true,costConsent:true});connected(value);await auth.signOut();});
+    el('start').onclick=()=>manage(authorize);
     el('revoke').onclick=()=>manage(async()=>{await fresh();await parentRequest('',null,'DELETE');clearSession();await refresh(auth.currentUser);});
     // The existing green speech bubble hosts the complete current question and answer.
     const messages=document.createElement('div');messages.className='tm-video-messages';messages.setAttribute('aria-live','polite');
@@ -283,7 +296,7 @@
       catch(e){state(e.message);}
     }
     init();
-    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,speakLive,prefetchLive,stopLiveSpeech,unlockLive,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();liveVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
+    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},authorize,prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,speakLive,prefetchLive,stopLiveSpeech,unlockLive,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();liveVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
   global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn,lessonSteps,streamFrames});
 })(typeof window==='undefined'?globalThis:window);

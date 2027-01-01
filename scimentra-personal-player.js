@@ -52,9 +52,9 @@
     for(const row of overlay.querySelectorAll('.tm-controls'))row.hidden=true;
     function moveHelp(){if(help.parentElement!==overlay)overlay.append(help);help.classList.remove('tm-video-floating-question');}
     function timeline(at,total,exact){elapsed.textContent=global.SciMentraLessonPlayer.clock(at);duration.textContent=(exact?'':'~')+global.SciMentraLessonPlayer.clock(total);}
-    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation,voiceReady=false,chatListening=false,parentConnected=false,liveTeaching=false,liveStarted=false}){
+    function update({ready,busy,playing,selected,emptyNote,voiceEnabled,expanded,explanation,starting=false,voiceReady=false,chatListening=false,parentConnected=false,liveTeaching=false,liveStarted=false}){
       helpMessage.textContent=explanation||'Choose a subtopic to see its explanation here.';shell.hidden=!ready;card.classList.toggle('is-ready',ready);cardTitle.textContent=selected||'Choose a subtopic';note.textContent=busy?'Preparing your lesson…':ready?(parentConnected?'Saved in the parent account · Male teacher voice':'Prepared lesson · '+(voiceEnabled?'Device voice on':'Visual playback')):selected?emptyNote:'Choose a subtopic to begin.';
-      q('prepare').hidden=ready;q('download').hidden=!ready;icon(q('download'),'Download lesson notes','download');icon(q('regenerate'),'Prepare lesson again','refresh');
+      q('prepare').hidden=liveTeaching&&liveStarted;q('prepare').textContent=starting?'Starting live class…':'Start live class';q('prepare').setAttribute('aria-label',q('prepare').textContent);q('download').hidden=!ready;icon(q('download'),'Download lesson notes','download');icon(q('regenerate'),'Prepare lesson again','refresh');
       q('play').disabled=!ready||busy;icon(q('play'),playing?'Pause class':'Play class',playing?'pause':'play');
       rewind.disabled=forward.disabled=helpButton.disabled=!ready||busy;q('full').disabled=!ready||busy;
       icon(q('nexttopic'),'Next subtopic','next');icon(q('full'),expanded?'Exit full screen':'Full screen',expanded?'shrink':'full');
