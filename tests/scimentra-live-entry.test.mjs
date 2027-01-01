@@ -119,17 +119,20 @@ test('changing the subtopic during a class starts the chosen scope',async()=>{
  assert.equal(f.requests.filter(x=>x.action==='start').at(-1).subtopic,headings[1]);
 });
 
-test('student header does not inherit the host page blue banner',()=>{
+test('student uses a deliberate Ariv-style brand header and footer, not the host banner',()=>{
  const f=page({selectInitial:false});
  assert.ok(f.document.querySelector('.tm-overlay').classList.contains('tm-student-overlay'));
- const header=f.find('tm-tutor-header');assert.ok(header);
+ const header=f.find('tm-tutor-header'),footer=f.find('tm-tutor-footer');
+ assert.ok(header&&footer);assert.match(header.textContent,/Personal Tutor/);
+ assert.match(header.textContent,/SciMentra IIT & NEET Foundation/);
+ assert.ok(header.querySelector('.tm-tutor-brand-icon svg'));
+ assert.match(footer.textContent,/Every Step Forward Counts/);
  const css=[...f.document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
- const reset=css.match(/\.tm-classroom \.tm-tutor-header\{([^}]+)\}/)?.[1];
- assert.ok(reset,'Student header has an explicit scoped reset');
- assert.match(reset,/background:transparent!important/);
- assert.match(reset,/padding:0!important/);
- assert.match(reset,/box-shadow:none!important/);
- assert.match(css,/\.tm-overlay\.tm-student-overlay\{background:#f2f6f7\}/);
+ const brand=css.match(/\.tm-classroom>\.tm-tutor-header\{([^}]+)\}/)?.[1];
+ const foot=css.match(/\.tm-classroom>\.tm-tutor-footer\{([^}]+)\}/)?.[1];
+ assert.match(brand,/background:#12344b!important/);assert.match(brand,/color:#fff!important/);
+ assert.match(foot,/background:#12344b!important/);
+ assert.match(css,/\.tm-overlay\.tm-student-overlay\{padding:0;background:#f2f6f7\}/);
 });
 
 test('the student board and subtopic picker are visible before parent sign-in', async () => {

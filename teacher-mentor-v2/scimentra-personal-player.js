@@ -36,7 +36,13 @@
     overlay.classList.add('tm-student-overlay');
     panel.classList.add('tm-student-panel','tm-classroom');header.className='tm-tutor-header';title.textContent='Personal Tutor';
     title.setAttribute('role','heading');title.setAttribute('aria-level','2');icon(q('close'),'Back to Student AI Learning Tools','back');
-    const balance=element('span');balance.setAttribute('aria-hidden','true');header.replaceChildren(q('close'),title,balance);
+    // Match Ariv's brand treatment, while keeping this a distinct tutor page.
+    const brand=element('div','tm-tutor-brand'),brandIcon=element('span','tm-tutor-brand-icon');
+    const brandText=element('div','tm-tutor-brand-text'),subtitle=element('span','tm-tutor-brand-subtitle');
+    brandIcon.setAttribute('aria-hidden','true');brandIcon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+paths.mic+'</svg>';
+    subtitle.textContent='SciMentra IIT & NEET Foundation';brandText.append(title,subtitle);
+    brand.append(brandIcon,brandText);header.replaceChildren(brand,q('close'));
+    const footer=element('footer','tm-tutor-footer');footer.textContent='Every Step Forward Counts · SciMentra';
     const details=q('connectionDetails');details.className='tm-video-connection tm-parent-connection';details.id='tm-parent-connection';details.open=true;details.hidden=false;details.querySelector('summary').hidden=false;
     let wasConnected=null;
     // Keep the selector in the classroom, not inside the collapsible parent form.
@@ -59,7 +65,7 @@
     help.hidden=true;helpTitle.textContent='Lesson help';icon(helpClose,'Close lesson help','close');helpActions.append(q('repeat'),q('example'));helpBody.append(helpMessage,helpActions,helpNotice);help.append(helpTitle,helpClose,helpBody);hidden.append(help);
     const rewind=element('button'),forward=element('button'),helpButton=element('button');hidden.append(rewind,forward,helpButton,q('microphone'),q('nexttopic'),q('timeline'));
     helpButton.hidden=true;
-    panel.replaceChildren(header,details,topicPicker,topic,shell,q('status'),hidden);
+    panel.replaceChildren(header,details,topicPicker,topic,shell,q('status'),footer,hidden);
     for(const node of refs.values())if(!panel.contains(node))hidden.append(node);
     const popup=global.SciMentraExplanationPopup.mount(help,{closeButton:helpClose,content:helpBody,onDismiss:()=>helpClose.click()});
     function labeled(button,label,shape){
@@ -79,14 +85,23 @@
   }
   const style=document.createElement('style');style.textContent=`
     .tm-overlay .tm-classroom{display:flex;flex-direction:column;gap:14px;width:min(1040px,100%);padding:20px;background:#f2f6f7}
+    .tm-overlay.tm-student-overlay{padding:0;background:#f2f6f7}
+    .tm-overlay.tm-student-overlay .tm-classroom{width:100%;height:100%;min-height:0;overflow:auto;padding:0;border-radius:0}
+    .tm-classroom>.tm-parent-connection,.tm-classroom>.tm-topic,.tm-classroom>.tm-tutor-topic,.tm-classroom>.tm-student-shell,.tm-classroom>.tm-status{width:min(calc(100% - 32px),1000px);margin-inline:auto;flex-shrink:0}
     .tm-classroom [hidden],.tm-tutor-compatibility,.tm-classroom .tm-fullcaption{display:none!important}
     .tm-overlay.tm-student-overlay{background:#f2f6f7}
     /* The hosting page styles every header with a blue gradient. Do not inherit it in the student player. */
-    .tm-classroom .tm-tutor-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:12px;margin:0;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#12344b!important}
-    .tm-tutor-header>strong{text-align:center;font:700 22px/1.3 system-ui;color:#12344b}
+    .tm-classroom>.tm-tutor-header{position:relative;display:flex;justify-content:center;align-items:center;gap:12px;margin:0;flex:none;background:#12344b!important;padding:14px 58px!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#fff!important}
+    .tm-tutor-brand{display:flex;align-items:center;gap:12px;min-width:0;text-align:left}
+    .tm-tutor-brand-icon{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;background:#e4f6ea;color:#087b75}
+    .tm-tutor-brand-icon svg{width:25px;height:25px}
+    .tm-tutor-brand-text{min-width:0}
+    .tm-tutor-brand-text strong{display:block;text-align:left;font:750 24px/1.25 system-ui;color:#fff;letter-spacing:-.4px}
+    .tm-tutor-brand-subtitle{display:block;font:650 15px/1.35 system-ui;color:#d1e4e9}
+    .tm-classroom>.tm-tutor-footer{margin-top:auto;flex:none;padding:12px 16px;text-align:center;background:#12344b!important;color:#d1e4e9!important;font:600 13px/1.4 system-ui;border:0;border-radius:0;box-shadow:none}
     .tm-classroom .tm-icon{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;border-radius:12px;background:#fff;color:#174e3a;padding:10px;border:1px solid #bdcec4}
     .tm-classroom .tm-icon svg{width:22px;height:22px;flex:none;pointer-events:none}
-    .tm-tutor-header .tm-icon{width:44px;border:0;background:#e5eee8}
+    .tm-classroom .tm-tutor-header .tm-icon{position:absolute;right:clamp(10px,3vw,32px);top:50%;transform:translateY(-50%);width:42px;min-height:42px;border:1px solid #527184;background:#23495d;color:#fff}
     .tm-classroom .tm-tutor-topic{margin:0;font:650 19px/1.4 system-ui;color:#12344b}
     .tm-parent-connection{border:0;padding:0;background:transparent}.tm-parent-connection>summary{display:flex;align-items:center;gap:7px;min-height:32px;font:600 13px system-ui;color:#3b6651;cursor:pointer}
     .tm-classroom>.tm-topic{margin:0;padding:14px 16px;border:1px solid #dbe6e8;border-radius:16px;background:#fff;box-shadow:0 5px 15px #12344b0a}
@@ -112,8 +127,8 @@
     .tm-tutor-mic-status{color:#12344b;font:600 13px/1.3 system-ui}
     .tm-classroom>.tm-status{margin:0;padding:0;background:none;color:#496554;font:14px/1.5 system-ui}
     .tm-parent-connect{font:14px/1.5 system-ui}.tm-parent-connect p{color:#536d60}.tm-parent-connect label{display:block;margin:10px 0}.tm-parent-connect input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:10px;font:16px system-ui;border:1px solid #b4c9bd;border-radius:8px}.tm-parent-connect input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#17644f}.tm-parent-connect [data-parent=fields]{max-width:480px}
-    .tm-player-expanded .tm-classroom{height:100%;width:100%;padding:0;background:#102e24;gap:0}.tm-player-expanded .tm-tutor-header,.tm-player-expanded .tm-tutor-topic,.tm-player-expanded .tm-parent-connection,.tm-player-expanded .tm-classroom>.tm-status{display:none}.tm-player-expanded .tm-tutor-board{flex:1;border:0;border-radius:0}.tm-player-expanded .tm-tutor-stage{flex:1;aspect-ratio:auto;min-height:0}
-    @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-tutor-header>strong{font-size:21px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-tutor-mic-status{font-size:12px}.tm-tutor-mic-orb{width:34px;height:34px}.tm-tutor-mic-orb svg{width:19px;height:19px}.tm-classroom .tm-tutor-toolbar>[data-tm=play]{min-width:100px;padding:10px;gap:5px}.tm-classroom .tm-tutor-toolbar>[data-tm=play] svg{width:18px;height:18px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
+    .tm-player-expanded .tm-classroom{height:100%;width:100%;padding:0;background:#102e24;gap:0}.tm-player-expanded .tm-tutor-header,.tm-player-expanded .tm-tutor-topic,.tm-player-expanded .tm-parent-connection,.tm-player-expanded .tm-classroom>.tm-status,.tm-player-expanded .tm-classroom>.tm-tutor-footer{display:none}.tm-player-expanded .tm-tutor-board{flex:1;width:100%;margin:0;border:0;border-radius:0}.tm-player-expanded .tm-tutor-stage{flex:1;aspect-ratio:auto;min-height:0}
+    @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-overlay.tm-student-overlay .tm-classroom{padding:0}.tm-tutor-brand-icon{width:38px;height:38px}.tm-tutor-brand-icon svg{width:21px;height:21px}.tm-tutor-brand-text strong{font-size:21px}.tm-tutor-brand-subtitle{font-size:12px}.tm-tutor-brand{gap:9px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-tutor-mic-status{font-size:12px}.tm-tutor-mic-orb{width:34px;height:34px}.tm-tutor-mic-orb svg{width:19px;height:19px}.tm-classroom .tm-tutor-toolbar>[data-tm=play]{min-width:100px;padding:10px;gap:5px}.tm-classroom .tm-tutor-toolbar>[data-tm=play] svg{width:18px;height:18px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
   `;document.head.appendChild(style);
   global.SciMentraPersonalPlayer=Object.freeze({mount,icon});
 })(window);
