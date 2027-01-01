@@ -9,7 +9,7 @@ const context={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math
 const headings=['Constants and Variables','Simple Equations'];
 const stage={heading:'Let us begin',kind:'concept',board:'Constants and Variables',diagram:[],narration:'Hi, Ravi. What do you already know?',actions:[{narration:'Hi, Ravi. What do you already know?',lines:[0],diagram:[]}]};
 function page({connected=true,activate,microphone,speech,role='student'}={}){
- const nodes=[],controls=new Map(),events=[],requests=[],paints=[];let ready=connected,parentOptions;
+ const nodes=[],controls=new Map(),events=[],requests=[],paints=[];let ready=connected,parentOptions,micHandlers;
  function node(tag='div'){
   const queries=new Map(),attrs=new Map(),classes=new Set(),children=[];
   const el={tagName:tag.toUpperCase(),style:{setProperty(){}},dataset:{},children,hidden:false,disabled:false,value:'',textContent:'',innerHTML:'',parentElement:null,
@@ -43,19 +43,21 @@ function page({connected=true,activate,microphone,speech,role='student'}={}){
   SciMentraGeminiConnection:{uid:()=> 'teacher-only',mount:()=>()=>{}},SciMentraChalkBoard:{create:()=>board},
   SciMentraLiveAudio:{LiveAudio:Voice},SciMentraSelect:{enhance(){},sync(){},closeAll(){},dispose(){}},
   SciMentraExplanationPopup:{createFullscreen:()=>({active:false,destroy(){}}),mount:()=>({show(){},hide(){},destroy(){}})},
-  SciMentraStudentInteraction:{Mic:class{async start(){events.push('mic');if(microphone)await microphone();}stop(){}},isEcho:()=>false},
+  SciMentraStudentInteraction:{Mic:class{async start(handlers){micHandlers=handlers;events.push('mic');if(microphone)await microphone();}stop(){}},isEcho:()=>false},
   SciMentraParentTutor:{mount:options=>{parentOptions=options;return parent;}},
  };
  sandbox.window=sandbox;
  for(const name of ['scimentra-personal-player.js','scimentra-live-tutor.js','scimentra-mentor-ui.js'])runInNewContext(readFileSync(new URL('../'+name,import.meta.url),'utf8'),sandbox);
  sandbox.SciMentraMentorUI.open(context,headings,'',{role,displayName:'Ravi'});
- return {q,nodes,events,requests,paints,parent,find:className=>nodes.find(n=>n.className===className)};
+ return {q,nodes,events,requests,paints,parent,say:async text=>{micHandlers.onStart();await micHandlers.onText(text);},find:className=>nodes.find(n=>n.className===className)};
 }
 test('the selected student scope has one visible Start button that opens live teaching directly',async()=>{
  const f=page();assert.equal(f.q('topicValue').textContent,headings[0]);assert.equal(f.q('prepare').textContent,'Start live class');assert.equal(f.q('prepare').disabled,false);assert.equal(f.q('prepare').hidden,false);
  await f.q('prepare').click();assert.equal(f.requests.length,1);assert.equal(f.requests[0].path,'live');assert.equal(f.requests[0].action,'start');assert.equal(f.requests[0].subtopic,headings[0]);assert.equal(f.requests[0].name,'Ravi');
  assert.ok(f.events.includes('mic'));assert.ok(f.events.includes('speak'));assert.ok(f.paints.length>0);assert.equal(f.q('shell').hidden,false);assert.equal(f.q('prepare').hidden,true);assert.equal(f.q('status').textContent,'Listening for your answer…');
- const input=f.nodes.find(n=>n.getAttribute('aria-label')==='Your spoken or typed answer');input.value='I do not know.';await f.find('tm-live-compose').onsubmit({preventDefault(){}});
+ assert.equal(f.find('tm-live-compose'),undefined);assert.equal(f.q('fullcaption').hidden,true);assert.equal(f.q('fullcaption').textContent,'');
+ const buttons=f.find('tm-video-buttons');assert.equal(buttons.children.some(n=>/question|chat/i.test(n.getAttribute('aria-label')||'')),false);
+ await f.say('I do not know.');
  assert.equal(f.requests.at(-1).action,'reply');assert.equal(f.requests.at(-1).heard,'I do not know.');assert.ok(f.requests.every(x=>x.path==='live'));
 });
 test('Start activates an already saved parent key before live/start and unlocks audio during the gesture',async()=>{
@@ -70,10 +72,10 @@ test('a pending chapter activation cannot launch twice or start after the tutor 
  await f.q('prepare').click();assert.equal(f.events.filter(x=>x==='activate').length,1);assert.equal(f.q('prepare').disabled,true);
  f.q('close').click();release();await pending;assert.equal(f.requests.length,0);
 });
-test('a voice or microphone failure displays the cause and leaves a usable retry or text path',async()=>{
- const quota=page({speech:async()=>{throw Error('Gemini voice quota reached.');}});await quota.q('prepare').click();assert.equal(quota.q('status').hidden,false);assert.match(quota.q('status').textContent,/voice quota/);assert.equal(quota.q('play').disabled,false);
- const denied=page({microphone:async()=>{throw Object.assign(Error('Microphone access denied.'),{name:'NotAllowedError'});}});await denied.q('prepare').click();
- const text=denied.nodes.find(n=>n.textContent==='Use text answers');assert.ok(text);assert.equal(text.hidden,false);assert.equal(denied.requests.length,0);text.click();await new Promise(setImmediate);assert.equal(denied.requests[0].action,'start');
+test('voice quota or microphone failure leaves a visible voice retry without a text box',async()=>{
+ const quota=page({speech:async()=>{throw Object.assign(Error('Gemini voice quota reached.'),{status:429});}});await quota.q('prepare').click();assert.equal(quota.q('status').hidden,false);assert.match(quota.q('status').textContent,/voice quota/);assert.equal(quota.q('play').disabled,false);
+ let attempts=0;const denied=page({microphone:async()=>{if(!attempts++)throw Object.assign(Error('Microphone access denied.'),{name:'NotAllowedError'});}});await denied.q('prepare').click();
+ const retry=denied.nodes.find(n=>n.textContent==='Retry microphone');assert.ok(retry);assert.equal(retry.hidden,false);assert.equal(denied.requests.length,0);await retry.click();assert.equal(denied.requests[0].action,'start');assert.equal(denied.find('tm-live-compose'),undefined);
 });
 test('the teacher entry retains its preparation action and requires a topic selection',()=>{
  const f=page({role:'teacher'});assert.equal(f.q('prepare').textContent,'Prepare lesson');assert.equal(f.q('prepare').disabled,true);assert.equal(f.requests.length,0);

@@ -19,7 +19,7 @@ function fixture(){
  const env={LESSONS:{get:async k=>sources.get(k)||null}};
  const authorize=value=>{const out=C.scope(value);if(['className','board','subject','chapter','subtopic'].some(k=>out[k]!==scope[k]))throw Object.assign(Error('Outside chapter'),{status:403});return out;};
  let output=next();
- const run=input=>runLiveTutor({env,session,input:{id,...input},storage,authorize,generate:async(system,data,schema)=>{calls.push({system,data,schema});return structuredClone(typeof output==='function'?output(data):output);}});
+ const run=input=>runLiveTutor({env,session,input:{id,...input},storage,authorize,generate:async(system,data,schema)=>{calls.push({system,data,schema});return structuredClone(typeof output==='function'?output(data,calls.length,system):output);}});
  return {run,rows,sources,calls,storage,env,authorize,set output(v){output=v;},start:()=>run({...scope,action:'start',requestId:rid(0),name:'Ravi'})};
 }
 test('a live class greets and asks immediately, without preparing a lesson or calling a text model',async()=>{
@@ -55,6 +55,21 @@ test('malformed, oversized and premature-completion teaching steps do not advanc
   await assert.rejects(f.run({action:'reply',revision:0,requestId:rid(1),heard:'Explain.'}),e=>e.status===502);assert.equal(f.rows.get('class').revision,0);
  }
 });
+test('a malformed board gets one format repair before the answer is committed',async()=>{
+ const f=fixture();await f.start();f.output=(data,count)=>count===1?{...next(),stage:{...next().stage,actions:[{narration:'We begin with the balance.',lines:[9],diagram:[]}]}}:{...next(),stage:{...next().stage,board:undefined,boardLines:['x + 3 = 5']},awaitingAnswer:false};
+ const reply=await f.run({action:'reply',revision:0,requestId:rid(1),heard:'Explain it.'});
+ assert.equal(f.calls.length,2);assert.match(f.calls[1].system,/Format correction/);assert.equal(f.calls[1].data.student.heard,'Explain it.');assert.equal(reply.stage.board,'x + 3 = 5');assert.equal(reply.awaitingAnswer,false);assert.equal(f.rows.get('class').history.length,1);
+ const bad=fixture();await bad.start();bad.output={...next(),stage:{...next().stage,diagram:[{kind:'script'}]}};
+ await assert.rejects(bad.run({action:'reply',revision:0,requestId:rid(1),heard:'Explain.'}),e=>e.status===502);assert.equal(bad.calls.length,2);assert.equal(bad.rows.get('class').revision,0);
+});
+test('silent continuation never invents an answer and periodic checks do not block the lesson',async()=>{
+ const f=fixture();await f.start();f.output=data=>({...next(),awaitingAnswer:data.followup.mustCheck});
+ await assert.rejects(f.run({action:'continue',reason:'teaching',revision:0,requestId:rid(1)}),e=>e.status===409);assert.equal(f.calls.length,0);
+ await f.run({action:'continue',reason:'silence',revision:0,requestId:rid(1)});assert.equal(f.calls[0].data.student,null);assert.equal(f.rows.get('class').history[0].student,null);
+ const input={action:'continue',reason:'teaching',revision:1,requestId:rid(2)},second=await f.run(input);assert.deepEqual(await f.run(input),second);assert.equal(f.calls.length,2);
+ const check=await f.run({action:'continue',reason:'teaching',revision:2,requestId:rid(3)});assert.equal(check.awaitingAnswer,true);assert.equal(f.calls[2].data.followup.mustCheck,true);
+ const continued=await f.run({action:'continue',reason:'silence',revision:3,requestId:rid(4)});assert.equal(continued.awaitingAnswer,false);assert.equal(f.calls[3].data.student,null);assert.equal(f.calls[3].data.followup.mustCheck,false);
+});
 test('a different parent, changed credentials, expired class and unauthorised scope cannot reuse live state',async()=>{
  const f=fixture();await f.start();
  for(const altered of [{...session,uid:'another-parent'},{...session,fingerprint:'new-key'}])await assert.rejects(runLiveTutor({env:f.env,storage:f.storage,session:altered,input:{action:'status'},authorize:f.authorize}),e=>e.status===403);
@@ -77,8 +92,9 @@ test('the Durable Object serialises duplicate starts and charges only one class 
 function client(){
  const events=[],requests=[],paints=[];let c,reply={live:true,id,revision:0,stage:C.validateStage({...next().stage,narration:next().stage.actions[0].narration})};
  const mic={start:async handlers=>{mic.handlers=handlers;},stop:()=>events.push('mic-stop')};
- const options={mic,request:async(path,p)=>{requests.push({path,...p});return {...reply,revision:p.action==='reply'?1:0};},status:m=>events.push(m),stopSpeech:()=>events.push('speech-stop'),speak:async(r,i,o)=>{o.onProgress({seconds:1,duration:2});},paint:(r,i,p)=>paints.push(p)};
- c=new V.Controller(options);return {c,events,requests,paints,options,mic};
+ let scheduled=null;
+ const options={mic,schedule:(run,ms)=>{scheduled={run,ms};return()=>{scheduled=null;};},request:async(path,p)=>{requests.push({path,...p});return {...reply,revision:p.action==='reply'?1:0};},status:m=>events.push(m),stopSpeech:()=>events.push('speech-stop'),speak:async(r,i,o)=>{o.onProgress({seconds:1,duration:2});},paint:(r,i,p)=>paints.push(p)};
+ c=new V.Controller(options);return {c,events,requests,paints,options,mic,get scheduled(){return scheduled;}};
 }
 test('client starts with live/start, waits for speech, and never calls lesson preparation',async()=>{
  const f=client();await f.c.start(scope,'Ravi');assert.equal(f.c.phase,'waiting');assert.deepEqual(f.requests.map(x=>x.path),['live']);assert.equal(f.requests[0].action,'start');assert.deepEqual(f.paints,[.5,1]);
@@ -95,10 +111,35 @@ test('read-only recovery returns a saved response without repeating the student 
  const f=client();await f.c.start(scope,'Ravi');f.options.request=async(path,p)=>{f.requests.push({path,...p});if(p.action==='reply')throw TypeError('Connection interrupted');return {found:true,reply:{...f.c.reply,revision:1}};};
  await f.c.heard('I think it is two.');assert.deepEqual(f.requests.map(x=>x.action),['start','reply','status']);assert.equal(f.c.reply.revision,1);
 });
+test('the microphone stays active after a rejected step and the next spoken question can recover',async()=>{
+ const f=client();await f.c.start(scope,'Ravi');let failed=true;
+ f.options.request=async(path,p)=>{f.requests.push({path,...p});if(p.action==='status')return {found:false,reply:f.c.reply};if(failed)throw Object.assign(Error('A teaching step could not be formed.'),{status:502});return {...f.c.reply,revision:1};};
+ await f.c.heard('Please explain.');assert.equal(f.c.active,true);assert.equal(f.c.phase,'waiting');assert.ok(!f.events.includes('mic-stop'));assert.equal(f.scheduled,null);
+ failed=false;await f.c.heard('Why do we subtract three?');assert.equal(f.c.reply.revision,1);assert.equal(f.c.active,true);assert.equal(f.c.phase,'waiting');
+});
+test('a doubt spoken during an automatic continuation is queued and answered before the unspoken turn',async()=>{
+ const f=client();await f.c.start(scope,'Ravi');let finish;let calls=0;
+ f.options.request=async(path,p)=>{f.requests.push({path,...p});if(!calls++)return new Promise(resolve=>{finish=resolve;});return {...f.c.reply,revision:2,awaitingAnswer:true};};
+ f.c.reply={...f.c.reply,awaitingAnswer:false};const advancing=f.c.advance();await new Promise(setImmediate);
+ f.c.started();assert.equal(f.mic.handlers.accept(),true);await f.c.heard('Why must both sides remain equal?');
+ const speaks=f.events.filter(x=>x==='speech-stop').length;finish({...f.c.reply,revision:1,awaitingAnswer:false});await advancing;
+ assert.deepEqual(f.requests.slice(-2).map(x=>x.action),['continue','reply']);assert.match(f.requests.at(-1).heard,/both sides/);assert.equal(f.requests.at(-1).heardDuringRevision,0);assert.equal(f.requests.at(-1).revision,1);assert.equal(f.c.reply.revision,2);assert.ok(f.events.filter(x=>x==='speech-stop').length>=speaks);
+});
+test('the lesson keeps teaching through silence, handles a spoken doubt, and resumes automatically',async()=>{
+ const f=fixture(),spoken=[],requests=[];let scheduled,handlers;
+ f.output=(data,count)=>({...next(count===2?'What is the inverse of addition?':data.student?'Subtracting the same amount preserves equality. Let us return to our equation.':'We use a balance to understand an equation.'),awaitingAnswer:count===2});
+ const c=new V.Controller({mic:{start:async h=>{handlers=h;},stop(){}},schedule:(run,ms)=>{scheduled={run,ms};return()=>{scheduled=null;};},request:async(path,p)=>{requests.push(p);return f.run(p);},status(){},stopSpeech(){},speak:async(reply,at,o)=>{spoken.push(reply.stage.actions[at].narration);o.onProgress({seconds:1,duration:1});}});
+ await c.start(scope,'Ravi');assert.equal(scheduled.ms,5000);await scheduled.run();assert.equal(scheduled.ms,0);await scheduled.run();assert.equal(scheduled.ms,5000);
+ handlers.onStart();assert.equal(scheduled,null);await handlers.onText('Why do we subtract on both sides?');assert.equal(scheduled.ms,0);await scheduled.run();
+ assert.deepEqual(requests.map(x=>x.action),['start','continue','continue','reply','continue']);assert.equal(requests[1].reason,'silence');assert.match(spoken.join(' '),/return to our equation/);assert.equal(c.active,true);assert.equal(f.calls[2].data.student.heard,'Why do we subtract on both sides?');c.pause();assert.equal(scheduled,null);
+});
+test('starting to speak or closing cancels a scheduled continuation',async()=>{
+ const f=client();await f.c.start(scope,'Ravi');const stale=f.scheduled;assert.equal(stale.ms,5000);f.c.started();assert.equal(f.scheduled,null);await stale.run();assert.equal(f.requests.length,1);f.c.pause();await stale.run();assert.equal(f.requests.length,1);
+});
 test('retained writing preserves only matching line and diagram positions',()=>{
  assert.deepEqual(V.retained({board:'x + 3 = 5',diagram:[]},{board:'x + 3 = 5\nx = 2',diagram:[]}),['l:0']);
 });
 test('both entry points load live teaching and keep matching deployed scripts',async()=>{
- for(const entry of ['scimentra-teacher-ai-tools.html','teacher-mentor-v2/index.html'])assert.match(await readFile(new URL('../'+entry,import.meta.url),'utf8'),/scimentra-live-tutor\.js\?v=1/);
+ for(const entry of ['scimentra-teacher-ai-tools.html','teacher-mentor-v2/index.html'])assert.match(await readFile(new URL('../'+entry,import.meta.url),'utf8'),/scimentra-live-tutor\.js\?v=2/);
  for(const name of ['scimentra-live-tutor.js','scimentra-parent-tutor.js','scimentra-student-interaction.js','scimentra-personal-player.js','scimentra-mentor-ui.js'])assert.equal(await readFile(new URL('../'+name,import.meta.url),'utf8'),await readFile(new URL('../teacher-mentor-v2/'+name,import.meta.url),'utf8'));
 });

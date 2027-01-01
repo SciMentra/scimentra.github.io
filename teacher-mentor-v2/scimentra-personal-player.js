@@ -42,7 +42,8 @@
     toolbar.setAttribute('aria-label','Class playback controls');stage.append(q('svg'),q('hint'),q('fullcaption'));q('timeline').className='tm-video-timeline';q('timeline').replaceChildren(elapsed,q('seek'),duration);
     const rewind=element('button'),forward=element('button'),helpButton=element('button');
     icon(rewind,'Back 10 seconds','rewind');icon(forward,'Forward 10 seconds','forward');icon(helpButton,'Lesson help','chat');helpButton.setAttribute('aria-expanded','false');
-    buttons.append(rewind,q('play'),forward,q('nexttopic'),helpButton,q('microphone'),q('full'));toolbar.append(q('timeline'),buttons);shell.classList.remove('tm-board');shell.classList.add('tm-video-shell','tm-student-shell');shell.replaceChildren(stage,toolbar);
+    helpButton.hidden=true;q('fullcaption').hidden=true;
+    buttons.append(rewind,q('play'),forward,q('nexttopic'),q('microphone'),q('full'));toolbar.append(q('timeline'),buttons);shell.classList.remove('tm-board');shell.classList.add('tm-video-shell','tm-student-shell');shell.replaceChildren(stage,toolbar);
     const help=element('section','tm-video-question'),helpHeader=element('div','tm-video-question-heading'),helpTitle=element('strong'),helpClose=element('button'),helpMessage=element('p'),helpActions=element('div','tm-student-help-actions'),helpHome=element('div');
     help.hidden=true;help.setAttribute('aria-label','Lesson help');helpTitle.textContent='Lesson help';icon(helpClose,'Close lesson help','close');helpHeader.append(helpTitle,helpClose);
     helpMessage.textContent='Live questions and voice chat are not available yet. Replay the current explanation or open a worked example below.';helpActions.append(q('repeat'),q('example'));const helpBody=element('div','tm-explanation-content'),helpNotice=element('p','tm-popup-state');helpNotice.textContent='Live voice questions need a student-enabled voice connection.';helpBody.append(helpMessage,helpActions,helpNotice);help.append(helpHeader,helpBody);shell.after(help,helpHome);
@@ -69,7 +70,6 @@
         q('regenerate').hidden=!liveStarted;q('download').hidden=!liveStarted;
         icon(q('regenerate'),'Restart live class','refresh');icon(q('play'),playing?'Pause live class':liveStarted?'Resume live class':'Start live class',playing?'pause':'play');
         icon(q('microphone'),chatListening?'Pause microphone':'Start voice teaching',chatListening?'stop':'mic');
-        icon(helpButton,'Type an answer or question','chat');
         icon(q('example'),'Ask for another example','example');
       }
       q('status').hidden=!q('status').textContent;moveHelp(expanded);
@@ -77,7 +77,7 @@
     return {options,help,popup,helpButton,helpClose,helpTitle,helpMessage,helpActions,helpNotice,helpBody,rewind,forward,update,timeline,moveHelp,progress};
   }
   const style=document.createElement('style');style.textContent=`
-    .tm-live-compose{display:flex;align-items:center;gap:8px;padding:0 8px 8px}.tm-live-compose[hidden]{display:none!important}.tm-live-compose textarea{flex:1;min-width:0;margin:0;max-height:96px;resize:vertical}.tm-live-compose button{flex:none}.tm-student-shell .tm-video-timeline[hidden]{display:none!important}
+    .tm-student-shell .tm-fullcaption,.tm-student-panel [data-tm=caption]{display:none!important}.tm-student-shell .tm-video-timeline[hidden]{display:none!important}
     .tm-parent-progress{position:relative;flex:none;width:70px;height:70px}.tm-parent-progress svg{width:100%;height:100%}.tm-parent-progress>span{position:absolute;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#17644f}.tm-parent-connect{font:14px/1.5 system-ui}.tm-parent-connect p{color:#536d60}.tm-parent-connect label{display:block;margin:10px 0}.tm-parent-connect input:not([type=checkbox]){display:block;width:100%;margin-top:5px}.tm-parent-connect input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#17644f}.tm-parent-connect [data-parent=fields]{max-width:480px}
     .tm-student-panel .tm-video-header{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;gap:8px;margin:0 0 10px;padding:0;background:none;box-shadow:none}.tm-student-panel .tm-video-name{display:block;text-align:center}
     .tm-student-panel .tm-video-greeting,.tm-student-panel .tm-context,.tm-student-panel .tm-context p{text-align:left}.tm-student-panel .tm-video-greeting{margin:0 0 14px;font:14px/1.5 system-ui;color:#536d60}
