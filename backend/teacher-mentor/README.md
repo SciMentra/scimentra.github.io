@@ -177,3 +177,19 @@ Deploy frontend assets and the Worker together; /health reports studentTutorFlow
 The student view presents the original visible Parent Gemini connection section followed by the teaching board, one Start/Pause/Resume control, microphone status and full screen. There is no header settings button. The connection section opens for parent setup and collapses to its visible connected label after activation; parents can reopen it normally. The earlier page and board colours are retained. The first selected subtopic is reused and a valid saved chapter ticket restores the existing connection. Legacy preparation, video, navigation, download, text-question and illustration controls remain in a hidden compatibility container for shared controller code; updates cannot expose them in the student classroom. Teacher Mentor keeps its separate controls.
 
 A previous player change queried the subtitle element from the overlay after moving it into a detached stage, causing a null-element exception before the parent connection could mount. The player now captures its element references before moving nodes and keeps required controller nodes attached inside the overlay. If mounting fails, the incomplete screen is removed and page scrolling restored instead of exposing partially initialized teacher controls. The entry regression tests use linkedom as a development-only DOM dependency and run the actual selector, popup, player, live-controller and UI scripts. They reproduce the original detachment failure and verify the visible control set, hidden legacy controls, actual parent form mounting, saved-ticket restoration, spoken interactions and startup cleanup. Audio and provider transport remain simulated.
+
+
+### Prepared student lessons (supersedes live-turn playback)
+
+Personal Tutor now follows Teacher Mentor's prepared-board pattern. Starting a
+new subtopic prepares and checks the text and board once, with checkpointed
+recovery. The client narrates short board sections, synchronizes the writing to
+audio progress and loads only the next section ahead. This is not a video
+download. Previously saved lessons and parent-scoped voice sections are reused.
+The student can answer a short opening check and one check at a difficult point,
+or interrupt with a spoken doubt. The tutor explains on the board and returns
+to the same position automatically. Classroom questions are cached per parent
+and saved lesson; actual answers and new doubts still use the parent's quota.
+The parent sign-in, consent, Gemini key and Charon voice remain unchanged.
+A real signed-in phone test is still needed for microphone echo, latency and
+interruption handling. Deploy both the Worker and the website from main.

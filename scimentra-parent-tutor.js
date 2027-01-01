@@ -82,9 +82,9 @@
   }
   function mount({overlay,q,player,live,context,headings,onPause,onChange,getContext,onSelect}){
     const C=global.SciMentraMentorContract,P=global.SciMentraLessonPlayer;
-    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,liveVoice=null,liveVoiceKey='',activation=null;
+    let session=null,auth=null,unsub=()=>{},destroyed=false,lessonId=null,chatSerial=0,chatAbort=null,chatVoice=null,capture=null,micSerial=0,micStarting=false,playback=null,playSerial=0,interactionVoice=null,previous=null,parentMeta=null,audioReady=false,activation=null;
     const scopeKey=C.key({...context,subtopic:headings[0],language:'English',duration:'complete'}),storageKey='scimentra-parent-gemini-tutor:'+scopeKey;
-    const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect the parent’s Gemini API key to start live Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my Gemini account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button><p data-parent="result" role="status" aria-atomic="true" hidden></p></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
+    const root=q('connection');root.innerHTML=`<section class="tm-parent-connect"><p data-parent="state" role="status">Checking the parent connection…</p><p>Connect the parent’s Gemini API key to start Personal Tutor.</p><div class="tm-gemini-controls"><button data-parent="signin" hidden>Sign in with Google</button><button data-parent="signout" hidden>Sign out</button><button data-parent="device" hidden>Disconnect this device</button><button data-parent="change" hidden>Change Gemini key</button><button data-parent="revoke" hidden>Disconnect account</button></div><div data-parent="setup" hidden><label><input type="checkbox" data-parent="consent"> I am the parent or legal guardian. I authorise Personal Tutor for this chapter, including spoken questions, and use of my Gemini account quota.</label><form data-parent="fields" autocomplete="off" novalidate hidden><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key</a><label>Parent’s Gemini API key<input data-parent="key" name="scimentra-parent-gemini-api-key" type="password" maxlength="1600" autocomplete="section-scimentra-parent-gemini new-password" autocapitalize="none" spellcheck="false" placeholder="Paste the parent’s Gemini API key" aria-describedby="tm-parent-key-hint" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"></label><p id="tm-parent-key-hint">Create the key in Google AI Studio. It is saved securely in the parent account and is not shown to the student.</p><button type="submit" data-parent="save">Connect Gemini</button><p data-parent="result" role="status" aria-atomic="true" hidden></p></form><button data-parent="start" hidden>Use for this chapter</button></div></section>`;
     const el=name=>root.querySelector('[data-parent="'+name+'"]'),state=text=>{if(!destroyed){el('state').textContent=text;if(!el('result').hidden)el('result').textContent=text;}},summary=q('connectionDetails').querySelector('summary');
     summary.textContent='Parent Gemini connection';
     let endpoint;try{endpoint=new URL(global.SciMentraMentorConfig?.endpoint);if(endpoint.protocol!=='https:'||endpoint.pathname!=='/'||endpoint.search||endpoint.hash||endpoint.username||endpoint.password)endpoint=null;}catch(_){}
@@ -107,12 +107,12 @@
     const provider=()=>{const p=new global.firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});return p;};
     async function fresh(){const t=await auth.currentUser.getIdTokenResult();if(!t.authTime||Date.now()-Date.parse(t.authTime)>240000)await auth.currentUser.reauthenticateWithPopup(provider());}
     async function manage(fn){for(const n of ['signin','signout','save','start','revoke'])el(n).disabled=true;try{await fn();}catch(e){state(e.message);}finally{if(!destroyed)for(const n of ['signin','signout','save','start','revoke'])el(n).disabled=false;}}
-    function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent='Parent Gemini connected';el('device').hidden=false;state('Gemini connected for this chapter. Tap Start live class to begin.');q('connectionDetails').open=false;onChange(true);}
+    function connected(value){session=value;try{sessionStorage.setItem(storageKey,JSON.stringify(value));}catch(_){}summary.textContent='Parent Gemini connected';el('device').hidden=false;state('Gemini connected for this chapter. Tap Start class to begin.');q('connectionDetails').open=false;onChange(true);}
     function authorize(){
       if(session?.expires>Date.now())return Promise.resolve(true);
       if(activation)return activation;
       q('connectionDetails').open=true;
-      const message=!auth?.currentUser?'Sign in with the parent account to start this chapter.':!parentMeta?.tutorConnected?'Connect the parent’s Gemini API key above to start live teaching.':!el('consent').checked?'Confirm the parent or guardian authorisation above, then select Start live class.':null;
+      const message=!auth?.currentUser?'Sign in with the parent account to start this chapter.':!parentMeta?.tutorConnected?'Connect the parent’s Gemini API key above to start the class.':!el('consent').checked?'Confirm the parent or guardian authorisation above, then select Start live class.':null;
       if(message){state(message);return Promise.reject(Error(message));}
       activation=(async()=>{
         state('Activating live teaching for this chapter…');await fresh();if(destroyed)return false;
@@ -222,27 +222,34 @@
       p.controller.abort();clearInterval(p.timer);p.cancelCurrent?.();
       for(const source of p.sources)try{source.stop();source.disconnect();}catch(_){}
     }
+    // Match Teacher Mentor: one natural voice section per board, with the next
+    // section loading in the background. Never synthesize every subtitle.
     async function playFrames(frames,index,seconds,{single=false,endExclusive=frames.length,onProgress=()=>{},onBuffering=()=>{}}={}){
       stopPlayback();const own=playSerial;await live.unlock();if(own!==playSerial||destroyed)throw cancelled();
-      const audio=live.context,indices=[];
-      for(let i=index;i<Math.min(frames.length,endExclusive);i++){
-        if(single&&frames[i].step!==frames[index].step)break;indices.push(i);
-      }
+      let end=Math.min(frames.length,endExclusive);
+      if(single)for(let i=index+1;i<end;i++)if(frames[i].step!==frames[index].step){end=i;break;}
+      if(end<=index)return;
+      const sections=P.teacherSections(frames.slice(index,end)),audio=live.context;
       const p=playback={sources:[],timer:null,controller:new AbortController(),cancelCurrent:null};
-      const load=i=>voiceBuffer(frames[i].narration,p.controller.signal);
+      const load=i=>voiceBuffer(sections[i].text,p.controller.signal);
       const play=(i,buffer)=>new Promise((resolve,reject)=>{
         if(playback!==p){reject(cancelled());return;}
-        const offset=i===index?Math.min(seconds,buffer.duration):0;
-        if(offset>=buffer.duration){onProgress(i,buffer.duration,buffer.duration);resolve();return;}
+        const section=sections[i],timings=P.sectionTiming(section,buffer.duration);
+        const offset=i===0?Math.min(Math.max(0,seconds),timings[0].duration):0;
+        const report=elapsed=>{
+          const at=timings.find(t=>elapsed<t.end)||timings.at(-1);
+          onProgress(index+at.index,Math.min(at.duration,Math.max(0,elapsed-at.start)),at.duration);
+        };
+        if(offset>=buffer.duration){report(buffer.duration);resolve();return;}
         const source=audio.createBufferSource(),start=audio.currentTime+.02;
         source.buffer=buffer;source.connect(audio.destination);p.sources=[source];
-        const tick=()=>{if(playback===p)onProgress(i,Math.min(buffer.duration,offset+Math.max(0,audio.currentTime-start)),buffer.duration);};
+        const tick=()=>{if(playback===p)report(Math.min(buffer.duration,offset+Math.max(0,audio.currentTime-start)));};
         p.cancelCurrent=()=>{clearInterval(p.timer);reject(cancelled());};
         source.onended=()=>{clearInterval(p.timer);try{source.disconnect();}catch(_){}p.sources=[];p.cancelCurrent=null;
-          if(playback!==p){reject(cancelled());return;}onProgress(i,buffer.duration,buffer.duration);resolve();};
+          if(playback!==p){reject(cancelled());return;}report(buffer.duration);resolve();};
         try{source.start(start,offset);p.timer=setInterval(tick,25);tick();}catch(e){clearInterval(p.timer);reject(e);}
       });
-      try{await streamFrames(indices,{load,play,ready:i=>live.buffers.has(frames[i].narration),onBuffering,signal:p.controller.signal});}
+      try{await streamFrames(sections.map((_,i)=>i),{load,play,ready:i=>live.buffers.has(sections[i].text),onBuffering,signal:p.controller.signal});}
       finally{if(playback===p){playback=null;p.controller.abort();clearInterval(p.timer);for(const source of p.sources)try{source.stop();source.disconnect();}catch(_){}}}
     }
     async function speakInteraction(reply,onProgress){
@@ -254,37 +261,10 @@
     }
     function stopInteractionSpeech(){interactionVoice?.stop();}
     function requestInteraction(path,data,signal){return api(path,data,signal);}
-    const liveLoads=new Map();
-    function liveBytes(reply,text,signal){
-      const key=reply.id+':'+reply.revision+':'+text;
-      let item=liveLoads.get(key);
-      if(!item||item.signal?.aborted){
-        item={signal,promise:api('voice',{kind:'live',id:reply.voiceId,revision:reply.revision,text},signal)};liveLoads.set(key,item);
-        item.promise.catch(()=>{if(liveLoads.get(key)===item)liveLoads.delete(key);});
-      }
-      // decodeAudioData may detach its input. Each prefetch/playback consumer
-      // needs its own copy of the cached response bytes.
-      return item.promise.then(bytes=>bytes.slice(0));
-    }
-    function liveSpeaker(reply){
-      const key=reply.id+':'+reply.revision;
-      liveVoice=liveVoice||new P.AdultPilotVoice();liveVoice.context=live.context;
-      if(key!==liveVoiceKey){liveVoiceKey=key;liveLoads.clear();liveVoice.setRemote((text,signal)=>liveBytes(reply,text,signal));}
-      return liveVoice;
-    }
-    async function prefetchLive(reply,index,signal){
-      const speaker=liveSpeaker(reply),text=reply.stage.actions[index].narration;
-      if(speaker.buffers.has(text))return;
-      const bytes=await liveBytes(reply,text,signal);
-      const buffer=await live.context.decodeAudioData(bytes);
-      if(!signal.aborted&&liveVoiceKey===reply.id+':'+reply.revision)speaker.buffers.set(text,buffer);
-    }
-    function speakLive(reply,index,options){return liveSpeaker(reply).narrate({},reply.stage.actions[index].narration,options);}
-    function stopLiveSpeech(){liveVoice?.stop();}
-    async function unlockLive(){
-      liveVoice=liveVoice||new P.AdultPilotVoice();
-      if(!liveVoice.remote)liveVoice.setRemote(()=>Promise.reject(Error('Start the live class first.')));
-      await liveVoice.unlock();live.context=liveVoice.context;
+    // Unlock the actual narration audio context in the user's Start gesture.
+    async function unlockPrepared(){
+      if(!live.remote)live.setRemote(()=>Promise.reject(Error('Prepare the class first.')));
+      await live.unlock();return live.context;
     }
     const library=document.createElement('details');library.className='tm-video-saved';library.innerHTML='<summary>My saved classes</summary><div></div>';player.options.before(library);library.hidden=true;
     library.ontoggle=async()=>{if(!library.open||!session)return;const body=library.querySelector('div');body.textContent='Loading saved classes…';try{const result=await api('library');body.replaceChildren();for(const row of result.lessons){const button=document.createElement('button');button.textContent=row.title;button.onclick=()=>onSelect(row.scope.subtopic);body.append(button);}if(!result.lessons.length)body.textContent='Prepared classes will appear here.';}catch(e){body.textContent=e.message;}};
@@ -296,7 +276,7 @@
       catch(e){state(e.message);}
     }
     init();
-    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},authorize,prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,speakLive,prefetchLive,stopLiveSpeech,unlockLive,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();liveVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
+    return {get ready(){return !!session&&session.expires>Date.now();},get audioReady(){return audioReady;},get lessonReady(){return !!session&&!!lessonId;},get listening(){return !!capture||micStarting;},authorize,prepare,prepareVoice,playFrames,stopPlayback,speakInteraction,stopInteractionSpeech,requestInteraction,unlockPrepared,get lessonId(){return lessonId;},openChat(){if(!session||!lessonId)return;show();turn();status.textContent='Ask about this class.';input.focus();},microphone,dismiss,update(){library.hidden=true;player.helpNotice.hidden=!!session;},destroy(){destroyed=true;chatSerial++;chatAbort?.abort();interactionVoice?.stop();chatVoice?.close();stopMic();stopPlayback();unsub();el('key').value='';if(auth)auth.signOut().catch(()=>{});}};
   }
   global.SciMentraParentTutor=Object.freeze({mount,SpeechTurn,lessonSteps,streamFrames});
 })(typeof window==='undefined'?globalThis:window);

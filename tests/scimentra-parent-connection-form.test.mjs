@@ -45,7 +45,7 @@ test('a pasted authorization key stays masked and intact while connecting, then 
  assert.equal(f.submit(),undefined);assert.equal(f.requests.filter(r=>r.url.endsWith('/tutor/connect')).length,1);
  finish(Response.json({connected:true,provider:'gemini'}));await pending;
  assert.equal(f.el('key').value,'');assert.equal(f.el('key').readOnly,false);assert.equal(f.el('save').disabled,false);
- assert.equal(f.el('setup').hidden,true);assert.match(f.el('state').textContent,/Start live class/);assert.equal(f.tutor.ready,true);assert.equal(f.storage.size,1);
+ assert.equal(f.el('setup').hidden,true);assert.match(f.el('state').textContent,/Start class/);assert.equal(f.tutor.ready,true);assert.equal(f.storage.size,1);
  const session=f.requests.find(r=>r.url.endsWith('/tutor/session'));assert.deepEqual(JSON.parse(session.options.body).subtopics,['Constants']);assert.equal(JSON.parse(session.options.body).guardianConsent,true);
  assert.ok(![...f.storage.values()].join().includes(key));
  assert.match(f.root.innerHTML,/type="password" maxlength="1600"/);
