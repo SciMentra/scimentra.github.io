@@ -25,7 +25,7 @@ function fixture(services={}){
   const calls=[];
   const handlers={lesson:async()=>structuredClone(lesson),speech:async(e,uid,text)=>{calls.push(text);return normalizeSpeech(encodedPCM(),'audio/pcm;rate=24000');},render:async(job,secret,cb)=>{await cb.progress('rendering',1,1);await cb.chunk(0,Buffer.from([0x1a,0x45,0xdf,0xa3,1,2,3]).toString('base64'));await cb.chunk(1,Buffer.from([4,5,6,7,8]).toString('base64'));await cb.progress('saving',1,1);},...services};
   let core=new VideoJobCore({storage},env,handlers);
-  const id='a'.repeat(32),uid='teacher-one',job={id,uid,scope,scopeKey:'scope',title:lesson.title,status:'queued',progress:0,createdAt:'2026-12-05T00:00:00Z',updatedAt:'2026-12-05T00:00:00Z'};
+  const id='a'.repeat(32),uid='teacher-one',job={id,uid,scope,scopeKey:'scope',title:lesson.title,status:'queued',progress:0,teachingRevision:4,createdAt:'2026-12-05T00:00:00Z',updatedAt:'2026-12-05T00:00:00Z'};
   const request=(path,owner=uid,data)=>core.fetch(new Request('https://video.internal'+path,{method:data?'POST':'GET',headers:{'X-Video-Owner':owner,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})}));
   return {storage,env,assets,calls,id,uid,job,request,get core(){return core;},restart(){core=new VideoJobCore({storage},env,handlers);},get alarm(){return alarm;}};
 }
@@ -61,7 +61,7 @@ test('creation persists through a server restart, saves before 100%, and isolate
   const result=await (await f.request('/status')).json();assert.equal(result.status,'ready');assert.equal(result.progress,100);assert.equal(result.bytes,7);
   assert.equal((await f.request('/manifest','another-teacher')).status,404);assert.equal((await f.request('/play','another-teacher',{})).status,404);
   const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);
-  assert.equal(saved.manifest.voice.engine,'gemini-live');assert.deepEqual(saved.manifest.voice,saved.currentVoice);
+  assert.equal(saved.manifest.teachingRevision,4);assert.equal(saved.currentTeachingRevision,4);assert.equal(saved.manifest.voice.engine,'gemini-live');assert.deepEqual(saved.manifest.voice,saved.currentVoice);
 });
 test('a dual-use account can render its approved video, and an account suspension stops rendering',async()=>{
   const f=fixture();
@@ -88,7 +88,7 @@ test('updating a saved teacher voice reuses the reviewed lesson and never mixes 
   await f.request('/create',f.uid,{...f.job,sourceLesson:lesson});await f.core.alarm();
   const legacy=await f.storage.get('job');legacy.status='failed';legacy.voiceProfile={revision:1,engine:'tts'};legacy.durations=[9];await f.storage.put('job',legacy);
   await f.request('/retry',f.uid,{});const restarted=await f.storage.get('job');assert.deepEqual(restarted.durations,[]);assert.equal(restarted.voiceProfile.engine,'gemini-live');
-  await f.core.alarm();await f.core.alarm();const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);assert.equal(saved.manifest.voice.revision,2);
+  await f.core.alarm();await f.core.alarm();const saved=await (await f.request('/manifest')).json();assert.equal(saved.manifest.duration,1);assert.equal(saved.manifest.lesson.title,lesson.title);assert.equal(saved.manifest.voice.revision,3);
 });
 test('a provider quota failure preserves completed sections and retry resumes only the missing narration',async()=>{
   let attempted=0,allow=false;
@@ -277,3 +277,4 @@ test('complimentary QR entry uses a generic title or the restored school session
   assert.equal(needsProfile.mainPage.style.display,'block');
   assert.equal(needsProfile.loginCalls,0);
 });
+

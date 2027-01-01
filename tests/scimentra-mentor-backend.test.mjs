@@ -2,13 +2,14 @@ import {geminiJSON,geminiVoice,geminiTestKey} from './helpers/parent-gemini-fixt
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import {textbookKey} from '../backend/teacher-mentor/textbook-content.mjs';
 import { handle } from '../backend/teacher-mentor/worker.mjs';
 const C = globalThis.SciMentraMentorContract;
 const savedCount = store => [...store.keys()].filter(k=>k.startsWith('lesson:')).length;
 const scope = { className: '6th Class', board: 'IIT & NEET Foundation', subject: 'Math IIT', chapter: 'Introduction to Algebra', subtopic: 'Simple Equations' };
 const lesson = { title: 'Simple Equations', subtopic: scope.subtopic, stages: [
-  { heading: 'Keep both sides balanced', board: '2x + 5 = 17', narration: 'We do the same operation on both sides.', kind: 'concept', diagram: [] },
-  { heading: 'Worked solution', board: '2x = 12\nx = 6', narration: 'Subtract five, then divide by two. We obtain six.', kind: 'worked-example', diagram: [] }
+  { heading: 'Keep both sides balanced', board: '2x + 5 = 17', narration: 'We do the same operation on both sides.', actions:[{narration:'We do the same operation on both sides.',diagram:[],lines:[0]}], kind: 'concept', diagram: [] },
+  { heading: 'Worked solution', board: '2x = 12\nx = 6', narration: 'Subtract five from both sides. Divide both sides by two. We obtain six.', actions:[{narration:'Subtract five from both sides.',diagram:[],lines:[0]},{narration:'Divide both sides by two. We obtain six.',diagram:[],lines:[1]}], kind: 'worked-example', diagram: [] }
 ] };
 const token = (teacher = false, uid = 'test-teacher') => {
   const encode = x => Buffer.from(JSON.stringify(x)).toString('base64url'), now = Math.floor(Date.now() / 1000);
@@ -26,6 +27,7 @@ async function fixture() {
     REQUEST_LIMIT: { limit: async () => ({ success: true }) }, GENERATION_LIMIT: { limit: async () => ({ success: true }) },
     LESSONS: { get: async k => storage.has(k) ? JSON.parse(storage.get(k)) : null, put: async (k, value) => storage.set(k, value) }
   };
+  storage.set(await textbookKey(C,scope),JSON.stringify({approved:{revision:"synthetic-source-v1",title:"SciMentra Algebra VI",text:"Solve the textbook example 2x + 5 = 17 by preserving equality on both sides. Check x = 6 in the original equation."}}));
   const fetcher = async (url, init) => {
     calls.push({ url, init });
     if (url.startsWith('https://firestore.googleapis.com/')) return Response.json({ fields: { active: { booleanValue: true }, schoolName: { stringValue: 'Test School' } } });
@@ -447,6 +449,7 @@ test('parents connect directly, including pending registrations, while teacher a
   assert.equal(f.calls.filter(call=>call.url.includes('firestore.googleapis.com')).length,1);
 
   const sample={...scope,className:'8th Class',chapter:'Exponents & Powers; Square Roots & Cube Roots',subtopic:'Laws of Exponents'};
+  f.storage.set(await textbookKey(C,sample),JSON.stringify({approved:{revision:'synthetic-exponents-v1',title:'SciMentra Exponents VIII',text:'The product of powers with the same base is obtained by adding the exponents.'}}));
   const jobs=new Map(),videoRequests=[];
   f.env.VIDEO_BROWSER={};
   f.env.VIDEO_JOBS={idFromName:id=>id,get:id=>({async fetch(url,init){
@@ -496,11 +499,11 @@ test('complimentary Teacher Mentor scope matches the published sample chapters',
 test('teacher lesson generation and review explicitly require grade-specific Foundation teaching and solved Main and Advanced applications',async()=>{
  const f=await fixture();
  const first=await handle(request(),f.env,{},f.fetcher);
- assert.equal(first.status,200);assert.equal((await first.json()).teachingRevision,3);
+ assert.equal(first.status,200);assert.equal((await first.json()).teachingRevision,4);
  const upstream=f.calls.filter(c=>c.url.includes('/interactions')).map(c=>JSON.parse(c.init.body));
  assert.equal(upstream.length,2);
  for(const payload of upstream){
-   assert.match(payload.system_instruction,/two or three introductory worked examples/i);
+   assert.match(payload.system_instruction,/Textbook example first[\s\S]+two or three fresh, distinct worked examples/i);
    assert.match(payload.system_instruction,/solved Main-level application/i);
    assert.match(payload.system_instruction,/solved Advanced-level application/i);
    assert.match(payload.system_instruction,/class and the selected subtopic/i);
@@ -516,7 +519,7 @@ test('teacher lesson generation and review explicitly require grade-specific Fou
 
 test('compact Gemini generation reconstructs stage narration from synchronized actions',async()=>{
   const f=await fixture();f.env.GEMINI_MODEL='gemini-3.5-flash-lite';f.env.GEMINI_API_ROUTE='generateContent';let count=0;
-  const compact={...lesson,stages:lesson.stages.map(({narration,...stage})=>({...stage,actions:[{narration,diagram:[],lines:stage.board.split('\n').map((_,i)=>i)}]}))};
+  const compact={...lesson,stages:lesson.stages.map(({narration,...stage})=>stage)};
   const response=await handle(request(),f.env,{},(url,init)=>{
     if(/identitytoolkit|firestore/.test(url))return f.fetcher(url,init);
     count++;const payload=JSON.parse(init.body),stage=payload.generationConfig.responseJsonSchema.properties.stages.items;
@@ -524,7 +527,7 @@ test('compact Gemini generation reconstructs stage narration from synchronized a
     return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(compact)}]}}]});
   });
   assert.equal(response.status,200);const result=await response.json();assert.equal(count,2);
-  assert.equal(result.lesson.stages[0].narration,lesson.stages[0].narration);
+  assert.match(result.lesson.stages[0].narration,/2x plus 5 equals 17/);assert.match(result.lesson.stages[0].narration,/We do the same operation on both sides/);
 });
 test('timed out structured generation switches route instead of immediately repeating the same request',async()=>{
   const {generateText}=await import('../backend/teacher-mentor/gemini-api.mjs');
@@ -546,3 +549,16 @@ test('teacher live clarification receives the matching uploaded textbook referen
  assert.equal(response.status,200);assert.ok((await response.json()).setup.systemInstruction.parts[0].text.includes(text));
 });
 
+
+
+test('Teacher Mentor does not prepare a generic lesson when its approved textbook mapping is missing',async()=>{
+ const f=await fixture();f.storage.delete(await textbookKey(C,scope));
+ const response=await handle(request(),f.env,{},f.fetcher);
+ assert.equal(response.status,409);assert.match((await response.json()).message,/approved SciMentra textbook section is missing/);
+ assert.equal(f.calls.filter(c=>/interactions|generateContent/.test(c.url)).length,0);assert.equal(savedCount(f.storage),0);
+});
+test('Teacher Mentor supplies the same uploaded source to draft and review and saves its revision',async()=>{
+ const f=await fixture(),response=await handle(request(),f.env,{},f.fetcher);assert.equal(response.status,200);
+ for(const call of f.calls.filter(c=>c.url.includes('/interactions'))){const payload=JSON.parse(call.init.body);assert.match(payload.input,/textbook example 2x \+ 5 = 17/);assert.match(payload.system_instruction,/Textbook example first/);assert.match(payload.system_instruction,/Count it among the two or three fresh examples/);}
+ const cached=JSON.parse([...f.storage].find(([key])=>key.startsWith('lesson:'))[1]);assert.equal(cached.sourceRevision,'synthetic-source-v1');assert.equal(cached.teachingRevision,4);
+});

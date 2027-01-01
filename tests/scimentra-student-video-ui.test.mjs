@@ -10,7 +10,7 @@ const context={className:'6th Class',board:'IIT & NEET Foundation',subject:'Math
 const headings=['Constants and Variables','Simple Equations'];
 const stage={heading:'What this concept means',kind:'concept',board:'A variable can change.',diagram:[],narration:'A variable can change. We use a letter to represent it.',actions:[{narration:'A variable can change. We use a letter to represent it.',lines:[0],diagram:[]}]};
 const settle=()=>new Promise(setImmediate);
-function fixture({saved=false,connected=true,realParent=false,savedTicket=false,activate,libraryCall,microphone,topics=headings}={}){
+function fixture({teacher=false,teachingRevision=3,voiceRevision=2,saved=false,connected=true,realParent=false,savedTicket=false,activate,libraryCall,microphone,topics=headings}={}){
  const {document}=parseHTML('<!doctype html><html><head></head><body></body></html>');
  const events=[],calls=[],timers=new Map(),storage=new Map();let nextTimer=0,ready=connected,parentOptions,voice;
  const selectPrototype=Object.getPrototypeOf(document.createElement('select'));
@@ -35,7 +35,7 @@ function fixture({saved=false,connected=true,realParent=false,savedTicket=false,
   calls.push({path,data,method});
   if(path==='/videos'&&method==='GET')return libraryCall?libraryCall():{videos:saved?[row]:[]};
   if(path==='/videos')return row;
-  if(path.endsWith('/manifest'))return {manifest,currentVoice:{revision:'student-concept-1'}};
+  if(path.endsWith('/manifest'))return teacher?{manifest:{...manifest,teachingRevision,voice:{revision:voiceRevision}},currentVoice:{revision:3},currentTeachingRevision:4}:{manifest,currentVoice:{revision:'student-concept-1'}};
   if(path.endsWith('/play'))return {token:'synthetic-video-permit',expires:Date.now()+3600000};
   if(path==='/live-token')return {token:'synthetic-live-token'};
   throw Error('Unexpected student video action: '+path);
@@ -58,6 +58,7 @@ function fixture({saved=false,connected=true,realParent=false,savedTicket=false,
   SciMentraLiveAudio:{LiveAudio},
   SciMentraParentTutor:{mount(options){parentOptions=options;assert.equal(options.connectionOnly,true);return parent;}},
  };
+ if(teacher)Object.assign(sandbox.SciMentraGeminiConnection,{uid:()=> 'teacher-one',mount:()=>()=>{},call:(path,data,profile,method)=>videoCall(path,data,method)});
  sandbox.window=sandbox;
  if(realParent){
   if(savedTicket)storage.set('scimentra-parent-gemini-tutor:'+globalThis.SciMentraMentorContract.key(scope),JSON.stringify({provider:'gemini',token:'c'.repeat(64),expires:Date.now()+60000,scope,subtopics:topics}));
@@ -74,7 +75,8 @@ function fixture({saved=false,connected=true,realParent=false,savedTicket=false,
   };
  }
  for(const name of ['scimentra-select.js','scimentra-explanation-popup.js','scimentra-personal-player.js',...(realParent?['scimentra-parent-tutor.js']:[]),'scimentra-saved-videos.js','scimentra-teacher-mentor.js'])runInNewContext(readFileSync(new URL('../'+name,import.meta.url),'utf8'),sandbox);
- sandbox.SciMentraPersonalTutor.open(context,topics,'',{displayName:'Ravi',schoolName:'Example School'});
+ if(teacher)sandbox.SciMentraSavedVideoUI.open(context,topics,'',{displayName:'Example Teacher',schoolName:'Example School'});
+ else sandbox.SciMentraPersonalTutor.open(context,topics,'',{displayName:'Ravi',schoolName:'Example School'});
  const q=name=>document.querySelector('.tm-overlay [data-v="'+name+'"]');
  const nativeQuery=q('shell').querySelector;q('shell').querySelector=function(selector){return selector===':focus-visible'?null:nativeQuery.call(this,selector);};
  return {q,document,calls,events,scope,row,storage,get voice(){return voice;},get parentOptions(){return parentOptions;},parent,
@@ -192,4 +194,19 @@ test('an existing Gemini key can activate this chapter without asking for a Groq
  f.document.querySelector('[data-parent="consent"]').checked=true;await f.select();await f.click('play');
  assert.equal(f.q('connectionDetails').querySelector('summary').textContent,'Parent Gemini connected');assert.equal(f.document.querySelector('[data-parent="fields"]').hidden,true);assert.equal(f.document.querySelector('[data-parent="groqFields"]'),null);assert.ok(f.storage.size);
  assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,1);
+});
+
+
+test('an older Teacher Mentor video stays playable and upgrades its teaching only when requested',async t=>{
+ const f=fixture({teacher:true,saved:true});t.after(()=>f.close());await f.select();
+ assert.equal(f.q('upgrade').hidden,false);assert.equal(f.q('upgrade').textContent,'Update teaching');
+ assert.equal(f.calls.filter(x=>x.path==='/videos'&&x.method==='POST').length,0);
+ await f.click('play');assert.equal(f.q('video').paused,false);
+ await f.click('upgrade');const create=f.calls.find(x=>x.path==='/videos'&&x.method==='POST');
+ assert.equal(create.data.regenerate,true);assert.equal(create.data.reuseVideo,undefined);
+});
+test('a Teacher Mentor voice-only update can reuse the current reviewed board lesson',async t=>{
+ const f=fixture({teacher:true,saved:true,teachingRevision:4,voiceRevision:2});t.after(()=>f.close());await f.select();
+ assert.equal(f.q('upgrade').textContent,'Update teacher voice');await f.click('upgrade');
+ assert.equal(f.calls.find(x=>x.path==='/videos'&&x.method==='POST').data.reuseVideo,f.row.id);
 });
