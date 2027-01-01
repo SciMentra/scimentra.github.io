@@ -1,6 +1,8 @@
 /* Personal Tutor presents a voice classroom with one primary control. */
 (function(global){
   'use strict';
+  const playerScript=document.currentScript?.src||'';
+  const robotAsset=playerScript?new URL(playerScript.includes('/teacher-mentor-v2/')?'../assets/scimentra-mentor-robot.webp':'assets/scimentra-mentor-robot.webp',playerScript).href:'assets/scimentra-mentor-robot.webp';
   const paths={
     back:'<path d="M19 12H5m7-7-7 7 7 7"/>',
     play:'<path d="m9 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',
@@ -39,7 +41,8 @@
     // Match Ariv's brand treatment, while keeping this a distinct tutor page.
     const brand=element('div','tm-tutor-brand'),brandIcon=element('span','tm-tutor-brand-icon');
     const brandText=element('div','tm-tutor-brand-text'),subtitle=element('span','tm-tutor-brand-subtitle');
-    brandIcon.setAttribute('aria-hidden','true');brandIcon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+paths.mic+'</svg>';
+    brandIcon.setAttribute('aria-hidden','true');
+    const robot=element('img','tm-tutor-brand-robot');robot.src=robotAsset;robot.alt='';brandIcon.append(robot);
     subtitle.textContent='SciMentra IIT & NEET Foundation';brandText.append(title,subtitle);
     brand.append(brandIcon,brandText);header.replaceChildren(brand,q('close'));
     const footer=element('footer','tm-tutor-footer');footer.textContent='Every Step Forward Counts · SciMentra';
@@ -93,8 +96,8 @@
     /* The hosting page styles every header with a blue gradient. Do not inherit it in the student player. */
     .tm-classroom>.tm-tutor-header{position:relative;display:flex;justify-content:center;align-items:center;gap:12px;margin:0;flex:none;background:#12344b!important;padding:14px 58px!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#fff!important}
     .tm-tutor-brand{display:flex;align-items:center;gap:12px;min-width:0;text-align:left}
-    .tm-tutor-brand-icon{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;background:#e4f6ea;color:#087b75}
-    .tm-tutor-brand-icon svg{width:25px;height:25px}
+    .tm-tutor-brand-icon{display:grid;place-items:center;flex:none;width:50px;height:50px;border-radius:50%;background:#e4f6ea;overflow:hidden}
+    .tm-tutor-brand-icon img{display:block;width:46px;height:46px;object-fit:contain}
     .tm-tutor-brand-text{min-width:0}
     .tm-tutor-brand-text strong{display:block;text-align:left;font:750 24px/1.25 system-ui;color:#fff;letter-spacing:-.4px}
     .tm-tutor-brand-subtitle{display:block;font:650 15px/1.35 system-ui;color:#d1e4e9}
@@ -128,7 +131,7 @@
     .tm-classroom>.tm-status{margin:0;padding:0;background:none;color:#496554;font:14px/1.5 system-ui}
     .tm-parent-connect{font:14px/1.5 system-ui}.tm-parent-connect p{color:#536d60}.tm-parent-connect label{display:block;margin:10px 0}.tm-parent-connect input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:10px;font:16px system-ui;border:1px solid #b4c9bd;border-radius:8px}.tm-parent-connect input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#17644f}.tm-parent-connect [data-parent=fields]{max-width:480px}
     .tm-player-expanded .tm-classroom{height:100%;width:100%;padding:0;background:#102e24;gap:0}.tm-player-expanded .tm-tutor-header,.tm-player-expanded .tm-tutor-topic,.tm-player-expanded .tm-parent-connection,.tm-player-expanded .tm-classroom>.tm-status,.tm-player-expanded .tm-classroom>.tm-tutor-footer{display:none}.tm-player-expanded .tm-tutor-board{flex:1;width:100%;margin:0;border:0;border-radius:0}.tm-player-expanded .tm-tutor-stage{flex:1;aspect-ratio:auto;min-height:0}
-    @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-overlay.tm-student-overlay .tm-classroom{padding:0}.tm-tutor-brand-icon{width:38px;height:38px}.tm-tutor-brand-icon svg{width:21px;height:21px}.tm-tutor-brand-text strong{font-size:21px}.tm-tutor-brand-subtitle{font-size:12px}.tm-tutor-brand{gap:9px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-tutor-mic-status{font-size:12px}.tm-tutor-mic-orb{width:34px;height:34px}.tm-tutor-mic-orb svg{width:19px;height:19px}.tm-classroom .tm-tutor-toolbar>[data-tm=play]{min-width:100px;padding:10px;gap:5px}.tm-classroom .tm-tutor-toolbar>[data-tm=play] svg{width:18px;height:18px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
+    @media(max-width:600px){.tm-overlay .tm-classroom{padding:12px;gap:12px}.tm-overlay.tm-student-overlay .tm-classroom{padding:0}.tm-tutor-brand-icon{width:38px;height:38px}.tm-tutor-brand-icon img{width:35px;height:35px}.tm-tutor-brand-text strong{font-size:21px}.tm-tutor-brand-subtitle{font-size:12px}.tm-tutor-brand{gap:9px}.tm-classroom .tm-tutor-topic{font-size:18px}.tm-tutor-toolbar{gap:8px;padding:10px}.tm-tutor-mic-status{font-size:12px}.tm-tutor-mic-orb{width:34px;height:34px}.tm-tutor-mic-orb svg{width:19px;height:19px}.tm-classroom .tm-tutor-toolbar>[data-tm=play]{min-width:100px;padding:10px;gap:5px}.tm-classroom .tm-tutor-toolbar>[data-tm=play] svg{width:18px;height:18px}.tm-classroom>.tm-topic{padding:12px}.tm-player-expanded .tm-classroom{padding:0;gap:0}}
   `;document.head.appendChild(style);
   global.SciMentraPersonalPlayer=Object.freeze({mount,icon});
 })(window);

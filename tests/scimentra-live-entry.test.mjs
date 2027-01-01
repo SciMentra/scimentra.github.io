@@ -125,7 +125,8 @@ test('student uses a deliberate Ariv-style brand header and footer, not the host
  const header=f.find('tm-tutor-header'),footer=f.find('tm-tutor-footer');
  assert.ok(header&&footer);assert.match(header.textContent,/Personal Tutor/);
  assert.match(header.textContent,/SciMentra IIT & NEET Foundation/);
- assert.ok(header.querySelector('.tm-tutor-brand-icon svg'));
+ const robot=header.querySelector('.tm-tutor-brand-icon img');assert.ok(robot);
+ assert.match(robot.getAttribute('src'),/assets\/scimentra-mentor-robot\.webp$/);assert.equal(robot.getAttribute('alt'),'');
  assert.match(footer.textContent,/Every Step Forward Counts/);
  const css=[...f.document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
  const brand=css.match(/\.tm-classroom>\.tm-tutor-header\{([^}]+)\}/)?.[1];
