@@ -117,9 +117,9 @@
     }
     async function startStudent({restart=false}={}){
       if(studentStarting||closed)return;
+      if(!selected){if(q('topicMenu').hidden)q('topic').onclick();status('Choose a subtopic before starting the class.');return;}
       studentStarting=true;update();
       try{
-        if(!selected)markTopic(headings[0]);
         if(!parentTutor)throw Error('Refresh this page to load the parent tutor connection.');
         // Unlock audio during the Start gesture, before chapter activation awaits.
         await parentTutor.unlockLive();
@@ -350,7 +350,13 @@
     }
     const safePlay=options=>play(options).catch(error=>{playing=false;audioPrep=false;update();status(error.message);});
     function markTopic(title){selected=title;q('topicValue').textContent=title;q('topic').classList.add('has-selection');q('topic').setAttribute('aria-label','Choose a subtopic: '+title);q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');for(const b of q('topicOptions').children)b.setAttribute('aria-selected',String(b.value===title));}
-    function select(title){markTopic(title);prepare();}
+    function select(title){
+      if(!headings.includes(title))return;
+      if(title===selected){hideTopics();return;}
+      markTopic(title);
+      if(student&&!parentTutor?.ready){pause('');update();status('Subtopic selected. Connect the parent account to start.');return;}
+      prepare();
+    }
     function filter(){const query=C.norm(q('topicSearch').value);let count=0;for(const b of q('topicOptions').children){b.hidden=!C.norm(b.value).includes(query);if(!b.hidden)count++;}q('topicCount').textContent=count+' of '+headings.length+' subtopics';}
     headings.forEach((title,i)=>{const b=document.createElement('button');b.type='button';b.className='tm-topic-option';b.setAttribute('role','option');b.setAttribute('aria-selected','false');b.value=title;b.textContent=(i+1)+'. '+title;b.onclick=()=>select(title);q('topicOptions').appendChild(b);});filter();
     function hideTopics(){q('topicMenu').hidden=true;q('topic').setAttribute('aria-expanded','false');}
@@ -402,7 +408,7 @@
     function pageHide(){close({fromBack:true});}
     navigation=new P.ModalHistory(global,()=>{if(studentPlayer?.popup.visible){if(parentTutor?.ready)parentTutor.dismiss();else studentPlayer.popup.hide();update();navigation.rearm();}else if(fullscreen.active){exitFull();navigation.rearm();}else close({fromBack:true});},reusedHistory?.history);
     const hour=Number(new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',hour12:false}).format(new Date()));q('greeting').textContent=(hour<12?'Good morning':hour<17?'Good afternoon':'Good evening')+(profile.displayName?', '+profile.displayName:'')+'.';
-    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student)markTopic(headings[0]);status(student?'Tap Start class to begin.':'Choose a subtopic to begin the class.');update();if(!student)q('topic').focus();return true;
+    current=close;q('close').onclick=()=>close();document.addEventListener('keydown',key);global.addEventListener('pagehide',pageHide);if(student&&headings.length===1)markTopic(headings[0]);status(student&&selected?'Tap Start class to begin.':'Choose a subtopic to begin the class.');update();if(!student)q('topic').focus();return true;
   }
   global.SciMentraMentorUI=Object.freeze({open});
 })(window);
