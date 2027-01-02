@@ -149,7 +149,7 @@
       if(frame.dataset.scope!==scopeKey){
         const bytes=new Uint8Array(12);win.crypto.getRandomValues(bytes);channel=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');url.searchParams.set('arivChannel',channel);frame.dataset.scope=scopeKey;frame.src=url.href;fallback.querySelector('a').href=link.href;fallback.hidden=true;win.clearTimeout(readyTimer);readyTimer=win.setTimeout(()=>{fallback.hidden=false;},12000);
       }
-      if(!viewOpen){win.history?.pushState({...win.history.state,arivToolsView:true},'');viewOpen=true;workspace.hidden=false;doc.documentElement.classList.add('sm-ariv-tools-open');signal('ariv-tools-view',{open:true});floating.focus?.();}
+      if(!viewOpen){win.history?.pushState({...win.history.state,arivToolsView:true},'');viewOpen=true;workspace.hidden=false;floating.hidden=Boolean(win.SciMentraArivCallWindow?.isFloating());doc.documentElement.classList.add('sm-ariv-tools-open');signal('ariv-tools-view',{open:true});if(!floating.hidden)floating.focus?.();}
     }
     win.addEventListener('popstate',()=>{if(!win.history?.state?.arivToolsView)hideWorkspace();});
     win.addEventListener('message',event=>{
@@ -159,7 +159,7 @@
       if(event.data.type==='ariv-call-window-request')win.SciMentraArivCallWindow?.request();
       if(event.data.type==='ariv-tool-launched'){signal('ariv-tools-opening');returnToAriv();}
     });
-    win.addEventListener('ariv-voice-state',event=>{if(floating)floating.querySelector('small').textContent=event.detail?.connected?(event.detail.muted?'Microphone muted':'Listening'):event.detail?.connecting?'Connecting…':'Return to conversation';});
+    win.addEventListener('ariv-voice-state',event=>{if(floating){floating.hidden=Boolean(win.SciMentraArivCallWindow?.isFloating());floating.querySelector('small').textContent=event.detail?.connected?(event.detail.muted?'Microphone muted':'Listening'):event.detail?.connecting?'Connecting…':'Return to conversation';}});
     function parentName(){if(!/^ariv-voice-[a-f0-9]{16,64}$/.test(win.name||'')){const bytes=new Uint8Array(12);win.crypto.getRandomValues(bytes);win.name='ariv-voice-'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');}return win.name;}
     async function open(input={}){
       const own=++version,selected=selection(input),role=input.role;

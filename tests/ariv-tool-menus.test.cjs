@@ -78,6 +78,14 @@ test('only the requested tool frame can signal readiness, a launch or a return',
  f.timeout();assert.equal(workspace.querySelector('.sm-ariv-fallback').hidden,false);message('ariv-tools-ready');assert.equal(workspace.querySelector('.sm-ariv-fallback').hidden,true);
  message('ariv-tool-launched');assert.equal(openings,1);assert.equal(workspace.hidden,true);
 });
+test('the green control is never displayed together with the system call window',async()=>{
+ const f=menuFixture();let outside=true;const old=f.window.SciMentraArivCallWindow;f.window.SciMentraArivCallWindow={isFloating:()=>outside};
+ try{
+  await f.ui.open({role:'teacher',classNumber:8,subject:'Physics'});f.box.querySelector('a').click();const button=f.document.querySelector('.sm-ariv-float');assert.equal(button.hidden,true);
+  outside=false;f.window.dispatchEvent(new f.window.CustomEvent('ariv-voice-state',{detail:{connected:true,muted:false}}));assert.equal(button.hidden,false);assert.equal(f.ui.visible,true);
+  outside=true;f.window.dispatchEvent(new f.window.CustomEvent('ariv-voice-state',{detail:{connected:true,muted:false}}));assert.equal(button.hidden,true);assert.equal(f.ui.visible,true);
+ }finally{f.window.SciMentraArivCallWindow=old;}
+});
 test('unavailable or unlisted chapters never produce a live-page link',async()=>{
  const f=menuFixture(()=>Response.json({message:'Chapter list unavailable'},{status:503}));const result=await f.ui.open({role:'teacher',classNumber:8,subject:'Physics'});assert.match(result.error,/unavailable/);assert.equal(f.box.querySelector('a').hidden,true);
  const other=menuFixture();assert.match((await other.ui.open({role:'teacher',classNumber:8,subject:'Physics',chapter:'Invented chapter'})).error,/not available/);assert.equal(other.box.querySelector('a').hidden,true);
