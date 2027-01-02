@@ -46,7 +46,7 @@
       call={audio,canvas,video,input,direct,destination,canvasStream,callbacks,ready:false,floating:false,status:{},track:null,trackChanged:()=>draw(call),audioChanged:()=>draw(call),timer:null,pending:null};current=call;
       setTrack(call,track);audio.addEventListener?.('statechange',call.audioChanged);
       video.addEventListener('enterpictureinpicture',()=>{if(current!==call)return;call.floating=true;route(call,true);draw(call);call.callbacks.onFloating?.();});
-      video.addEventListener('leavepictureinpicture',()=>{if(current!==call)return;call.floating=false;route(call,false);callbacks.onReturn?.();draw(call);});
+      video.addEventListener('leavepictureinpicture',()=>{if(current!==call)return;call.floating=false;route(call,false);if(call.docking){call.docking=false;call.callbacks.onDocked?.();}else call.callbacks.onReturn?.();draw(call);});
       draw(call);call.timer=win.setInterval(()=>draw(call),1000);
       Promise.resolve(video.play()).then(()=>{if(current===call){call.ready=true;callbacks.onReady?.();}}).catch(()=>{if(current===call)notify('Tap Float Ariv while the call is open to allow its floating call window.');});
       const media=win.navigator?.mediaSession;
@@ -71,6 +71,13 @@
     catch{route(call,false);notify('The browser did not allow the floating call window. Tap Float Ariv while this page is visible.');return Promise.resolve(false);}
     call.pending=Promise.resolve(started).then(()=>{if(current!==call){if(doc.pictureInPictureElement===call.video)Promise.resolve(doc.exitPictureInPicture()).catch(()=>{});return false;}if(!call.floating){call.floating=true;call.callbacks.onFloating?.();}draw(call);return true;},()=>{if(current===call){route(call,false);notify('The browser did not allow the floating call window. Tap Float Ariv while this page is visible.');}return false;}).finally(()=>{call.pending=null;});return call.pending;
   }
+  function dock(){
+    const call=current;if(!call||doc.pictureInPictureElement!==call.video)return Promise.resolve(false);
+    if(call.dockPending)return call.dockPending;
+    call.docking=true;
+    try{call.dockPending=Promise.resolve(doc.exitPictureInPicture()).then(()=>true,()=>{call.docking=false;return false;}).finally(()=>{call.dockPending=null;});return call.dockPending;}
+    catch{call.docking=false;return Promise.resolve(false);}
+  }
   function close(){
     const call=current;if(!call)return;current=null;win.clearInterval(call.timer);
     if(doc.pictureInPictureElement===call.video)try{Promise.resolve(doc.exitPictureInPicture()).catch(()=>{});}catch{}
@@ -79,5 +86,5 @@
     for(const track of [...call.canvasStream.getTracks(),...call.destination.stream.getTracks()])track.stop();
     const media=win.navigator?.mediaSession;if(media){for(const action of ['togglemicrophone','hangup'])try{media.setActionHandler(action,null);}catch{}try{media.setMicrophoneActive?.(false);}catch{}}
   }
-  return {supported:()=>capable,attach,request,close,update(status){if(current){current.status=status;draw(current);}},output:audio=>current?.audio===audio?current.input:null,isReady:()=>Boolean(current?.ready),isFloating:()=>Boolean(current?.floating)};
+  return {supported:()=>capable,attach,request,dock,close,update(status){if(current){current.status=status;draw(current);}},output:audio=>current?.audio===audio?current.input:null,isReady:()=>Boolean(current?.ready),isFloating:()=>Boolean(current?.floating)};
 });

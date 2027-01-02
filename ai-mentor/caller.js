@@ -675,9 +675,17 @@ function attachCallWindow(){
  window.SciMentraArivCallWindow?.attach(state.audio,state.stream?.getAudioTracks?.()[0],{
   onReady:()=>ui(),onMute:()=>{if(state.active)$('mute').click();},onEnd:()=>stop('Call ended.'),
   onReturn:()=>{window.SciMentraArivTools?.returnToConversation();returnFromTools();recoverMicAfterTools();},
-  onFloating:()=>{state.toolsAway=true;saveToolReturn();idleActivity();},
+  onFloating:()=>{state.toolsAway=true;saveToolReturn();idleActivity();ui();scheduleCallWindowDock();},
+  onDocked:()=>{returnFromTools();ui();},
   onError:message=>{status('voiceError',message,true);const help=$('callBrowserHelp');if(help)help.hidden=false;}
  });
+}
+function dockCallWindowInTools(){
+ if(!document.hidden&&state.toolsVisible)window.SciMentraArivCallWindow?.dock?.();
+}
+function scheduleCallWindowDock(){
+ clearTimeout(state.callWindowDockTimer);const session=state.session;
+ state.callWindowDockTimer=setTimeout(()=>{if(session===state.session)dockCallWindowInTools();},500);
 }
 async function recoverMicAfterTools(){
  if(document.hidden||!state.active||!state.ready||state.micRecovering)return;
@@ -702,7 +710,7 @@ async function recoverMicAfterTools(){
 function handleVisibility(){
  if(document.hidden){releaseScreen();return;}
  if(testExpired())return;
- if(state.active||state.connecting){requestScreen();if(state.connecting&&(state.audio?.state==='suspended'||state.audio?.state==='interrupted'))state.audio.resume().catch(()=>{});recoverMicAfterTools();}
+ if(state.active||state.connecting){dockCallWindowInTools();requestScreen();if(state.connecting&&(state.audio?.state==='suspended'||state.audio?.state==='interrupted'))state.audio.resume().catch(()=>{});recoverMicAfterTools();}
 }
 function speakPCM(data,mime){if(!state.audio||!state.active||!/^audio\/pcm(?:;|$)/i.test(mime||''))return;const raw=atob(data);if(raw.length%2||raw.length>2e6)return;
  const rate=Number(/rate=(\d+)/i.exec(mime)?.[1]||24000);if(rate<8000||rate>48000)return;
@@ -764,7 +772,7 @@ function idleUserAction(e){
 
 function stop(reason='Call ended.',error=false,preserveReturn=false){
  if(!preserveReturn){clearToolReturn();state.resumeHandle=null;state.pendingReturn=false;state.resumeAuthorized=false;state.toolsAway=false;if(state.publicMode&&state.sessionId&&state.sessionKey)api('/api/public-resume',{sessionId:state.sessionId,sessionKey:state.sessionKey,end:true}).catch(()=>{});$('start').textContent='Start Conversation';}
- window.SciMentraArivCallWindow?.close();state.micRecovering=false;const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;state.idle=null;hideTeachingCard();
+ clearTimeout(state.callWindowDockTimer);window.SciMentraArivCallWindow?.close();state.micRecovering=false;const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;state.idle=null;hideTeachingCard();
  clearInterval(state.timer);state.timer=null;state.sessionId=null;state.sessionKey=null;releaseScreen();stopPlayback();
  if(state.ws){const w=state.ws;state.ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch{}}
  if(state.mic){if(state.mic.port)state.mic.port.onmessage=null; state.mic.onaudioprocess=null;try{state.mic.disconnect()}catch{};state.mic=null;}
@@ -835,7 +843,7 @@ function returnFromTools(){
  if(readToolReturn())restoreToolConversation();
 }
 window.addEventListener('ariv-tools-requested',()=>hideTeachingCard());
-window.addEventListener('ariv-tools-view',event=>{state.toolsVisible=event.detail?.open===true;if(state.toolsVisible)saveToolReturn();else if(!state.toolsAway)clearToolReturn();if(state.active||state.connecting){idleActivity();ui();}});
+window.addEventListener('ariv-tools-view',event=>{state.toolsVisible=event.detail?.open===true;if(state.toolsVisible){saveToolReturn();dockCallWindowInTools();}else if(!state.toolsAway)clearToolReturn();if(state.active||state.connecting){idleActivity();ui();}});
 window.addEventListener('ariv-tools-opening',()=>{if(state.active||state.connecting){state.toolsAway=true;saveToolReturn();idleActivity();}});
 window.addEventListener('pageshow',returnFromTools);window.addEventListener('focus',returnFromTools);document.addEventListener('visibilitychange',returnFromTools);
 

@@ -31,3 +31,8 @@ test('unsupported and refused floating windows do not mute or pretend to float t
 test('replacing a recovered microphone leaves the existing floating speaker and context intact',async()=>{
  const f=fixture();f.api.attach(f.audio,f.mic,f.callbacks);await Promise.resolve();await f.api.request();const input=f.api.output(f.audio),video=f.videos.at(-1),replacement={...f.mic};f.api.attach(f.audio,replacement,f.callbacks);assert.equal(f.api.output(f.audio),input);assert.equal(f.videos.at(-1),video);assert.equal(f.api.isFloating(),true);assert.equal(f.exits,0);f.api.close();
 });
+test('returning inside tools docks the native window without ending the call or opening another view',async()=>{
+ const f=fixture();let docked=0;f.callbacks.onDocked=()=>docked++;f.api.attach(f.audio,f.mic,f.callbacks);await Promise.resolve();await f.api.request();const input=f.api.output(f.audio),video=f.videos.at(-1);
+ assert.equal(await f.api.dock(),true);assert.equal(f.api.isFloating(),false);assert.equal(f.api.output(f.audio),input);assert.equal(video.muted,true);assert.equal(f.nodes[1].gain.value,1);assert.equal(f.api.isReady(),true);assert.equal(docked,1);assert.equal(f.returns,0);assert.equal(f.mic.stopped,false);assert.ok(f.ownedTracks.every(t=>!t.stopped));
+ await f.api.request();assert.equal(f.api.isFloating(),true);assert.equal(f.api.output(f.audio),input);f.api.close();
+});
