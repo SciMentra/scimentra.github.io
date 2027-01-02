@@ -89,6 +89,11 @@ test('textbook prompts above the former cut-off open ChatGPT directly with the c
  assert.equal(url.searchParams.get('q'),expected);
  assert.equal(b.location.href,undefined);
 });
+test('a tool launched from Ariv keeps its page and notifies Ariv only after opening the prepared prompt',async()=>{
+ let notifications=0;const b=browser(async()=>Response.json({mode:'general'}),{SciMentraArivTools:{isEmbedded:()=>true,toolLaunched:()=>notifications++}}),targetWindow={closed:false,location:{},opener:'previous'};
+ await b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope,targetWindow});assert.equal(new URL(targetWindow.location.href).origin,'https://chatgpt.com');assert.equal(targetWindow.opener,null);assert.equal(b.location.href,undefined);assert.equal(notifications,1);
+ await assert.rejects(b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope}),/Allow the tool/);assert.equal(notifications,1);assert.equal(b.location.href,undefined);
+});
 
 test('oversized ChatGPT links preserve instructions and material for every matching subtopic',async()=>{
  const prompt='Give one hint covering both selected subtopics.';
@@ -144,7 +149,7 @@ test('Board Work leads with the textbook example and then adds fully worked orig
  assert.ok(query.includes(reference));
 });
 
-function quizPage(fetcher,{clipboard,copyCommand=false}={}){
+function quizPage(fetcher,{clipboard,copyCommand=false,arivTools}={}){
  const calls=[],elements=new Map();
  const topics=['Roman Numerals','Special Types of Numbers (Even, Odd, Prime, Composite, Co-prime and Perfect)'];
  const context={className:'7th Class',board:'IIT & NEET Foundation',subject:'Math IIT',chapter:'Number System'};
@@ -153,9 +158,11 @@ function quizPage(fetcher,{clipboard,copyCommand=false}={}){
   addEventListener(name,handler){this.events[name]=handler;},
   classList:{add(name){elements.get(id).classes.add(name);},remove(name){elements.get(id).classes.delete(name);}},
   setAttribute(){},focus(){},select(){},remove(){},
+  querySelector(){if(!elements.has('open-gemini'))elements.set('open-gemini',element('open-gemini'));return elements.get('open-gemini');},
  });
  const b=browser(fetcher,{
   isSecureContext:true,navigator:{clipboard},SciMentraGeminiConnection:{token:async()=> 'teacher-token'},
+  SciMentraArivTools:arivTools,
   location:{
    search:'?'+new URLSearchParams({...context,role:'teacher',subtopics:'1. '+topics[0]+'\\n2. '+topics[1]}),
    assign(url){calls.push(url);},
@@ -209,5 +216,10 @@ test('if copying fails, quiz keeps the full prompt available with a direct Gemin
  assert.match(quiz.elements.get('prompt-box').value,/Total Questions: 1/);
  assert.match(quiz.elements.get('prompt-box').value,/CONTENT SOURCE: General content/);
  assert.match(quiz.html,/<a href="https:\/\/gemini\.google\.com\/app"[^>]*>Open Gemini<\/a>/);
+});
+test('a quiz opened from Ariv uses another tab and preserves the current call page',async()=>{
+ let launches=0;const target={closed:false,location:{},opener:'previous',close(){this.closed=true;}},arivTools={isEmbedded:()=>true,reserveExternal:()=>target,toolLaunched:()=>launches++};
+ const quiz=quizPage(async()=>Response.json({mode:'general'}),{clipboard:{writeText:async()=>{}},arivTools});quiz.elements.get('concepts-count').value='1';await quiz.click();assert.equal(quiz.calls.length,0);assert.equal(target.location.href,'https://gemini.google.com/app');assert.equal(target.opener,null);assert.equal(launches,1);
+ const blocked=quizPage(async()=>Response.json({mode:'general'}),{clipboard:{writeText:async()=>{}},arivTools:{...arivTools,reserveExternal:()=>null}});blocked.elements.get('concepts-count').value='1';await blocked.click();assert.equal(blocked.calls.length,0);assert.ok(blocked.elements.get('prompt-preview').classes.has('show'));assert.equal(launches,1);blocked.elements.get('open-gemini').events.click();assert.equal(launches,2);
 });
 

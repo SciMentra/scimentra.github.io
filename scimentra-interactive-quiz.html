@@ -741,42 +741,55 @@ INTERACTIVE QUIZ REQUIREMENTS:
     input.addEventListener("blur", updateTotal);
   });
 
- 
+
   createQuizBtn.addEventListener("click", async () => {
+    let arivToolWindow=null;
     hideStatus();
     promptPreview.classList.remove("show");
     promptBox.value = "";
     createQuizBtn.disabled = true;
 
     try {
+      arivToolWindow=window.SciMentraArivTools?.reserveExternal();
       if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
       const quiz = buildQuizPrompt();
       showStatus("Preparing your quiz prompt…", "");
       const prompt = await window.SciMentraTextbookTools.prepare(quiz, {
         context: QUIZ_CONTEXT,
+        targetWindow: arivToolWindow,
         subtopics: quizSubtopics,
         role: QUIZ_CONTEXT.role || "student"
       });
 
-      if (await copyText(prompt)) {
+      const copied=await copyText(prompt);
+      if (copied) {
         showStatus("Quiz prompt copied. Paste it into Gemini and tap Send.", "success");
-        window.location.assign("https://gemini.google.com/app");
-        return;
+        if(!window.SciMentraArivTools?.isEmbedded()){
+          window.location.assign("https://gemini.google.com/app");return;
+        }
+        if(arivToolWindow&&!arivToolWindow.closed){
+          arivToolWindow.opener=null;arivToolWindow.location.href="https://gemini.google.com/app";window.SciMentraArivTools.toolLaunched();return;
+        }
+        showStatus("Quiz prompt copied. Tap Open Gemini, paste it and tap Send.", "success");
       }
 
+      try{arivToolWindow?.close();}catch(_){}
       promptBox.value = prompt;
       promptPreview.classList.add("show");
       promptBox.focus();
       promptBox.select();
-      showStatus("Copy the selected quiz prompt, then tap Open Gemini.", "error");
+      showStatus(copied?"Quiz prompt copied. Tap Open Gemini, paste it and tap Send.":"Copy the selected quiz prompt, then tap Open Gemini.", copied?"success":"error");
     } catch (error) {
+      try{arivToolWindow?.close();}catch(_){}
       showStatus(error.message, "error");
     } finally {
       createQuizBtn.disabled = false;
     }
   });
+  promptPreview.querySelector('a').addEventListener('click',()=>window.SciMentraArivTools?.toolLaunched());
 
   updateTotal();
 </script>
-</body>
+<script src="scimentra-ariv-tools.js?v=20270102-floating-tools" data-mode="bridge" defer></script></body>
 </html>
+

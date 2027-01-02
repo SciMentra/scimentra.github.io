@@ -9,6 +9,7 @@
     const mode = script && script.dataset.mode;
     if (mode === "menu") api.installMenu(root.document, root);
     if (mode === "entry") api.installEntry(root.document, root);
+    if (mode === "bridge") api.installBridge(root.document, root);
   }
 })(typeof window !== "undefined" ? window : null, function () {
   "use strict";
@@ -127,13 +128,43 @@
     const style=el(doc,'style');style.textContent='.sm-menu{margin:14px 0;text-align:center}.sm-menu[hidden]{display:none!important}.sm-menu a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 20px;background:#087b75;border:0;border-radius:12px;color:white;font:inherit;font-weight:700;text-decoration:none}.sm-menu [role=status]{margin:8px 0}.sm-menu a:focus-visible{outline:3px solid #143d57;outline-offset:3px}';doc.head.append(style);
     const box=el(doc,'section','sm-menu');box.id='sm-ariv-menu';box.hidden=true;box.setAttribute('aria-label','Requested SciMentra tools');
     const message=el(doc,'p');message.setAttribute('role','status');const link=el(doc,'a');link.target='_blank';link.rel='noopener noreferrer';link.hidden=true;box.append(message,link);anchor.before(box);
-    let current=null,version=0,lastCategoryAt=0;const catalogCache=new Map();
+    let current=null,version=0,lastCategoryAt=0,workspace,frame,floating,fallback,channel='',readyTimer,viewOpen=false;const catalogCache=new Map();
+    function signal(type,detail){win.dispatchEvent(new win.CustomEvent(type,{detail}));}
+    function hideWorkspace(){
+      if(!viewOpen)return;viewOpen=false;workspace.hidden=true;doc.documentElement.classList.remove('sm-ariv-tools-open');signal('ariv-tools-view',{open:false});link.focus?.();
+    }
+    function returnToAriv(){const back=win.history?.state?.arivToolsView;hideWorkspace();if(back)win.history.back();}
+    function showWorkspace(){
+      if(!link.href||link.hidden)return;
+      if(!workspace){
+        const css=el(doc,'style');css.textContent='html.sm-ariv-tools-open{overflow:hidden}.sm-ariv-workspace{position:fixed;inset:0;z-index:10000;height:100dvh;background:#eff6f4}.sm-ariv-workspace[hidden],.sm-ariv-workspace [hidden]{display:none!important}.sm-ariv-workspace iframe{display:block;width:100%;height:100%;border:0;background:#fff}.sm-ariv-float{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:9px;min-height:56px;padding:10px 17px;border:2px solid #d8f1e8;border-radius:40px;background:#087b75;color:#fff;font:700 16px system-ui;box-shadow:0 5px 22px #12344b55;cursor:pointer}.sm-ariv-float svg{width:23px;height:23px}.sm-ariv-float small{display:block;font-size:11px;font-weight:500}.sm-ariv-fallback{position:absolute;top:16px;left:16px;right:16px;padding:16px;border:1px solid #bdd8d7;border-radius:14px;background:white;color:#173d48;font:16px system-ui}.sm-ariv-fallback a{display:inline-block;margin-top:8px;color:#087b75;font-weight:700}';doc.head.append(css);
+        workspace=el(doc,'section','sm-ariv-workspace');workspace.id='sm-ariv-workspace';workspace.setAttribute('aria-label','SciMentra live tools');workspace.hidden=true;
+        frame=el(doc,'iframe');frame.title='SciMentra live tools';frame.setAttribute('allow','microphone; fullscreen');frame.referrerPolicy='strict-origin-when-cross-origin';
+        floating=el(doc,'button','sm-ariv-float');floating.type='button';floating.setAttribute('aria-label','Return to Ariv');floating.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>Ariv<small>Return to conversation</small></span>';floating.onclick=returnToAriv;
+        fallback=el(doc,'div','sm-ariv-fallback');fallback.hidden=true;fallback.append(el(doc,'div','','This browser could not display the tools here.'));const outside=el(doc,'a','','Open tools in a new tab');outside.target='_blank';outside.rel='noopener noreferrer';outside.addEventListener('click',()=>signal('ariv-tools-opening'));fallback.append(outside);
+        workspace.append(frame,fallback,floating);doc.body.append(workspace);
+      }
+      const url=new URL(link.href);url.searchParams.set('arivEmbedded','1');url.searchParams.set('arivParentOrigin',win.location.origin);
+      const scopeKey=url.href;
+      if(frame.dataset.scope!==scopeKey){
+        const bytes=new Uint8Array(12);win.crypto.getRandomValues(bytes);channel=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');url.searchParams.set('arivChannel',channel);frame.dataset.scope=scopeKey;frame.src=url.href;fallback.querySelector('a').href=link.href;fallback.hidden=true;win.clearTimeout(readyTimer);readyTimer=win.setTimeout(()=>{fallback.hidden=false;},12000);
+      }
+      if(!viewOpen){win.history?.pushState({...win.history.state,arivToolsView:true},'');viewOpen=true;workspace.hidden=false;doc.documentElement.classList.add('sm-ariv-tools-open');signal('ariv-tools-view',{open:true});floating.focus?.();}
+    }
+    win.addEventListener('popstate',()=>{if(!win.history?.state?.arivToolsView)hideWorkspace();});
+    win.addEventListener('message',event=>{
+      if(!frame||event.origin!==base.slice(0,-1)||event.source!==frame.contentWindow||event.data?.channel!==channel)return;
+      if(event.data.type==='ariv-tools-ready'){win.clearTimeout(readyTimer);fallback.hidden=true;}
+      if(event.data.type==='ariv-tools-return')returnToAriv();
+      if(event.data.type==='ariv-tool-launched'){signal('ariv-tools-opening');returnToAriv();}
+    });
+    win.addEventListener('ariv-voice-state',event=>{if(floating)floating.querySelector('small').textContent=event.detail?.connected?(event.detail.muted?'Microphone muted':'Listening'):event.detail?.connecting?'Connecting…':'Return to conversation';});
     function parentName(){if(!/^ariv-voice-[a-f0-9]{16,64}$/.test(win.name||'')){const bytes=new Uint8Array(12);win.crypto.getRandomValues(bytes);win.name='ariv-voice-'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');}return win.name;}
     async function open(input={}){
       const own=++version,selected=selection(input),role=input.role;
       if(!Object.prototype.hasOwnProperty.call(titles,role))return {needsCategory:true,error:'Ask whether the caller wants Teacher Tools, Student Tools or Workbook/Worksheet Support first.'};
       if(!selected.className||!selected.subject)return {needsSelection:true,error:'Ask only for the missing class or subject.'};
-      current=role;lastCategoryAt=Date.now();box.hidden=false;link.hidden=true;message.textContent='Opening '+titles[role]+'…';
+      current=role;lastCategoryAt=Date.now();signal('ariv-tools-requested');box.hidden=false;link.hidden=true;message.textContent='Opening '+titles[role]+'…';
       try{
         const key=selected.className+'|'+selected.subject;let data=catalogCache.get(key);
         if(!data){const endpoint=new URL('/tool-catalog','https://scimentra-teacher-mentor.messiahsastry20.workers.dev');endpoint.searchParams.set('className',selected.className);endpoint.searchParams.set('subject',selected.subject);const response=await win.fetch(endpoint.href,{credentials:'omit'});data=await response.json();if(!response.ok)throw Error(data.message||'The chapter list could not load.');if(data.className!==selected.className||data.subject!==selected.subject||data.board!==boardName||!Array.isArray(data.chapters))throw Error('The chapter list did not match this book.');catalogCache.set(key,data);}
@@ -141,18 +172,38 @@
         const rows=data.chapters.filter(r=>typeof r.chapter==='string'&&r.chapter.trim()&&Array.isArray(r.subtopics)&&r.subtopics.length&&r.subtopics.every(t=>typeof t==='string'&&t.trim()&&t.length<=240));
         const norm=x=>String(x).toLowerCase().replace(/inroduction/g,'introduction').replace(/[^a-z0-9]/g,'');const row=input.chapter?rows.find(r=>norm(r.chapter)===norm(input.chapter)):rows[0];if(!row)throw Error('The requested chapter is not available for this book. Ask the caller to choose an available chapter.');
         const scope=manualScope(selected.className,selected.subject,row.chapter,row.subtopics.join('\n')),url=new URL(toolPageUrl(role,scope));url.searchParams.set('arivReturnWindow',parentName());
-        link.href=url.href;link.textContent='Open '+titles[role];link.hidden=false;message.textContent='';box.scrollIntoView?.({behavior:'smooth',block:'center'});return {displayed:true,requiresTap:true,role,className:selected.className,subject:selected.subject,chapter:row.chapter,message:'The live '+titles[role]+' button is ready. Ask the caller to tap it. Return to Ariv on the tool page returns to this conversation.'};
+        link.href=url.href;link.textContent='Open '+titles[role];link.hidden=false;message.textContent='';box.scrollIntoView?.({behavior:'smooth',block:'center'});return {displayed:true,requiresTap:true,role,className:selected.className,subject:selected.subject,chapter:row.chapter,message:'The live '+titles[role]+' button is ready. Ask the caller to tap it. Ariv stays in this screen with a floating microphone button. Tap Ariv to return to this conversation. A separate ChatGPT app can suspend browser audio; never promise otherwise.'};
       }catch(error){if(own!==version)return {cancelled:true};message.textContent=error.message||'The tools page could not open. Please ask Ariv to try again.';return {error:message.textContent};}
     }
-    link.addEventListener('click',()=>{win.dispatchEvent(new win.CustomEvent('ariv-tools-opening'));});
-    return {open,show:role=>open({role}),observe(){},get current(){return current;},recent:()=>Date.now()-lastCategoryAt<5000};
+    link.addEventListener('click',event=>{event.preventDefault();showWorkspace();});
+    return {open,show:role=>open({role}),observe(){},get current(){return current;},get visible(){return viewOpen;},recent:()=>Date.now()-lastCategoryAt<5000};
   }
   let menuInstance=null,menuDocument=null;
+  let entryWindow=null,entryBridge=null;
+  function reserveExternal(){
+    if(!entryBridge)return null;
+    const opened=entryWindow.open('about:blank','_blank');
+    if(!opened)return null;
+    opened.opener=null;return opened;
+  }
+  function toolLaunched(){if(entryBridge)entryWindow.parent.postMessage({type:'ariv-tool-launched',channel:entryBridge.channel},entryBridge.origin);}
+  function installBridge(doc,win){
+    entryWindow=null;entryBridge=null;
+    if(!['/scimentra-teacher-ai-tools.html','/scimentra-book-learning-support.html','/scimentra-interactive-quiz.html'].includes(win.location.pathname))return;
+    const params=new URLSearchParams(win.location.search),parentOrigin=params.get('arivParentOrigin'),channel=params.get('arivChannel');
+    const allowedParent=['https://scimentra.github.io','https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site','http://127.0.0.1:4173'].includes(parentOrigin);
+    if(params.get('arivEmbedded')==='1'&&win.parent&&win.parent!==win&&allowedParent&&/^[a-f0-9]{24}$/.test(channel||'')){
+      entryWindow=win;entryBridge={origin:parentOrigin,channel};
+      const spacing=el(doc,'style');spacing.textContent='body{padding-bottom:100px!important}';doc.head.append(spacing);
+      win.parent.postMessage({type:'ariv-tools-ready',channel},parentOrigin);
+    }
+  }
   function setupMenu(doc,win) {
     if(!menuInstance||menuDocument!==doc){menuInstance=installMenu(doc,win);menuDocument=doc;}
     return menuInstance;
   }
   function installEntry(doc,win) {
+    entryWindow=null;entryBridge=null;
     const params=new URLSearchParams(win.location.search),id=params.get("arivTool"),role=params.get("arivRole");
     const group=(params.get("arivBrowse")==="1"&&win.location.pathname.endsWith("/scimentra-book-learning-support.html"))||id==="worksheet-teacher"||id==="worksheet-student"?"worksheet":role;
     const browsing=params.get("arivBrowse")==="1";
@@ -161,8 +212,9 @@
     const portal=win.location.pathname.endsWith("/scimentra-teacher-ai-tools.html");
     if((!item&&!browsing) || !["teacher","student"].includes(role) || (group==="worksheet" ? !worksheet : !portal) ||
       (group==="worksheet" && !browsing && id!=="worksheet-"+role)) return;
+    installBridge(doc,win);
     const returnWindow=params.get('arivReturnWindow');
-    if(/^ariv-voice-[a-f0-9]{16,64}$/.test(returnWindow||'')&&!doc.getElementById('sm-ariv-return')){
+    if(!entryBridge&&/^ariv-voice-[a-f0-9]{16,64}$/.test(returnWindow||'')&&!doc.getElementById('sm-ariv-return')){
       const bar=el(doc,'div');bar.id='sm-ariv-return';bar.style.cssText='position:sticky;top:0;z-index:100000;padding:10px;background:#12344b;text-align:left';
       const back=el(doc,'button','','Return to Ariv');back.type='button';back.style.cssText='font:inherit;font-weight:700;min-height:44px;border:1px solid #c7d9dc;border-radius:10px;background:white;color:#12344b;padding:10px 16px';
       back.onclick=()=>{if(win.name===returnWindow){win.history.back();return;}win.close();};bar.append(back);doc.body.prepend(bar);
@@ -194,6 +246,7 @@
     if(!worksheet && focusRequested()) observer.disconnect();
   }
   return {catalog,titles,classes,subjects,selection,toolPageUrl,normalizeScope,scopeFromLink,manualScope,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
+    installBridge,reserveExternal,toolLaunched,isEmbedded:()=>Boolean(entryBridge),
     open:input=>menuInstance?.open(input)||Promise.resolve({error:"The live tools panel is unavailable."}),
     isBrowsing:()=>Boolean(menuInstance?.current),
     observe:text=>menuInstance?.observe(text),
