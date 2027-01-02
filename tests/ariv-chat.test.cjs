@@ -80,3 +80,45 @@ test('a genuine usage stop is explained without asking the user to type Continue
  const f=fixture({request:async()=>new Response('data: '+JSON.stringify({type:'delta',text:'Saved section.'})+'\n\n'+'data: '+JSON.stringify({type:'done',incomplete:true,reason:'usage_limit'})+'\n\n')});
  await f.api.openTool({prompt:'Board work.',title:'Board Work'});await f.finish();assert.match(f.document.querySelector('.sm-chat-status').textContent,/usage limit/);assert.doesNotMatch(f.document.querySelector('.sm-chat-status').textContent,/Ask to continue/);assert.equal(f.calls,1);
 });
+
+const pngImage={mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZklIAAAAASUVORK5CYII='};
+function imageReply(caption='This map shows light and food.'){
+ return new Response([{type:'status',message:'Creating your image…'},...(caption?[{type:'delta',text:caption}]:[]),{type:'image',...pngImage},{type:'done'}].map(x=>'data: '+JSON.stringify(x)+'\n\n').join(''));
+}
+test('Mind Map, Infographic and Visual Revision Sheet render a PNG instead of a text-only placeholder',async()=>{
+ for(const [toolId,title] of [['mind-map','Mind Map'],['infographic','Infographic'],['visual-revision-sheet','Visual Revision Sheet']]){
+  const f=fixture({request:async()=>imageReply()});await f.api.openTool({prompt:'Use only selected plant nutrition textbook facts.',toolId,title});await f.finish();
+  assert.equal(f.calls,1);assert.equal(f.requests[0].outputMode,'image');assert.equal(f.requests[0].toolId,toolId);assert.match(f.document.querySelector('.sm-chat-image img').src,/^data:image\/png;base64,iVBOR/);assert.match(f.document.querySelector('.sm-chat-image img').alt,new RegExp(title));assert.equal(f.document.querySelector('.sm-chat-image-actions a').download,'SciMentra-'+toolId+'.png');assert.equal(f.micStarts,0);
+  assert.equal(f.document.querySelectorAll('.sm-chat-float').length,1);f.document.querySelector('.sm-chat-image-open').click();assert.ok(f.document.querySelector('.sm-chat-image-preview img'));assert.equal(f.document.querySelector('.sm-chat-float').hidden,false);f.document.querySelector('.sm-chat-image-close').click();assert.equal(f.document.querySelector('.sm-chat-image-preview'),null);assert.equal(f.api.visible,true);
+ }
+});
+test('image-only results complete successfully and remain available after returning to Ariv',async()=>{
+ const f=fixture({request:async()=>imageReply('')});await f.api.openTool({prompt:'A source-grounded map.',title:'Mind Map'});await f.finish();assert.equal(f.requests[0].toolId,'mind-map');assert.ok(f.document.querySelector('.sm-chat-image img'));assert.doesNotMatch(f.document.querySelector('.sm-chat-status').textContent,/interrupted/);
+ f.api.close();await f.api.open();assert.equal(f.calls,1);assert.ok(f.document.querySelector('.sm-chat-image img'));assert.equal(f.micStarts,0);
+});
+test('visual follow-ups use the actual latest image without placing base64 in text history or auto-generating another image',async()=>{
+ let count=0;const f=fixture({request:async()=>++count===1?imageReply():new Response('data: '+JSON.stringify({type:'delta',text:'The leaf captures sunlight.'})+'\n\n'+'data: '+JSON.stringify({type:'done'})+'\n\n')});
+ await f.api.openTool({prompt:'Only selected textbook scope.',title:'Mind Map',toolId:'mind-map'});await f.finish();
+ f.document.querySelector('textarea').value='Explain the leaf in this picture.';f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();await f.finish();const request=f.requests[1];
+ assert.equal(request.outputMode,'text');assert.deepEqual(request.referenceImage,pngImage);assert.ok(request.messages.every(m=>Object.keys(m).sort().join(',')==='content,role'));assert.doesNotMatch(JSON.stringify(request.messages),/iVBOR/);assert.equal(request.prompt,'Only selected textbook scope.');assert.match(f.api.currentContext().messages.at(-1).text,/leaf/);assert.equal(f.micStarts,0);
+});
+test('Change image explicitly regenerates from the existing image and keeps original source and both visible results',async()=>{
+ const f=fixture({request:async()=>imageReply()});await f.api.openTool({prompt:'Selected Biology source facts.',title:'Infographic',toolId:'infographic'});await f.finish();f.document.querySelector('.sm-chat-image-edit').click();assert.match(f.document.querySelector('textarea').placeholder,/changes/);
+ f.document.querySelector('textarea').value='Make the labels larger.';f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();await f.finish();
+ assert.equal(f.requests[1].outputMode,'image');assert.deepEqual(f.requests[1].referenceImage,pngImage);assert.equal(f.requests[1].prompt,'Selected Biology source facts.');assert.equal(f.document.querySelectorAll('.sm-chat-image img').length,2);assert.equal(f.micStarts,0);
+});
+test('invalid image data and external or script URLs cannot enter the visual answer',async()=>{
+ for(const image of [{mimeType:'image/svg+xml',data:'<svg onload=alert(1)>'},{mimeType:'image/png',data:'javascript:alert(1)'},{mimeType:'image/png',data:'https://evil.test/track'}]){
+  const f=fixture({request:async()=>new Response([{type:'image',...image},{type:'done'}].map(x=>'data: '+JSON.stringify(x)+'\n\n').join(''))});
+  await f.api.openTool({prompt:'A valid selected source.',title:'Mind Map',toolId:'mind-map'});await f.finish();assert.equal(f.document.querySelector('.sm-chat-image'),null);assert.match(f.document.querySelector('.sm-chat-status').textContent,/could not be displayed/);assert.ok(f.document.querySelector('.sm-chat-retry'));assert.equal(f.calls,1);
+ }
+});
+test('an image failure is visible and retries only when the user explicitly asks',async()=>{
+ let count=0;const f=fixture({request:async()=>++count===1?new Response(JSON.stringify({error:'Image model access needs attention.'}),{status:502}):imageReply()});
+ await f.api.openTool({prompt:'Original source.',title:'Mind Map',toolId:'mind-map'});await f.finish();assert.match(f.document.querySelector('.sm-chat-status').textContent,/access needs attention/);assert.equal(f.calls,1);
+ f.document.querySelector('.sm-chat-retry').click();await tick();await f.finish();assert.equal(f.calls,2);assert.equal(f.requests[1].outputMode,'image');assert.equal(f.requests[1].prompt,'Original source.');assert.ok(f.document.querySelector('.sm-chat-image'));
+});
+test('Clear discards a late image response and never restarts the microphone',async()=>{
+ let release;const f=fixture({request:()=>new Promise(resolve=>{release=()=>resolve(imageReply());})});
+ await f.api.openTool({prompt:'Selected source.',title:'Mind Map',toolId:'mind-map'});await tick();f.document.querySelector('.sm-chat-clear').click();release();await tick();await tick();assert.equal(f.document.querySelector('.sm-chat-image'),null);assert.equal(f.api.currentContext().error,'No tool chat is open yet.');assert.equal(f.micStarts,0);
+});
