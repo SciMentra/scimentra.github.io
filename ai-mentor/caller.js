@@ -551,7 +551,7 @@ function paperSoundToggle(button){
 
 function closeSample(){
  const v=sampleView;sampleView=null;
- if(v){if(v.downloadUrl){const oldUrl=v.downloadUrl;setTimeout(()=>URL.revokeObjectURL(oldUrl),120000);}destroyPaper(v);v.renderTask?.cancel?.();v.prepareTask?.cancel?.();v.loadingTask?.destroy?.().catch?.(()=>{});v.images=[];}
+ if(v){v.paperZoom?.destroy();if(v.downloadUrl){const oldUrl=v.downloadUrl;setTimeout(()=>URL.revokeObjectURL(oldUrl),120000);}destroyPaper(v);v.renderTask?.cancel?.();v.prepareTask?.cancel?.();v.loadingTask?.destroy?.().catch?.(()=>{});v.images=[];}
  const dialog=$('sampleDialog');if(dialog?.open)dialog.close();
  if(v?.book&&v?.panel&&!v.panel.contains(v.book))v.panel.append(v.book);
 }
@@ -576,7 +576,7 @@ function sampleButtons(v){
 }
 function mountPaper(v){
  if(sampleView!==v||!v.imagesReady||v.zoom!==1)return false;
- destroyPaper(v);
+ v.paperZoom?.reset();destroyPaper(v);
  const wide=Math.max(180,v.viewport.clientWidth||320);
  const heightLimit=Math.max(200,Math.floor(window.innerHeight*(v.enlarged?.68:.67)));
  const w=Math.max(150,Math.floor(Math.min(wide-2,heightLimit/v.ratio)));
@@ -587,7 +587,7 @@ function mountPaper(v){
  try{
   const flip=new v.PageFlip(host,{width:w,height:h,size:'fixed',autoSize:false,usePortrait:true,startPage:v.page-1,showCover:false,drawShadow:true,maxShadowOpacity:.45,flippingTime:650,mobileScrollSupport:false,useMouseEvents:true,swipeDistance:28,showPageCorners:true,clickEventForward:false});
   v.flip=flip;v.flipping=false;
-  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;const nextPage=event.data+1;if(nextPage!==v.page){idleActivity();playPaperSound();}v.page=nextPage;v.displayedPage=v.page;sampleButtons(v);});
+  flip.on('flip',event=>{if(sampleView!==v||v.flip!==flip)return;const nextPage=event.data+1;v.paperZoom?.reset();if(nextPage!==v.page){idleActivity();playPaperSound();}v.page=nextPage;v.displayedPage=v.page;sampleButtons(v);});
   flip.on('changeState',event=>{if(sampleView!==v||v.flip!==flip)return;v.flipping=event.data==='flipping'||event.data==='user_fold';sampleButtons(v);});
   flip.loadFromHTML(pages);
   // The flip library tracks the actual dragged fold. Also handle horizontal
@@ -629,11 +629,104 @@ async function preparePaper(v){
   if(v.zoom===1){if(!mountPaper(v))paintSample(v);}else sampleButtons(v);
  }catch(e){if(sampleView!==v)return;v.imagesReady=true;v.flipping=false;sampleButtons(v);v.status.textContent='Paper turn unavailable; you can still read the original sample pages.';}
 }
+// A separate zoom surface keeps two-finger gestures out of the page-flip engine.
+// At 100% the original page-flip remains visible; enlarged pages can be panned.
+function createSamplePaperZoom(v){
+ const viewport=v.viewport, removers=[];
+ let layer=null,picture=null,geometry=null,x=0,y=0,gesture=null,swipe=null,pinched=false,mouse=null;
+ const listen=(target,type,fn,options)=>{target.addEventListener(type,fn,options);removers.push(()=>target.removeEventListener(type,fn,options));};
+ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+ const point=t=>{const r=viewport.getBoundingClientRect();return {x:t.clientX-r.left,y:t.clientY-r.top};};
+ const measure=()=>{
+  const r=viewport.getBoundingClientRect(),w=viewport.clientWidth||r.width,h=viewport.clientHeight||r.height;
+  const canvas=viewport.querySelector('canvas.flipbook-page');
+  const ratio=v.ratio||(canvas&&canvas.height/canvas.width)||1.4142;
+  const bw=Math.min(w,h/ratio),bh=bw*ratio;
+  return {w,h,bw,bh,ox:(w-bw)/2,oy:(h-bh)/2};
+ };
+ const geom=()=>geometry||(geometry=measure());
+ const consume=e=>{if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();};
+ const ensureLayer=()=>{
+  if(layer?.isConnected)return true;
+  const canvas=viewport.querySelector('canvas.flipbook-page');
+  const src=v.images?.[v.page-1]||(canvas?canvas.toDataURL('image/png'):'');
+  if(!src)return false;
+  layer=document.createElement('div');layer.className='sample-zoom-layer';
+  Object.assign(layer.style,{position:'absolute',inset:'0',overflow:'hidden',background:'#e2e8e9',zIndex:'5',touchAction:'none',pointerEvents:'none'});
+  picture=document.createElement('img');picture.alt='Enlarged sample page '+v.page;picture.draggable=false;picture.src=src;
+  Object.assign(picture.style,{position:'absolute',left:'0',top:'0',maxWidth:'none',margin:'0',transformOrigin:'0 0',pointerEvents:'none'});
+  layer.append(picture);viewport.append(layer);return true;
+ };
+ const draw=()=>{
+  const g=geom(),s=v.zoom;
+  x=g.bw*s<=g.w?(g.w-g.bw*s)/2:clamp(x,g.w-g.bw*s,0);
+  y=g.bh*s<=g.h?(g.h-g.bh*s)/2:clamp(y,g.h-g.bh*s,0);
+  if(picture)Object.assign(picture.style,{width:g.bw+'px',height:g.bh+'px',transform:'translate('+x+'px,'+y+'px) scale('+s+')'});
+  viewport.classList.toggle('is-sample-zoomed',s>1);
+ };
+ const reset=()=>{layer?.remove();layer=picture=geometry=null;x=y=0;v.zoom=1;gesture=swipe=mouse=null;pinched=false;viewport.classList.remove('is-sample-zoomed');};
+ const apply=(next,anchor,ax,ay)=>{
+  next=clamp(next,1,4);
+  if(next<=1.001){layer?.remove();layer=picture=null;v.zoom=1;const g=geom();x=g.ox;y=g.oy;draw();return;}
+  const g=geom();if(!ensureLayer())return;
+  v.zoom=next;x=anchor.x-ax*next;y=anchor.y-ay*next;draw();
+ };
+ const setZoom=(next,anchor)=>{
+  const g=geom();if(v.zoom===1&&!layer){x=g.ox;y=g.oy;}
+  anchor=anchor||{x:g.w/2,y:g.h/2};
+  apply(next,anchor,(anchor.x-x)/v.zoom,(anchor.y-y)/v.zoom);
+ };
+ const rebase=touches=>{
+  const g=geom();if(v.zoom===1&&!layer){x=g.ox;y=g.oy;}
+  if(touches.length>=2){
+   const a=point(touches[0]),b=point(touches[1]),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+   gesture={kind:'pinch',distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),scale:v.zoom,ax:(mid.x-x)/v.zoom,ay:(mid.y-y)/v.zoom};pinched=true;
+  }else if(touches.length===1){const p=point(touches[0]);gesture={kind:'drag',start:p,x,y};}
+  else gesture=null;
+ };
+ listen(viewport,'touchstart',e=>{
+  consume(e);if(!e.touches.length)return;
+  if(e.touches.length===1&&!pinched)swipe=point(e.touches[0]);
+  rebase(e.touches);
+ },{capture:true,passive:false});
+ listen(viewport,'touchmove',e=>{
+  consume(e);const ts=e.touches;
+  if(ts.length>=2){
+   if(gesture?.kind!=='pinch')rebase(ts);
+   const a=point(ts[0]),b=point(ts[1]),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2},q=gesture;
+   apply(q.scale*Math.hypot(a.x-b.x,a.y-b.y)/q.distance,mid,q.ax,q.ay);
+  }else if(ts.length===1&&v.zoom>1&&gesture?.kind==='drag'){
+   const p=point(ts[0]);x=gesture.x+p.x-gesture.start.x;y=gesture.y+p.y-gesture.start.y;draw();
+  }
+ },{capture:true,passive:false});
+ const end=(e,cancelled)=>{
+  consume(e);
+  if(e.touches.length){rebase(e.touches);return;}
+  const start=swipe,finish=e.changedTouches[0]?point(e.changedTouches[0]):null,wasPinch=pinched;
+  gesture=swipe=null;pinched=false;
+  if(!cancelled&&!wasPinch&&v.zoom===1&&start&&finish){
+   const dx=finish.x-start.x,dy=finish.y-start.y;
+   if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)turnSample(v,dx<0?1:-1);
+  }
+  if(v.zoom===1&&!v.flip&&v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);
+ };
+ listen(viewport,'touchend',e=>end(e,false),{capture:true,passive:false});
+ listen(viewport,'touchcancel',e=>end(e,true),{capture:true,passive:false});
+ listen(viewport,'mousedown',e=>{if(v.zoom<=1||e.button!==0)return;consume(e);mouse={p:point(e),x,y};},{capture:true});
+ listen(window,'mousemove',e=>{if(!mouse)return;consume(e);const p=point(e);x=mouse.x+p.x-mouse.p.x;y=mouse.y+p.y-mouse.p.y;draw();},{capture:true});
+ listen(window,'mouseup',e=>{if(mouse){consume(e);mouse=null;}},{capture:true});
+ listen(viewport,'wheel',e=>{
+  if(e.ctrlKey||e.metaKey){consume(e);setZoom(v.zoom*Math.exp(-e.deltaY*.008),point(e));}
+  else if(v.zoom>1){consume(e);x-=e.deltaX;y-=e.deltaY;draw();}
+ },{passive:false});
+ viewport.style.position='relative';viewport.style.touchAction='none';viewport.tabIndex=0;
+ return {setZoom,reset,destroy(){reset();for(const remove of removers)remove();}};
+}
+
 function switchSampleZoom(v,zoom){
  if(sampleView!==v)return;
- v.zoom=Math.max(1,Math.min(2.5,zoom));
- if(v.zoom===1&&v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount){mountPaper(v);return;}
- destroyPaper(v);paintSample(v);
+ v.paperZoom?.setZoom(zoom);
+ if(v.zoom===1&&!v.flip&&v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);
 }
 async function paintSample(v){
  if(sampleView!==v||!v.doc)return false;
@@ -655,13 +748,14 @@ async function paintSample(v){
 function turnSample(v,step){
  if(sampleView!==v||!v.doc||v.flipping||!v.imagesReady)return;
  const next=Math.min(v.doc.numPages,Math.max(1,v.page+step));if(next===v.page)return;
+ v.paperZoom?.reset();
  if(!v.flip&&v.images?.length===v.card.pageCount){v.zoom=1;mountPaper(v);}
  if(v.flip){if(step>0)v.flip.flipNext('bottom');else v.flip.flipPrev('bottom');return;}
  v.page=next;idleActivity();playPaperSound();paintSample(v);
 }
 function closeSampleDialog(){
  const v=sampleView,dialog=$('sampleDialog');if(dialog?.open)dialog.close();
- if(v?.book&&v.panel){v.panel.append(v.book);v.enlarged=false;v.zoom=1;if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v)}
+ if(v?.book&&v.panel){v.panel.append(v.book);v.enlarged=false;v.paperZoom?.reset();if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v)}
 }
 async function showSampleBook(card){
  if(!state.publicMode||!state.active||!card||! /^(?:contents-)?(mathematics|physics|chemistry|biology)-[6-9]$/.test(card.key)||!Number.isInteger(card.pageCount)||card.pageCount<1||card.pageCount>100)return false;
@@ -682,15 +776,15 @@ async function showSampleBook(card){
  for(const b of [prev,next,minus,plus,sound,expand])b.type='button';prev.disabled=next.disabled=true;minus.setAttribute('aria-label','Zoom out');plus.setAttribute('aria-label','Zoom in');
  nav.append(prev,counter,next);controls.append(minus,plus,sound,expand);book.append(nav,controls,viewport,status,download,downloadNote);panel.append(book);list.replaceChildren(panel);root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});
  const v={card,panel,book,prev,next,counter,viewport,status,download,downloadNote,page:1,zoom:1,revision:0,doc:null,session:state.session,imagesReady:false,images:[],flip:null,flipping:false,enlarged:false};sampleView=v;
+ v.paperZoom=createSamplePaperZoom(v);
  download.onclick=event=>downloadOfflineFlipbook(v,event);
  paperSoundToggle(sound);sound.onclick=()=>{paperSoundEnabled=!paperSoundEnabled;paperSoundToggle(sound);unlockPaperSound();};
  book.addEventListener('pointerdown',unlockPaperSound,{passive:true});
  prev.onclick=()=>{unlockPaperSound();turnSample(v,-1)};next.onclick=()=>{unlockPaperSound();turnSample(v,1)};
  minus.onclick=()=>switchSampleZoom(v,v.zoom-.25);
  plus.onclick=()=>switchSampleZoom(v,v.zoom+.25);
- expand.onclick=()=>{const dialog=$('sampleDialog');$('sampleDialogTitle').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.title;$('sampleDialogBody').append(book);if(!dialog.open)dialog.showModal();v.enlarged=true;v.zoom=1;if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v);};
- let touch=null;viewport.addEventListener('touchstart',e=>{if(!v.flip&&e.touches.length===1)touch={x:e.touches[0].clientX,y:e.touches[0].clientY};else touch=null},{passive:true});
- viewport.addEventListener('touchend',e=>{if(v.flip||!touch||v.zoom!==1)return;const end=e.changedTouches[0],dx=end.clientX-touch.x,dy=end.clientY-touch.y;touch=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)turnSample(v,dx<0?1:-1)},{passive:true});
+ expand.onclick=()=>{const dialog=$('sampleDialog');$('sampleDialogTitle').textContent='Class '+card.classNumber+' · '+card.subject+' · '+card.title;$('sampleDialogBody').append(book);if(!dialog.open)dialog.showModal();v.enlarged=true;v.paperZoom?.reset();if(v.imagesReady&&v.PageFlip&&v.images?.length===v.card.pageCount)mountPaper(v);else paintSample(v);};
+
  try{
   const lib=await samplePdfLibrary();if(sampleView!==v||state.session!==v.session)return false;
   v.loadingTask=lib.getDocument({url:pdfUrl,isEvalSupported:false,useSystemFonts:true});v.doc=await v.loadingTask.promise;
