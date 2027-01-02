@@ -94,6 +94,12 @@ test('a tool launched from Ariv keeps its page and notifies Ariv only after open
  await b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope,targetWindow});assert.equal(new URL(targetWindow.location.href).origin,'https://chatgpt.com');assert.equal(targetWindow.opener,null);assert.equal(b.location.href,undefined);assert.equal(notifications,1);
  await assert.rejects(b.SciMentraTextbookTools.openChatGPT('Prepare Board Work.',{context:scope}),/Allow the tool/);assert.equal(notifications,1);assert.equal(b.location.href,undefined);
 });
+test('the internal Ariv chat receives authorised textbook context and keeps student restrictions without an external launch',async()=>{
+ let opened,launches=0;const source={mode:'textbook',missing:[],references:[{scope,title:'Selected book section',text}]};
+ const b=browser(async()=>Response.json(source),{SciMentraArivTools:{isEmbedded:()=>true,isChatEnabled:()=>true,openChat:input=>{opened=input;return true;},toolLaunched:()=>launches++}});
+ await b.SciMentraTextbookTools.openChatGPT('Give only one hint. Never reveal the answer.',{context:scope,subtopics:[scope.subtopic],role:'student',title:'Worksheet hint',toolId:'worksheet-student'});
+ assert.equal(opened.role,'student');assert.equal(opened.hintOnly,true);assert.equal(opened.title,'Worksheet hint');assert.equal(opened.context.chapter,scope.chapter);assert.ok(opened.prompt.includes(text));assert.match(opened.prompt,/Give only one hint/);assert.doesNotMatch(opened.prompt,/reader-google-token/);assert.equal(launches,0);assert.equal(b.location.href,undefined);
+});
 
 test('oversized ChatGPT links preserve instructions and material for every matching subtopic',async()=>{
  const prompt='Give one hint covering both selected subtopics.';
@@ -221,5 +227,9 @@ test('a quiz opened from Ariv uses another tab and preserves the current call pa
  let launches=0;const target={closed:false,location:{},opener:'previous',close(){this.closed=true;}},arivTools={isEmbedded:()=>true,reserveExternal:()=>target,toolLaunched:()=>launches++};
  const quiz=quizPage(async()=>Response.json({mode:'general'}),{clipboard:{writeText:async()=>{}},arivTools});quiz.elements.get('concepts-count').value='1';await quiz.click();assert.equal(quiz.calls.length,0);assert.equal(target.location.href,'https://gemini.google.com/app');assert.equal(target.opener,null);assert.equal(launches,1);
  const blocked=quizPage(async()=>Response.json({mode:'general'}),{clipboard:{writeText:async()=>{}},arivTools:{...arivTools,reserveExternal:()=>null}});blocked.elements.get('concepts-count').value='1';await blocked.click();assert.equal(blocked.calls.length,0);assert.ok(blocked.elements.get('prompt-preview').classes.has('show'));assert.equal(launches,1);blocked.elements.get('open-gemini').events.click();assert.equal(launches,2);
+});
+test('an internal Ariv quiz opens its prepared prompt in chat without leaving the call page',async()=>{
+ let opened;const quiz=quizPage(async()=>Response.json({mode:'general'}),{clipboard:{writeText:async()=>{throw Error('Internal chat must not need clipboard');}},arivTools:{isEmbedded:()=>true,isChatEnabled:()=>true,reserveExternal:()=>null,openChat:input=>{opened=input;return true;}}});
+ quiz.elements.get('concepts-count').value='1';await quiz.click();assert.equal(quiz.calls.length,0);assert.equal(opened.title,'Interactive Quiz');assert.match(opened.prompt,/Total Questions: 1/);assert.match(opened.prompt,/CONTENT SOURCE: General content/);assert.equal(quiz.elements.get('prompt-preview').classes.has('show'),false);
 });
 

@@ -722,7 +722,7 @@
 }
 </style>
 <script src="scimentra-mentor-config.js?v=8"></script>
-<script src="scimentra-textbook-tools.js?v=7"></script>
+<script src="scimentra-textbook-tools.js?v=8"></script>
 </head>
 
 <body>
@@ -2240,12 +2240,11 @@ function makeFullQuestionForChatGPT(data) {
 
 
 async function openStudentHint(docId) {
-  window.SciMentraArivTools?.requestCallWindow();
+  if(!window.SciMentraArivTools?.isChatEnabled?.())window.SciMentraArivTools?.requestCallWindow();
 
-  const chatWindow =
-    window.open("about:blank", "_blank");
+  const chatWindow = window.SciMentraArivTools?.isChatEnabled?.()?null:window.open("about:blank", "_blank");
 
-  if (!chatWindow) {
+  if (!chatWindow&&!window.SciMentraArivTools?.isChatEnabled?.()) {
     alert("Please allow popups to open the learning hint.");
     return;
   }
@@ -2359,7 +2358,7 @@ const promptText =
 
 
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
-    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: worksheetSubtopics, role: "student", targetWindow: chatWindow});
+    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: worksheetSubtopics, role: "student", toolId:"worksheet-student", title:"Worksheet hint", hintOnly:true, targetWindow: chatWindow});
 
   } catch (error) {
 
@@ -2369,7 +2368,7 @@ const promptText =
     );
 
     try {
-      chatWindow.close();
+      chatWindow?.close();
     } catch (e) {}
 
     alert(
@@ -2491,11 +2490,11 @@ const promptText =
 
     `Question:\n${fullQuestionForChatGPT}`;
 
-  window.SciMentraArivTools?.requestCallWindow();
-  const chatWindow = window.open("about:blank", "_blank");
+  if(!window.SciMentraArivTools?.isChatEnabled?.())window.SciMentraArivTools?.requestCallWindow();
+  const chatWindow = window.SciMentraArivTools?.isChatEnabled?.()?null:window.open("about:blank", "_blank");
   try {
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
-    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: worksheetSubtopics, role: "teacher", schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null, targetWindow: chatWindow});
+    await window.SciMentraTextbookTools.openChatGPT(promptText, {context: {...BOOK_CONTEXT, chapter: displayChapter || BOOK_CONTEXT.chapter}, subtopics: worksheetSubtopics, role: "teacher", toolId:"worksheet-teacher", title:"Worksheet teaching support", schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null, targetWindow: chatWindow});
   } catch (error) {try {chatWindow?.close();} catch (_) {} alert(error.message);}
 
 });
@@ -2613,5 +2612,5 @@ const promptText =
     });
   }
 </script>
-<script src="scimentra-ariv-tools.js?v=20270102-single-ariv" data-mode="entry" defer></script></body>
+<script src="scimentra-ariv-tools.js?v=20270102-ariv-chat" data-mode="entry" defer></script></body>
 </html>
