@@ -645,7 +645,7 @@
       }
     }
   </style>
-<script src="scimentra-textbook-tools.js?v=7"></script>
+<script src="scimentra-textbook-tools.js?v=8"></script>
 </head>
 
 <body data-school-name="">
@@ -3965,9 +3965,10 @@ default:
   );
     }
   }
-async function openChatGPT(promptText, targetWindow) {
+async function openChatGPT(promptText, targetWindow, metadata={}) {
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
     return window.SciMentraTextbookTools.openChatGPT(promptText, {
+      ...metadata,
       context: TEACHER_CONTEXT,
       subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
       role: selectedRole,
@@ -4058,7 +4059,7 @@ async function openChatGPT(promptText, targetWindow) {
         }
         const prompt = buildPrompt(tool);
 
-        await openChatGPT(prompt, arivToolWindow);
+        await openChatGPT(prompt, arivToolWindow, {toolId:tool,title:window.SciMentraArivTools?.findTool(selectedRole,tool)?.[1]||'SciMentra tool'});
 
       } catch (error) {
         try { arivToolWindow?.close(); } catch (_) {}
@@ -4091,6 +4092,6 @@ async function openChatGPT(promptText, targetWindow) {
 <script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=19"></script><script src="scimentra-video-contract.js?v=4"></script><script src="scimentra-explanation-popup.js?v=4"></script><script src="scimentra-saved-videos.js?v=14"></script><script src="scimentra-personal-player.js?v=21"></script><script src="scimentra-parent-tutor.js?v=22"></script><script src="scimentra-student-interaction.js?v=4"></script><script src="scimentra-live-tutor.js?v=2"></script><script src="scimentra-mentor-ui.js?v=44"></script>
 <script src="scimentra-teacher-mentor.js?v=17"></script>
 <script>window.SciMentraSelect.enhance(document);</script>
-<script src="scimentra-ariv-tools.js?v=20270102-single-ariv" data-mode="entry" defer></script></body>
+<script src="scimentra-ariv-tools.js?v=20270102-ariv-chat" data-mode="entry" defer></script></body>
 </html>
 

@@ -144,7 +144,7 @@
         fallback=el(doc,'div','sm-ariv-fallback');fallback.hidden=true;fallback.append(el(doc,'div','','This browser could not display the tools here.'));const outside=el(doc,'a','','Open tools in a new tab');outside.target='_blank';outside.rel='noopener noreferrer';outside.addEventListener('click',()=>{win.SciMentraArivCallWindow?.request();signal('ariv-tools-opening');});fallback.append(outside);
         workspace.append(frame,fallback,floating);doc.body.append(workspace);
       }
-      const url=new URL(link.href);url.searchParams.set('arivEmbedded','1');url.searchParams.set('arivParentOrigin',win.location.origin);
+      const url=new URL(link.href);url.searchParams.set('arivEmbedded','1');url.searchParams.set('arivParentOrigin',win.location.origin);if(win.SciMentraArivChat)url.searchParams.set('arivChat','1');
       const scopeKey=url.href;
       if(frame.dataset.scope!==scopeKey){
         const bytes=new Uint8Array(12);win.crypto.getRandomValues(bytes);channel=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');url.searchParams.set('arivChannel',channel);frame.dataset.scope=scopeKey;frame.src=url.href;fallback.querySelector('a').href=link.href;fallback.hidden=true;win.clearTimeout(readyTimer);readyTimer=win.setTimeout(()=>{fallback.hidden=false;},12000);
@@ -155,6 +155,10 @@
     win.addEventListener('message',event=>{
       if(!frame||event.origin!==base.slice(0,-1)||event.source!==frame.contentWindow||event.data?.channel!==channel)return;
       if(event.data.type==='ariv-tools-ready'){win.clearTimeout(readyTimer);fallback.hidden=true;}
+      if(event.data.type==='ariv-tool-chat'&&viewOpen&&win.SciMentraArivChat){
+        const input=event.data.chat;if(!input||typeof input.prompt!=='string'||input.prompt.length>80000)return;
+        win.SciMentraArivChat.openTool(input).catch(error=>{message.textContent=error.message||'The tool chat could not open.';});
+      }
       if(event.data.type==='ariv-tools-return')returnToAriv();
       if(event.data.type==='ariv-call-window-request')win.SciMentraArivCallWindow?.request();
       if(event.data.type==='ariv-tool-launched'){signal('ariv-tools-opening');returnToAriv();}
@@ -183,6 +187,7 @@
   let entryWindow=null,entryBridge=null;
   function reserveExternal(){
     if(!entryBridge)return null;
+    if(entryBridge.chat)return null;
     requestCallWindow();
     const opened=entryWindow.open('about:blank','_blank');
     if(!opened)return null;
@@ -194,13 +199,18 @@
     entryWindow.parent.postMessage({type:'ariv-call-window-request',channel:entryBridge.channel},entryBridge.origin);
   }
   function toolLaunched(){if(entryBridge)entryWindow.parent.postMessage({type:'ariv-tool-launched',channel:entryBridge.channel},entryBridge.origin);}
+  function openChat(chat){
+    if(!entryBridge?.chat)return false;
+    if(!chat||typeof chat.prompt!=='string'||!chat.prompt.trim()||chat.prompt.length>80000)throw Error('Select fewer subtopics to open this tool in Ariv.');
+    entryWindow.parent.postMessage({type:'ariv-tool-chat',channel:entryBridge.channel,chat},entryBridge.origin);return true;
+  }
   function installBridge(doc,win){
     entryWindow=null;entryBridge=null;
     if(!['/scimentra-teacher-ai-tools.html','/scimentra-book-learning-support.html','/scimentra-interactive-quiz.html'].includes(win.location.pathname))return;
     const params=new URLSearchParams(win.location.search),parentOrigin=params.get('arivParentOrigin'),channel=params.get('arivChannel');
     const allowedParent=['https://scimentra.github.io','https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site','http://127.0.0.1:4173'].includes(parentOrigin);
     if(params.get('arivEmbedded')==='1'&&win.parent&&win.parent!==win&&allowedParent&&/^[a-f0-9]{24}$/.test(channel||'')){
-      entryWindow=win;entryBridge={origin:parentOrigin,channel};
+      entryWindow=win;entryBridge={origin:parentOrigin,channel,chat:params.get('arivChat')==='1'};
       const spacing=el(doc,'style');spacing.textContent='body{padding-bottom:100px!important}';doc.head.append(spacing);
       win.parent.postMessage({type:'ariv-tools-ready',channel},parentOrigin);
     }
@@ -253,7 +263,7 @@
     if(!worksheet && focusRequested()) observer.disconnect();
   }
   return {catalog,titles,classes,subjects,selection,toolPageUrl,normalizeScope,scopeFromLink,manualScope,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
-    installBridge,reserveExternal,toolLaunched,requestCallWindow,isEmbedded:()=>Boolean(entryBridge),
+    installBridge,reserveExternal,toolLaunched,requestCallWindow,openChat,isChatEnabled:()=>Boolean(entryBridge?.chat),isEmbedded:()=>Boolean(entryBridge),
     open:input=>menuInstance?.open(input)||Promise.resolve({error:"The live tools panel is unavailable."}),
     returnToConversation:()=>menuInstance?.returnToAriv(),
     isBrowsing:()=>Boolean(menuInstance?.current),

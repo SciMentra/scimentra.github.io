@@ -235,8 +235,7 @@ function showSampleAssessment(card,imageData){
  root.hidden=false;root.scrollIntoView?.({block:'start',behavior:'smooth'});return true;
 }
 function showToolExamples(tool,examples){
- if(window.SciMentraArivTools?.isBrowsing())return false;
- if(!state.publicMode||!state.active||!Array.isArray(examples)||!examples.length)return false;
+ if(window.SciMentraArivTools?.isBrowsing())return false; if(!state.publicMode||!state.active||!Array.isArray(examples)||!examples.length)return false;
  const valid=examples.slice(0,2).filter(e=>e&&/^[a-z0-9-]+-\d{2}\.webp$/.test(e.file)&&typeof e.caption==='string'&&typeof e.type==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.imageData||''));
  if(!valid.length)return false;
  const root=$('teachingCard');if(!root)return false;
@@ -639,6 +638,7 @@ if($('closeTeachingCard'))$('closeTeachingCard').onclick=()=>{hideTeachingCard()
 function addBubble(){return null}
 function chunk(){}
 function ui(){const connected=state.ready&&state.active;const busy=state.connecting||state.active;
+ if($('chatAriv'))$('chatAriv').disabled=!deviceGateOpen;
  $('start').disabled=busy||!state.serverKeyConfigured||!deviceGateOpen;
  $('end').disabled=!busy;$('mute').disabled=!connected;$('ownerSetupHint').hidden=busy||state.serverKeyConfigured||!state.owner;
  $('key').disabled=busy;$('language').disabled=busy;$('consent').disabled=busy;
@@ -843,7 +843,10 @@ function returnFromTools(){
  if(readToolReturn())restoreToolConversation();
 }
 window.addEventListener('ariv-tools-requested',()=>hideTeachingCard());
-window.addEventListener('ariv-tools-view',event=>{state.toolsVisible=event.detail?.open===true;if(state.toolsVisible){saveToolReturn();dockCallWindowInTools();}else if(!state.toolsAway)clearToolReturn();if(state.active||state.connecting){idleActivity();ui();}});
+function updateOpenViews(){state.toolsVisible=Boolean(state.toolsPageVisible||state.chatVisible);if(state.toolsVisible){saveToolReturn();dockCallWindowInTools();}else if(!state.toolsAway)clearToolReturn();if(state.active||state.connecting){idleActivity();ui();}}
+window.addEventListener('ariv-tools-view',event=>{state.toolsPageVisible=event.detail?.open===true;updateOpenViews();});
+window.addEventListener('ariv-chat-view',event=>{state.chatVisible=event.detail?.open===true;updateOpenViews();});
+window.addEventListener('ariv-chat-activity',()=>{if(state.active)idleActivity();});
 window.addEventListener('ariv-tools-opening',()=>{if(state.active||state.connecting){state.toolsAway=true;saveToolReturn();idleActivity();}});
 window.addEventListener('pageshow',returnFromTools);window.addEventListener('focus',returnFromTools);document.addEventListener('visibilitychange',returnFromTools);
 
@@ -886,7 +889,8 @@ async function handleMessage(event,session){
    const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
    if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
    if(individual)teamProfileCall=true;
-   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool'&&call.args?.showExamples===true,inlineAssessment:call.name==='show_sample_assessment',secureHistory:historyReady,sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+   if(call.name==='lookup_current_chat'){result=window.SciMentraArivChat?.currentContext()||{error:'No tool chat is open.'};}
+   else if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool'&&call.args?.showExamples===true,inlineAssessment:call.name==='show_sample_assessment',secureHistory:historyReady,sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
@@ -1046,3 +1050,12 @@ maybeOfferInstall();
 
 
 ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;if(state.publicMode){initHistory();initDeviceGate();}else{deviceRegistered=true;openDeviceGate();}state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers whether you previously connected. This tab keeps a temporary call reference so you can return from tools. Optional secure access stores linked enquiry references here; your fingerprint or screen-lock PIN never reaches Ariv. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>{gateScreen('Ariv could not connect. Please try again.','Try again');$('deviceGateButton').onclick=()=>location.reload();status('voiceError','Voice service temporarily unavailable.',true)});
+
+// Chat shares this call's session; it never acquires another microphone.
+window.SciMentraArivChat?.configure({
+ access:()=>deviceGateOpen&&(state.owner||(state.active&&state.ready&&!!state.sessionId&&!!state.sessionKey)),
+ status:()=>api('/api/chat-status'),
+ voice:()=>({connected:state.active&&state.ready,connecting:state.connecting,muted:state.muted}),
+ request:(body,signal)=>fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+(state.owner?'/api/chat':'/api/public-chat'),{method:'POST',cache:'no-store',credentials:'omit',signal,headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...body,...(state.owner?{}:{sessionId:state.sessionId,sessionKey:state.sessionKey})})})
+});
+if($('chatAriv'))$('chatAriv').onclick=()=>window.SciMentraArivChat?.open();

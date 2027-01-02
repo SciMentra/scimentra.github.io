@@ -228,7 +228,14 @@
   }
   async function openChatGPT(prompt,options={}){
     const embedded=global.SciMentraArivTools?.isEmbedded();
-    const url=fitChatGPTLink(prompt,await loadSource(options));
+    const source=await loadSource(options);
+    if(embedded&&global.SciMentraArivTools?.isChatEnabled?.()){
+      const prepared=prompt+sourcePrompt(source);
+      global.SciMentraArivTools.openChat({prompt:prepared,context:options.context||scopeFromURL(),title:options.title||'SciMentra tool',role:options.role||'teacher',hintOnly:options.hintOnly===true||['practice-me','worksheet-student'].includes(options.toolId)});
+      try{if(options.targetWindow&&!options.targetWindow.closed&&options.targetWindow.location.href==='about:blank')options.targetWindow.close();}catch(_){}
+      return;
+    }
+    const url=fitChatGPTLink(prompt,source);
     if(embedded&&(!options.targetWindow||options.targetWindow.closed)){
       if(typeof document==='undefined')throw Error('Allow the tool to open a new tab, then try again. Ariv is still open.');
       return new Promise((resolve,reject)=>{

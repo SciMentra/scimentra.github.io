@@ -360,7 +360,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
 <script src="scimentra-mentor-config.js?v=8"></script>
-<script src="scimentra-textbook-tools.js?v=6"></script>
+<script src="scimentra-textbook-tools.js?v=8"></script>
 </head>
 
 <body>
@@ -761,6 +761,10 @@ INTERACTIVE QUIZ REQUIREMENTS:
         role: QUIZ_CONTEXT.role || "student"
       });
 
+      if(window.SciMentraArivTools?.isChatEnabled?.()){
+        window.SciMentraArivTools.openChat({prompt,title:'Interactive Quiz',context:QUIZ_CONTEXT,role:QUIZ_CONTEXT.role||'student'});
+        showStatus('Quiz opened in Ariv.', 'success');return;
+      }
       const copied=await copyText(prompt);
       if (copied) {
         showStatus("Quiz prompt copied. Paste it into Gemini and tap Send.", "success");
@@ -790,6 +794,6 @@ INTERACTIVE QUIZ REQUIREMENTS:
 
   updateTotal();
 </script>
-<script src="scimentra-ariv-tools.js?v=20270102-single-ariv" data-mode="bridge" defer></script></body>
+<script src="scimentra-ariv-tools.js?v=20270102-ariv-chat" data-mode="bridge" defer></script></body>
 </html>
 
