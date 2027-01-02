@@ -77,7 +77,9 @@ html.sm-ariv-chat-open{overflow:hidden}.sm-chat{position:fixed;inset:0;z-index:1
   }
   async function submit(value,initial=false){
    if(controller||!current)return;
-   const text=String(value===undefined?input.value:value).trim();if(!text)return;
+   let text=String(value===undefined?input.value:value).trim();
+   if(!text&&current.initial&&!current.messages.length){text='Prepare '+current.title+' for '+(current.topic||'the selected topic')+'.';initial=true;}
+   if(!text)return;
    if(!config.access?.()){setNotice('Start your Ariv conversation to use chat.',true);return;}
    if(current.messages.length>=24){setNotice('This chat is full. Clear the chat to start again.',true);return;}
    let status;try{status=await config.status?.();}catch{}
