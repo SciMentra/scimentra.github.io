@@ -13,7 +13,7 @@ function greetingInstruction(returning){
 
 let state={publicMode:false,owner:false,sessionId:null,sessionKey:null,returningBrowser:false,wakeLock:null,wakePending:false,serverKeyConfigured:false,ws:null,audio:null,stream:null,source:null,mic:null,gain:null,playback:new Set(),endAt:0,startedAt:0,limitSeconds:3600,muted:false,session:0,active:false,connecting:false,timer:null,ready:false,msgChain:Promise.resolve(),currentUser:null,currentBot:null,queuedUntil:0};
 const status=(id,txt,error=false)=>{$(id).textContent=txt;$(id).classList.toggle('error',error)};
-async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Error(j.error||'Unable to complete request.');return j}
+async function api(path,body){let opt={cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers={'Content-Type':'text/plain;charset=UTF-8'};opt.body=JSON.stringify(body)}opt.credentials='omit';const r=await fetch('https://scimentra-mitra-reception-pilot.messiahsastry20.chatgpt.site'+path,opt);const j=await r.json().catch(()=>({error:'The private site did not return a response.'}));if(!r.ok)throw Object.assign(Error(j.error||'Unable to complete request.'),{status:r.status});return j}
 // First visits are open. Returning visits require a verified platform passkey.
 let deviceGateOpen=false,deviceBusy=false,deviceId=null,deviceRegistered=false,devicePending=null;
 const DEVICE_INDEX='ariv-device-access-v1';
@@ -73,6 +73,7 @@ async function initDeviceGate(){
  $('deviceGateButton').onclick=()=>deviceOperation(!deviceRegistered);
  $('deviceSetupButton').onclick=()=>deviceOperation(true);
  const supported=historySupported();
+ if(typeof restoreToolConversation==='function'&&await restoreToolConversation())return;
  if(!returning){
   openDeviceGate();$('deviceSetupCard').hidden=!supported;
   if(!supported)$('deviceSetupText').textContent='Screen lock is not available in this browser.';
@@ -93,7 +94,7 @@ async function initDeviceGate(){
 // live voice call or the operating system's own passkey dialog.
 let deviceResumeLocked=false;
 function lockDeviceGate(){
- if(!state.publicMode||!deviceGateOpen)return;
+ if(!state.publicMode||!deviceGateOpen||state.active||state.connecting||(state.resumeAuthorized&&state.pendingReturn&&typeof readToolReturn==='function'&&readToolReturn()))return;
  deviceGateOpen=false;deviceResumeLocked=true;devicePending=null;clearHistoryDetails();
  for(const id of ['installConfirmDialog','micPermissionDialog','brochureDialog','sampleDialog']){const d=$(id);if(d?.open)d.close();}
  gateScreen('Checking screen lock…',null,false);
@@ -712,7 +713,7 @@ function idleMicBuffer(buffer,now=Date.now()){
 }
 function idleTick(now=Date.now()){
  const i=state.idle;if(!state.active||!state.ready||!i||state.ws?.readyState!==WebSocket.OPEN)return;
- if(teamTour?.automatic&&teamTour.listening||i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
+ if(state.toolsAway||teamTour?.automatic&&teamTour.listening||i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
   i.quietSince=now;return;
  }
  const delay=i.phase===0?IDLE_FIRST_MS:IDLE_NEXT_MS;
@@ -728,7 +729,8 @@ function idleUserAction(e){
  if(state.active&&state.ready)idleActivity();
 }
 
-function stop(reason='Call ended.',error=false){
+function stop(reason='Call ended.',error=false,preserveReturn=false){
+ if(!preserveReturn){clearToolReturn();state.resumeHandle=null;state.pendingReturn=false;state.resumeAuthorized=false;state.toolsAway=false;if(state.publicMode&&state.sessionId&&state.sessionKey)api('/api/public-resume',{sessionId:state.sessionId,sessionKey:state.sessionKey,end:true}).catch(()=>{});$('start').textContent='Start Conversation';}
  const had=state.active||state.connecting;state.session++;state.active=false;state.ready=false;state.connecting=false;state.idle=null;hideTeachingCard();
  clearInterval(state.timer);state.timer=null;state.sessionId=null;state.sessionKey=null;releaseScreen();stopPlayback();
  if(state.ws){const w=state.ws;state.ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch{}}
@@ -741,6 +743,67 @@ function stop(reason='Call ended.',error=false){
  if(reason){status('voiceError',reason,error);if(had)addBubble('system',reason)}
  ui()
 }
+
+// Tools return: keep an existing call alive and retain only opaque continuation
+// credentials in this tab. No transcript, audio or owner API key is persisted.
+const ARIV_RETURN_KEY='ariv-active-tools-return-v1';
+function readToolReturn(){
+ try{
+  const r=JSON.parse(sessionStorage.getItem(ARIV_RETURN_KEY)||'null');
+  if(r&&typeof r.sessionId==='string'&&r.sessionId.length>0&&r.sessionId.length<=80&&typeof r.sessionKey==='string'&&r.sessionKey.length>=40&&r.sessionKey.length<=100&&typeof r.handle==='string'&&r.handle.length>0&&r.handle.length<=8192&&!/[\u0000-\u001f]/.test(r.handle)&&Number.isFinite(r.endAt)&&r.endAt>Date.now()&&r.endAt<=Date.now()+3600000)return r;
+  clearToolReturn();return null;
+ }catch{clearToolReturn();return null;}
+}
+function clearToolReturn(){try{sessionStorage.removeItem(ARIV_RETURN_KEY)}catch{}}
+function saveToolReturn(){
+ if(!state.publicMode||!state.active||!state.sessionId||!state.sessionKey||!state.resumeHandle||!state.endAt)return false;
+ try{sessionStorage.setItem(ARIV_RETURN_KEY,JSON.stringify({sessionId:state.sessionId,sessionKey:state.sessionKey,handle:state.resumeHandle,startedAt:state.startedAt,endAt:state.endAt,returningBrowser:state.returningBrowser,language:'auto'}));return true;}catch{return false;}
+}
+function waitingForToolReturn(message='Tap Resume conversation to continue with Ariv.'){
+ state.pendingReturn=true;state.resumeAuthorized=true;state.connecting=false;openDeviceGate();ui();$('start').textContent='Resume conversation';$('start').disabled=false;status('voiceError',message);
+}
+async function restoreToolConversation(fromTap=false){
+ const saved=readToolReturn();if(!saved||state.restoreBusy||!state.publicMode)return false;
+ state.restoreBusy=true;let audio=null,stream=null,earlyAudio;
+ if(fromTap){audio=new AudioContext();earlyAudio=audio.resume().catch(()=>{});}
+ try{
+  const res=await api('/api/public-resume',{sessionId:saved.sessionId,sessionKey:saved.sessionKey,handle:saved.handle,language:saved.language,returningBrowser:saved.returningBrowser});
+  if(!res.resumed||res.expiresAt!==saved.endAt)throw Object.assign(Error('The previous conversation has ended.'),{status:401});
+  state.resumeAuthorized=true;
+  // Returning to an already authorised call never unlocks private enquiries.
+  if(!audio)audio=new AudioContext();
+  const ready=await Promise.race([Promise.resolve(earlyAudio||audio.resume()).then(()=>audio.state==='running'),new Promise(resolve=>setTimeout(()=>resolve(false),1200))]);
+  if(!ready){await audio.close().catch(()=>{});audio=null;waitingForToolReturn();return true;}
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  const session=++state.session;state.audio=audio;state.stream=stream;audio=null;stream=null;state.connecting=true;state.active=false;state.ready=false;state.pendingReturn=false;state.resumeMode=true;state.resumeStartedAt=saved.startedAt;state.resumeEndAt=saved.endAt;state.resumeHandle=saved.handle;state.returningBrowser=saved.returningBrowser;state.toolsAway=false;
+  openDeviceGate();ui();status('voiceError','Resuming your conversation…');connectVoice(res,session);return true;
+ }catch(error){
+  if(error.status===401||error.status===410){clearToolReturn();state.pendingReturn=false;state.resumeAuthorized=false;return false;}
+  if(state.resumeAuthorized){waitingForToolReturn(error?.name==='NotAllowedError'?'Allow the microphone, then tap Resume conversation.':'The conversation could not reconnect yet. Tap Resume conversation to retry.');return true;}
+  // Stay locked if the server has not verified the original call credential.
+  gateScreen('Ariv could not reconnect yet. Tap to retry.','Retry conversation');$('deviceGateButton').disabled=false;$('deviceGateButton').onclick=()=>restoreToolConversation(true).then(restored=>{if(!restored)initDeviceGate();});return true;
+ }finally{state.restoreBusy=false;if(stream)stream.getTracks().forEach(t=>t.stop());if(audio)await audio.close().catch(()=>{});}
+}
+function handleVoiceTransportLoss(message){
+ if((state.toolsAway||state.resumeMode)&&readToolReturn()){
+  stop('',false,true);state.pendingReturn=true;state.resumeAuthorized=true;state.toolsAway=true;
+  if(!document.hidden)restoreToolConversation();return;
+ }
+ stop(message,true);
+}
+function onArivPageHide(event){
+ if((state.active||state.connecting)&&state.toolsAway){releaseScreen();saveToolReturn();return;}
+ if(event?.persisted&&state.pendingReturn&&readToolReturn())return;
+ stop('');lockDeviceGate();
+}
+function returnFromTools(){
+ if(document.hidden||!state.toolsAway)return;
+ if(state.active&&state.ws?.readyState===WebSocket.OPEN){state.toolsAway=false;clearToolReturn();idleActivity();handleVisibility();return;}
+ if(readToolReturn())restoreToolConversation();
+}
+window.addEventListener('ariv-tools-opening',()=>{if(state.active||state.connecting){state.toolsAway=true;saveToolReturn();idleActivity();}});
+window.addEventListener('pageshow',returnFromTools);window.addEventListener('focus',returnFromTools);document.addEventListener('visibilitychange',returnFromTools);
+
 const workletCode="class MitraMic extends AudioWorkletProcessor {constructor(){super();this.pending=[];this.offset=0;} process(inputs){const a=inputs[0]?.[0];if(!a)return true;const ratio=sampleRate/16000;let at=this.offset;for(;at<a.length;at+=ratio)this.pending.push(a[Math.min(a.length-1,Math.floor(at))]);this.offset=at-a.length;while(this.pending.length>=512){const f=this.pending.splice(0,512),b=new ArrayBuffer(1024),v=new DataView(b);for(let i=0;i<512;i++)v.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(f[i]*32767))),true);this.port.postMessage(b,[b]);}return true;}}registerProcessor('mitra-mic',MitraMic);";
 function base64(buf){const a=new Uint8Array(buf);let s='';for(let i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s)}
 async function wireMic(session){
@@ -756,13 +819,16 @@ async function wireMic(session){
 }
 async function handleMessage(event,session){
  if(session!==state.session||testExpired())return;const value=JSON.parse(typeof event.data==='string'?event.data:await event.data.text());
+ if(value.sessionResumptionUpdate?.resumable&&value.sessionResumptionUpdate.newHandle){state.resumeHandle=value.sessionResumptionUpdate.newHandle;if(state.toolsAway)saveToolReturn();}
  if(value.error){stop('Gemini returned a service error. Check quota and project access.',true);return}
  if(value.setupComplete){
-  state.connecting=false;state.active=true;state.ready=true;state.startedAt=Date.now();state.endAt=state.startedAt+1000*state.limitSeconds;resetIdle(state.startedAt);idleModelWork(state.startedAt);ui();requestScreen();
+  const resuming=state.resumeMode===true;state.resumeMode=false;state.pendingReturn=false;
+  state.connecting=false;state.active=true;state.ready=true;state.startedAt=resuming?state.resumeStartedAt:Date.now();state.endAt=resuming?state.resumeEndAt:state.connectionExpiresAt||state.startedAt+1000*state.limitSeconds;if(resuming){clearToolReturn();$('start').textContent='Start Conversation';}
+  resetIdle(state.startedAt);idleModelWork(state.startedAt);ui();requestScreen();
   state.timer=setInterval(()=>{const n=Math.max(0,Math.floor((Date.now()-state.startedAt)/1000));$('timer').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')+' elapsed';if(Date.now()>=state.endAt)stop('The voice provider has reached its connection limit. You can start another conversation.');else idleTick()},250);
   status('voiceError','Connected. You can speak now.');
   if(state.publicMode)rememberVoiceVisit();
-  send({clientContent:{turns:[{role:'user',parts:[{text:greetingInstruction(state.publicMode&&state.returningBrowser)}]}],turnComplete:true}});
+  if(!resuming)send({clientContent:{turns:[{role:'user',parts:[{text:greetingInstruction(state.publicMode&&state.returningBrowser)}]}],turnComplete:true}});
   await wireMic(session);return
  }
  if(value.goAway){status('voiceError','Gemini indicates the session will end soon. Finish your conversation.')}
@@ -829,6 +895,7 @@ function showMicrophonePermission(blocked=false,reason=''){
  if(!dialog.open)dialog.showModal();
 }
 function onStartClick(){
+ if(state.pendingReturn){restoreToolConversation(true).then(restored=>{if(!restored){state.pendingReturn=false;state.resumeAuthorized=false;$('start').textContent='Start Conversation';initDeviceGate();ui();}});return;}
  if(!deviceGateOpen||state.active||state.connecting||$('start').disabled)return;
  // PermissionStatus is only a hint, never a reason to prevent a fresh browser request.
  // A previously denied result can become stale after the user leaves for device settings.
@@ -840,7 +907,17 @@ function refreshMicPermission(){
 }
 refreshMicPermission();window.addEventListener('focus',refreshMicPermission);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMicPermission()});
 $('micCancel').onclick=()=>$('micPermissionDialog').close();
-$('micAllow').onclick=()=>{$('micPermissionDialog').close();start()};
+$('micAllow').onclick=()=>{$('micPermissionDialog').close();state.pendingReturn?restoreToolConversation(true):start()};
+function connectVoice(res,session){
+  state.connectionExpiresAt=res.expiresAt||0;state.sessionId=res.sessionId||null;state.sessionKey=res.sessionKey||null;state.limitSeconds=res.limitSeconds||3600;let token=res.token;
+  const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token));token='';res.token='';
+  state.ws=ws;state.msgChain=Promise.resolve();
+  const timeout=setTimeout(()=>{if(session===state.session&&!state.ready)handleVoiceTransportLoss('Gemini voice connection timed out. Please retry.')},18000);
+  ws.onopen=()=>{if(session===state.session)send({setup:res.setup})};
+  ws.onmessage=e=>{state.msgChain=state.msgChain.then(async()=>{if(session===state.session){await handleMessage(e,session);if(state.ready)clearTimeout(timeout)}}).catch(()=>{if(session===state.session)stop('The voice message could not be processed safely.',true)})};
+  ws.onerror=()=>{clearTimeout(timeout);if(session===state.session)handleVoiceTransportLoss('Gemini voice service could not connect. Please retry.')};
+  ws.onclose=()=>{clearTimeout(timeout);if(session===state.session)handleVoiceTransportLoss('Conversation ended. Start another call if needed.')};
+}
 async function start(){
  if(state.active||state.connecting||!$('consent').checked)return;
  let key=state.serverKeyConfigured?'':$('key').value.trim();if(!state.serverKeyConfigured&&key.length<20)return;
@@ -862,21 +939,14 @@ async function start(){
   state.returningBrowser=state.publicMode&&isReturningBrowser();
   const res=await api(state.publicMode?'/api/public-token':'/api/token',{apiKey:key,language:lang,consent:true,...(state.publicMode?{returningBrowser:state.returningBrowser,visualCards:!!$('teachingCard')}:{})});key='';
   if(session!==state.session)return;
-  state.sessionId=res.sessionId||null;state.sessionKey=res.sessionKey||null;state.limitSeconds=res.limitSeconds||3600;let token=res.token;
-  const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(token));token='';res.token='';
-  state.ws=ws;state.msgChain=Promise.resolve();
-  const timeout=setTimeout(()=>{if(session===state.session&&!state.ready)stop('Gemini voice connection timed out. Check the project key and quota.',true)},18000);
-  ws.onopen=()=>{if(session===state.session)send({setup:res.setup})};
-  ws.onmessage=e=>{state.msgChain=state.msgChain.then(async()=>{if(session===state.session){await handleMessage(e,session);if(state.ready)clearTimeout(timeout)}}).catch(()=>{if(session===state.session)stop('The voice message could not be processed safely.',true)})};
-  ws.onerror=()=>{clearTimeout(timeout);if(session===state.session)stop('Gemini voice service could not connect. Please start another call if needed.',true)};
-  ws.onclose=()=>{clearTimeout(timeout);if(session===state.session)stop('Conversation ended. Start another call if needed.')};
+  connectVoice(res,session);
  }catch(e){key='';$('key').value='';if(session===state.session){if(requestingMic&&['NotAllowedError','PermissionDeniedError','SecurityError'].includes(e?.name)){micGrantedOnce=false;stop('This website could not access your microphone.',true);showMicrophonePermission(true,'The browser refused microphone access, even if the Android app permission is allowed.')}else if(requestingMic&&['NotReadableError','AbortError'].includes(e?.name)){stop('The microphone may be busy or unavailable. Close other calls or recording apps, check microphone access, and try again.',true)}else if(requestingMic&&e?.name==='NotFoundError'){stop('No microphone was found. Check your device and try again.',true)}else stop(safeError(e),true)}else if(stream)stream.getTracks().forEach(t=>t.stop());}
 }
 $('start').onclick=onStartClick;$('end').onclick=()=>stop('Call ended.');$('consent').onchange=ui;$('key').oninput=ui;
 $('mute').onclick=()=>{state.muted=!state.muted;state.stream?.getAudioTracks().forEach(t=>t.enabled=!state.muted);ui()};
 $('keepAwake').onchange=()=>{$('keepAwake').checked?requestScreen():releaseScreen()};
 for(const name of ['pointerdown','touchstart','keydown','wheel'])document.addEventListener(name,idleUserAction,{capture:true,passive:true});
-document.addEventListener('visibilitychange',handleVisibility);window.addEventListener('pagehide',()=>stop(''));
+document.addEventListener('visibilitychange',handleVisibility);window.addEventListener('pagehide',onArivPageHide);
 let installPrompt=null;
 function installedMentor(){return Boolean(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true)}
 function showInstallInstructions(){
@@ -901,7 +971,7 @@ function maybeOfferInstall(){
  if(!deviceGateOpen)return;
  if(installedMentor()){$('installCard').hidden=true;return}
  if(readInstallHint('session','ariv-install-dismissed')||readInstallHint('local','ariv-install-confirmed'))return;
- if(state.active||state.connecting||$('micPermissionDialog').open||installDialog.open)return;
+ if(state.active||state.connecting||state.pendingReturn||$('micPermissionDialog').open||installDialog.open)return;
  openInstallDialog();
 }
 window.addEventListener('beforeinstallprompt',event=>{
@@ -930,4 +1000,4 @@ $('installConfirm').onclick=async()=>{
 maybeOfferInstall();
 
 
-ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;if(state.publicMode){initHistory();initDeviceGate();}else{deviceRegistered=true;openDeviceGate();}state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers whether you previously connected. Optional secure access stores only linked enquiry references here; your fingerprint or screen-lock PIN never reaches Ariv. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>{gateScreen('Ariv could not connect. Please try again.','Try again');$('deviceGateButton').onclick=()=>location.reload();status('voiceError','Voice service temporarily unavailable.',true)});
+ui();api('/api/caller-status').then(h=>{state.publicMode=h.publicMode===true;if(state.publicMode){initHistory();initDeviceGate();}else{deviceRegistered=true;openDeviceGate();}state.owner=h.owner===true;state.serverKeyConfigured=h.ready===true;$('privacyNotice').textContent=state.publicMode?'AI voice uses Gemini. Starting authorises microphone access. With your permission we may save school contact details for follow-up. This browser remembers whether you previously connected. This tab keeps a temporary call reference so you can return from tools. Optional secure access stores linked enquiry references here; your fingerprint or screen-lock PIN never reaches Ariv. Do not share student or sensitive information.':'AI voice powered by Gemini. By starting, you permit microphone access until the call ends. Please do not share personal or student information.';if(!h.ready&&!h.owner)status('voiceError','Voice calling is not available at the moment.',true);ui()}).catch(e=>{gateScreen('Ariv could not connect. Please try again.','Try again');$('deviceGateButton').onclick=()=>location.reload();status('voiceError','Voice service temporarily unavailable.',true)});
