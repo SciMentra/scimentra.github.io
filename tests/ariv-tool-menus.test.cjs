@@ -47,10 +47,12 @@ test("legacy sample key remains compatible without forcing a sample",()=>{
 });
 function menuFixture(fetcher){
  const {document,window}=parseHTML("<html><head></head><body><section id='teachingCard'></section></body></html>");
+ window.location={origin:'https://scimentra.github.io'};window.history={state:null,pushState(state){this.state=state;},back(){this.state=null;window.dispatchEvent(new window.Event('popstate'));}};
+ let timer;window.setTimeout=fn=>{timer=fn;return 1;};window.clearTimeout=()=>{timer=null;};
  const proto=Object.getPrototypeOf(document.createElement('select'));
  Object.defineProperty(proto,'value',{configurable:true,get(){return [...this.querySelectorAll('option')].find(x=>x.hasAttribute('selected'))?.value||this.querySelector('option')?.value||'';},set(v){for(const option of this.querySelectorAll('option')){option.removeAttribute('selected');if(option.value===v)option.setAttribute('selected','');}}});
  const calls=[];window.fetch=async(url,options)=>{calls.push({url,options});return fetcher?fetcher(url):Response.json({className:'8th Class',board:'IIT & NEET Foundation',subject:'Physics IIT & NEET',chapters:[{chapter:'Units and Dimensions',subtopics:['Units','Dimensions']},{chapter:'Motion (Assimilation 1)',subtopics:['Distance','Speed']}]});};
- const ui=api.installMenu(document,window);return {document,window,ui,calls,box:document.getElementById('sm-ariv-menu')};
+ const ui=api.installMenu(document,window);return {document,window,ui,calls,box:document.getElementById('sm-ariv-menu'),timeout:()=>timer?.()};
 }
 test('only a requested category shows one live-page button; no form or embedded preview appears',async()=>{
  const f=menuFixture();assert.equal(f.box.hidden,true);assert.equal(f.box.querySelectorAll('select,input,iframe').length,0);
@@ -59,6 +61,22 @@ test('only a requested category shows one live-page button; no form or embedded 
  const result=await f.ui.open({role:'teacher',classNumber:8,subject:'Physics'});assert.equal(result.displayed,true);assert.equal(result.requiresTap,true);
  const link=f.box.querySelector('a'),url=new URL(link.href);assert.equal(link.textContent,'Open Teacher Tools');assert.equal(link.target,'_blank');assert.match(link.rel,/noopener/);assert.equal(url.searchParams.get('chapter'),'Units and Dimensions');assert.equal(url.searchParams.get('subtopics'),'Units\nDimensions');assert.match(url.searchParams.get('arivReturnWindow'),/^ariv-voice-[a-f0-9]+$/);assert.equal(f.box.querySelectorAll('select,input,iframe').length,0);
  await f.ui.open({role:'student',classNumber:8,subject:'Physics'});assert.equal(new URL(link.href).searchParams.get('arivRole'),'student');await f.ui.open({role:'worksheet',classNumber:8,subject:'Physics'});assert.equal(new URL(link.href).pathname,'/scimentra-book-learning-support.html');assert.equal(f.calls.length,1);
+});
+test('tools open in the same Ariv screen with a floating return control and browser Back',async()=>{
+ const f=menuFixture();let requested=0,views=[];f.window.addEventListener('ariv-tools-requested',()=>requested++);f.window.addEventListener('ariv-tools-view',e=>views.push(e.detail.open));
+ await f.ui.open({role:'teacher',classNumber:8,subject:'Physics'});assert.equal(requested,1);assert.equal(f.document.querySelector('iframe'),null);
+ f.box.querySelector('a').click();const workspace=f.document.getElementById('sm-ariv-workspace'),frame=workspace.querySelector('iframe'),url=new URL(frame.src);
+ assert.equal(workspace.hidden,false);assert.equal(f.ui.visible,true);assert.equal(url.origin,'https://scimentra.github.io');assert.equal(url.searchParams.get('arivEmbedded'),'1');assert.equal(url.searchParams.get('arivParentOrigin'),f.window.location.origin);assert.match(url.searchParams.get('arivChannel'),/^[a-f0-9]{24}$/);assert.deepEqual(views,[true]);
+ workspace.querySelector('button').onclick();assert.equal(workspace.hidden,true);assert.equal(f.ui.visible,false);assert.deepEqual(views,[true,false]);assert.equal(frame.src,url.href);
+ f.box.querySelector('a').click();assert.equal(frame.src,url.href);f.window.history.back();assert.equal(workspace.hidden,true);
+});
+test('only the requested tool frame can signal readiness, a launch or a return',async()=>{
+ const f=menuFixture();let openings=0;f.window.addEventListener('ariv-tools-opening',()=>openings++);await f.ui.open({role:'teacher',classNumber:8,subject:'Physics'});f.box.querySelector('a').click();
+ const workspace=f.document.getElementById('sm-ariv-workspace'),frame=workspace.querySelector('iframe'),channel=new URL(frame.src).searchParams.get('arivChannel'),source={};Object.defineProperty(frame,'contentWindow',{value:source});
+ const message=(type,override={})=>{const event=new f.window.Event('message');Object.assign(event,{origin:'https://scimentra.github.io',source,data:{type,channel},...override});f.window.dispatchEvent(event);};
+ message('ariv-tools-return',{origin:'https://elsewhere.test'});message('ariv-tools-return',{source:{}});message('ariv-tools-return',{data:{type:'ariv-tools-return',channel:'wrong'}});assert.equal(workspace.hidden,false);
+ f.timeout();assert.equal(workspace.querySelector('.sm-ariv-fallback').hidden,false);message('ariv-tools-ready');assert.equal(workspace.querySelector('.sm-ariv-fallback').hidden,true);
+ message('ariv-tool-launched');assert.equal(openings,1);assert.equal(workspace.hidden,true);
 });
 test('unavailable or unlisted chapters never produce a live-page link',async()=>{
  const f=menuFixture(()=>Response.json({message:'Chapter list unavailable'},{status:503}));const result=await f.ui.open({role:'teacher',classNumber:8,subject:'Physics'});assert.match(result.error,/unavailable/);assert.equal(f.box.querySelector('a').hidden,true);
@@ -87,4 +105,12 @@ test('browse URLs retain normal role gates and never auto-start a tool',()=>{
 test('Return to Ariv closes only the tools tab or uses Back in a same-tab browser',()=>{
  const {document,window}=parseHTML("<html><body><div id='role-gate'></div><button id='role-teacher-btn'></button></body></html>");let closes=0,backs=0;const target='ariv-voice-0123456789abcdef';window.location={pathname:'/scimentra-teacher-ai-tools.html',search:new URL(api.toolPageUrl('teacher',scope)).search+'&arivReturnWindow='+target};window.name='';window.close=()=>closes++;window.history={state:null,back:()=>backs++};document.getElementById('role-teacher-btn').click=()=>{};
  const previous=global.MutationObserver;global.MutationObserver=class{observe(){}disconnect(){}};try{api.installEntry(document,window);const button=document.querySelector('#sm-ariv-return button');assert.equal(button.textContent,'Return to Ariv');button.onclick();assert.equal(closes,1);assert.equal(backs,0);window.name=target;button.onclick();assert.equal(backs,1);}finally{global.MutationObserver=previous;}
+});
+test('embedded portals keep normal role access and send only channel-bound UI messages',()=>{
+ const {document,window}=parseHTML("<html><head></head><body><button id='role-teacher-btn'></button></body></html>"),messages=[],opened={location:{},opener:'previous'},channel='0123456789abcdef01234567';
+ window.location={pathname:'/scimentra-teacher-ai-tools.html',search:new URL(api.toolPageUrl('teacher',scope)).search+'&arivEmbedded=1&arivParentOrigin=https%3A%2F%2Fscimentra.github.io&arivChannel='+channel};window.history={state:null};window.parent={postMessage:(message,origin)=>messages.push({message,origin})};window.open=()=>opened;let roles=0;document.getElementById('role-teacher-btn').click=()=>roles++;
+ const previous=global.MutationObserver;global.MutationObserver=class{observe(){}disconnect(){}};try{
+  api.installEntry(document,window);assert.equal(roles,1);assert.equal(api.isEmbedded(),true);assert.equal(document.getElementById('sm-ariv-return'),null);assert.deepEqual(messages[0],{message:{type:'ariv-tools-ready',channel},origin:'https://scimentra.github.io'});
+  assert.equal(api.reserveExternal(),opened);assert.equal(opened.opener,null);api.toolLaunched();assert.equal(messages[1].message.type,'ariv-tool-launched');assert.deepEqual(Object.keys(messages[1].message).sort(),['channel','type']);window.open=()=>null;assert.equal(api.reserveExternal(),null);
+ }finally{global.MutationObserver=previous;}
 });

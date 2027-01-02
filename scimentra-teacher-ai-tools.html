@@ -645,7 +645,7 @@
       }
     }
   </style>
-<script src="scimentra-textbook-tools.js?v=6"></script>
+<script src="scimentra-textbook-tools.js?v=7"></script>
 </head>
 
 <body data-school-name="">
@@ -3965,18 +3965,20 @@ default:
   );
     }
   }
-async function openChatGPT(promptText) {
+async function openChatGPT(promptText, targetWindow) {
     if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
     return window.SciMentraTextbookTools.openChatGPT(promptText, {
       context: TEACHER_CONTEXT,
       subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
       role: selectedRole,
+      targetWindow,
       schoolToken: async () => questionsAuth.currentUser ? questionsAuth.currentUser.getIdToken() : null
     });
   }
 
   toolButtons.forEach(button => {
     button.addEventListener("click", async () => {
+      let arivToolWindow=null;
       try {
 
                const tool = button.dataset.tool || "";
@@ -3985,6 +3987,7 @@ async function openChatGPT(promptText) {
                  subtopicsPicker.scrollIntoView({behavior:"smooth",block:"center"});
                  return;
                }
+               if(!["personal-tutor","teacher-mentor","interactive-quiz"].includes(tool))arivToolWindow=window.SciMentraArivTools?.reserveExternal();
                rememberToolsSession();
                // Personal Tutor opens its board and parent connection first. Its lesson and textbook
                // requests still require the server-verified, chapter-scoped parent tutor token.
@@ -4002,6 +4005,7 @@ async function openChatGPT(promptText) {
                if (!window.SciMentraTextbookTools) throw new Error("Refresh this page to load textbook support.");
                await window.SciMentraTextbookTools.ensureAccess({
                  context: TEACHER_CONTEXT,
+                 targetWindow: arivToolWindow,
                  subtopics: qrSubtopicItems.length ? getSelectedQrSubtopics() : [],
                  role: selectedRole,
                  access: selectedRole === "student" ? "student" : isFreeTeacherAccess ? "complimentary" : "school",
@@ -4030,8 +4034,11 @@ async function openChatGPT(promptText) {
           const quizUrl =
             "scimentra-interactive-quiz.html?" +
             quizParams.toString();
-
-                           window.location.href = quizUrl;
+          if(window.SciMentraArivTools?.isEmbedded()){
+            const arivParams=new URLSearchParams(window.location.search),embeddedUrl=new URL(quizUrl,window.location.href);
+            for(const key of ['arivEmbedded','arivParentOrigin','arivChannel'])embeddedUrl.searchParams.set(key,arivParams.get(key)||'');
+            window.location.replace(embeddedUrl.href);
+          }else window.location.href = quizUrl;
 
           return;
         }
@@ -4051,10 +4058,10 @@ async function openChatGPT(promptText) {
         }
         const prompt = buildPrompt(tool);
 
-        await openChatGPT(prompt);
+        await openChatGPT(prompt, arivToolWindow);
 
       } catch (error) {
-
+        try { arivToolWindow?.close(); } catch (_) {}
         if (error?.cancelled) return;
         showUiNotice(error && error.message ? error.message : "Could not open the AI learning tool.");
 
@@ -4084,6 +4091,6 @@ async function openChatGPT(promptText) {
 <script src="scimentra-select.js?v=10"></script><script src="scimentra-lesson-player.js?v=19"></script><script src="scimentra-video-contract.js?v=4"></script><script src="scimentra-explanation-popup.js?v=4"></script><script src="scimentra-saved-videos.js?v=14"></script><script src="scimentra-personal-player.js?v=21"></script><script src="scimentra-parent-tutor.js?v=22"></script><script src="scimentra-student-interaction.js?v=4"></script><script src="scimentra-live-tutor.js?v=2"></script><script src="scimentra-mentor-ui.js?v=44"></script>
 <script src="scimentra-teacher-mentor.js?v=17"></script>
 <script>window.SciMentraSelect.enhance(document);</script>
-<script src="scimentra-ariv-tools.js?v=20270102-return-flow" data-mode="entry" defer></script></body>
+<script src="scimentra-ariv-tools.js?v=20270102-floating-tools" data-mode="entry" defer></script></body>
 </html>
 

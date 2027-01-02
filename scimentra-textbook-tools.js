@@ -227,8 +227,23 @@
     return fitted;
   }
   async function openChatGPT(prompt,options={}){
+    const embedded=global.SciMentraArivTools?.isEmbedded();
     const url=fitChatGPTLink(prompt,await loadSource(options));
-    if(options.targetWindow&&!options.targetWindow.closed)options.targetWindow.location.href=url;else global.location.href=url;
+    if(embedded&&(!options.targetWindow||options.targetWindow.closed)){
+      if(typeof document==='undefined')throw Error('Allow the tool to open a new tab, then try again. Ariv is still open.');
+      return new Promise((resolve,reject)=>{
+        const dialog=document.createElement('dialog');dialog.className='sc-textbook-dialog';dialog.setAttribute('aria-label','Open your tool in ChatGPT');
+        const heading=document.createElement('h2');heading.textContent='Your tool is ready';
+        const note=document.createElement('p');note.textContent='Open it in ChatGPT. Ariv will stay open here.';
+        const launch=document.createElement('a');launch.textContent='Open in ChatGPT';launch.href=url;launch.target='_blank';launch.rel='noopener noreferrer';launch.className='sc-textbook-primary';launch.style.cssText='display:block;text-align:center;text-decoration:none;box-sizing:border-box';
+        const cancel=document.createElement('button');cancel.type='button';cancel.className='sc-textbook-return';cancel.textContent='Back to tools';
+        const dismiss=()=>{dialog.close();dialog.remove();reject(Object.assign(Error('Tool opening cancelled.'),{cancelled:true}));};cancel.onclick=dismiss;dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
+        launch.addEventListener('click',()=>{global.SciMentraArivTools.toolLaunched();setTimeout(()=>{dialog.close();dialog.remove();resolve();},0);});
+        dialog.append(heading,note,launch,cancel);document.body.append(dialog);dialog.showModal();
+      });
+    }
+    if(options.targetWindow&&!options.targetWindow.closed){if(embedded)options.targetWindow.opener=null;options.targetWindow.location.href=url;}else global.location.href=url;
+    global.SciMentraArivTools?.toolLaunched();
   }
   if(typeof document!=='undefined'){
     const style=document.createElement('style');style.textContent=`

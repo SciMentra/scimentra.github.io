@@ -647,6 +647,7 @@ function ui(){const connected=state.ready&&state.active;const busy=state.connect
  $('onlineDot').classList.toggle('on',connected);$('orb').classList.toggle('on',connected);$('meter').classList.toggle('on',connected&&!state.muted);
  $('mute').textContent=state.muted?'Unmute microphone':'Mute microphone';
  if(!busy)$('timer').textContent='Ready when you are';syncScreenStatus();
+ if(window.CustomEvent)window.dispatchEvent?.(new window.CustomEvent('ariv-voice-state',{detail:{connected,connecting:state.connecting,muted:state.muted}}));
 }
 function syncScreenStatus(){
  const active=state.connecting||state.active;
@@ -713,7 +714,7 @@ function idleMicBuffer(buffer,now=Date.now()){
 }
 function idleTick(now=Date.now()){
  const i=state.idle;if(!state.active||!state.ready||!i||state.ws?.readyState!==WebSocket.OPEN)return;
- if(state.toolsAway||teamTour?.automatic&&teamTour.listening||i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
+ if(state.toolsVisible||state.toolsAway||teamTour?.automatic&&teamTour.listening||i.toolBusy||i.modelUntil>now||state.playback.size>0||state.queuedUntil>(state.audio?.currentTime||0)+.05){
   i.quietSince=now;return;
  }
  const delay=i.phase===0?IDLE_FIRST_MS:IDLE_NEXT_MS;
@@ -785,14 +786,14 @@ async function restoreToolConversation(fromTap=false){
  }finally{state.restoreBusy=false;if(stream)stream.getTracks().forEach(t=>t.stop());if(audio)await audio.close().catch(()=>{});}
 }
 function handleVoiceTransportLoss(message){
- if((state.toolsAway||state.resumeMode)&&readToolReturn()){
+ if((state.toolsAway||state.toolsVisible||state.resumeMode)&&readToolReturn()){
   stop('',false,true);state.pendingReturn=true;state.resumeAuthorized=true;state.toolsAway=true;
   if(!document.hidden)restoreToolConversation();return;
  }
  stop(message,true);
 }
 function onArivPageHide(event){
- if((state.active||state.connecting)&&state.toolsAway){releaseScreen();saveToolReturn();return;}
+ if((state.active||state.connecting)&&(state.toolsAway||state.toolsVisible)){releaseScreen();saveToolReturn();return;}
  if(event?.persisted&&state.pendingReturn&&readToolReturn())return;
  stop('');lockDeviceGate();
 }
@@ -801,6 +802,8 @@ function returnFromTools(){
  if(state.active&&state.ws?.readyState===WebSocket.OPEN){state.toolsAway=false;clearToolReturn();idleActivity();handleVisibility();return;}
  if(readToolReturn())restoreToolConversation();
 }
+window.addEventListener('ariv-tools-requested',()=>hideTeachingCard());
+window.addEventListener('ariv-tools-view',event=>{state.toolsVisible=event.detail?.open===true;if(state.toolsVisible)saveToolReturn();else if(!state.toolsAway)clearToolReturn();if(state.active||state.connecting){idleActivity();ui();}});
 window.addEventListener('ariv-tools-opening',()=>{if(state.active||state.connecting){state.toolsAway=true;saveToolReturn();idleActivity();}});
 window.addEventListener('pageshow',returnFromTools);window.addEventListener('focus',returnFromTools);document.addEventListener('visibilitychange',returnFromTools);
 
@@ -819,7 +822,7 @@ async function wireMic(session){
 }
 async function handleMessage(event,session){
  if(session!==state.session||testExpired())return;const value=JSON.parse(typeof event.data==='string'?event.data:await event.data.text());
- if(value.sessionResumptionUpdate?.resumable&&value.sessionResumptionUpdate.newHandle){state.resumeHandle=value.sessionResumptionUpdate.newHandle;if(state.toolsAway)saveToolReturn();}
+ if(value.sessionResumptionUpdate?.resumable&&value.sessionResumptionUpdate.newHandle){state.resumeHandle=value.sessionResumptionUpdate.newHandle;if(state.toolsAway||state.toolsVisible)saveToolReturn();}
  if(value.error){stop('Gemini returned a service error. Check quota and project access.',true);return}
  if(value.setupComplete){
   const resuming=state.resumeMode===true;state.resumeMode=false;state.pendingReturn=false;
@@ -843,7 +846,7 @@ async function handleMessage(event,session){
    const individual=call.name==='show_brochure_panel'&&['prabhu','raj','surya','messiah'].includes(call.args?.kind);
    if(individual&&teamProfileCall){responses.push({id:call.id,name:call.name,response:{error:'Show only one individual at a time. Finish speaking about the current person and then call the next profile separately.'}});continue;}
    if(individual)teamProfileCall=true;
-   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool',inlineAssessment:call.name==='show_sample_assessment',secureHistory:historyReady,sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
+   if(state.publicMode){result=await api('/api/public-tool',{sessionId:state.sessionId,sessionKey:state.sessionKey,name:call.name,args:call.args||{},inlineBrochure:call.name==='show_brochure_panel',teamTour:call.name==='show_brochure_panel',automaticTeamTour:call.name==='show_brochure_panel',inlineToolExamples:call.name==='lookup_ai_tool'&&call.args?.showExamples===true,inlineAssessment:call.name==='show_sample_assessment',secureHistory:historyReady,sampleContext:call.name==='lookup_sample_page'&&sampleView?.displayedPage?{key:sampleView.card.key,page:sampleView.displayedPage}:undefined})}
    else if(call.name==='show_contact_card'){result={displayed:false,message:'Contact information cannot be read out in this owner-only voice session. Offer to record a non-personal enquiry instead.'}}
    else if(['lookup_syllabus','lookup_approved_answer','record_enquiry'].includes(call.name))result=await api('/api/tool',{name:call.name,args:call.args||{}});
    else result={error:'Unsupported tool.'}
