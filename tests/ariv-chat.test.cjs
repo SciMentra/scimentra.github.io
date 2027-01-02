@@ -10,7 +10,7 @@ function fixture({ready=true,allowed=true,request}={}){
  let micStarts=0,calls=0,statusCalls=0;const requests=[];window.navigator.mediaDevices={getUserMedia(){micStarts++;}};
  const api=chat.install(document,window);api.configure({access:()=>allowed,status:async()=>{statusCalls++;return {ready};},voice:()=>({connected:true,muted:false}),request:async(body,signal)=>{calls++;requests.push(structuredClone(body));if(request)return request(body,signal);return new Response('data: '+JSON.stringify({type:'delta',text:'**Nutrition** means obtaining food. <img src=x onerror=alert(1)>'})+'\n\n'+'data: '+JSON.stringify({type:'done'})+'\n\n');}});
  const finish=async()=>{for(let i=0;i<20&&document.querySelector('#sm-ariv-chat')?.getAttribute('aria-busy')==='true';i++)await tick();};
- return {document,window,api,requests,finish,get calls(){return calls;},get statusCalls(){return statusCalls;},get micStarts(){return micStarts;}};
+ return {document,window,api,requests,finish,activate:()=>{ready=true;},get calls(){return calls;},get statusCalls(){return statusCalls;},get micStarts(){return micStarts;}};
 }
 test('chat stays dormant until asked and reports pending connection without an AI request',async()=>{
  const f=fixture({ready:false});assert.equal(f.document.getElementById('sm-ariv-chat'),null);assert.equal(f.calls,0);assert.equal(f.statusCalls,0);
@@ -42,4 +42,10 @@ test('only the visible trusted tool frame can open a chat with its prepared prom
  const menu=tools.installMenu(document,window);await menu.open({role:'teacher',classNumber:6,subject:'Biology'});document.querySelector('#sm-ariv-menu a').click();const frame=document.querySelector('iframe'),url=new URL(frame.src),source={};Object.defineProperty(frame,'contentWindow',{value:source});assert.equal(url.searchParams.get('arivChat'),'1');
  const message=overrides=>{const e=new window.Event('message');Object.assign(e,{origin:'https://scimentra.github.io',source,data:{type:'ariv-tool-chat',channel:url.searchParams.get('arivChannel'),chat:{prompt:'Authorised selected-book context'}},...overrides});window.dispatchEvent(e);};
  message({origin:'https://elsewhere.test'});message({source:{}});message({data:{type:'ariv-tool-chat',channel:'wrong',chat:{prompt:'Injected'}}});assert.equal(opened,0);message({});await tick();assert.equal(opened,1);assert.equal(menu.visible,true);
+});
+
+test('Send prepares a waiting tool after connection becomes ready, with no text entry or new microphone',async()=>{
+ const f=fixture({ready:false});await f.api.openTool({prompt:'Prepare only the selected textbook board work.',title:'Board Work',role:'teacher'});await tick();assert.equal(f.calls,0);f.activate();
+ f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();await f.finish();assert.equal(f.calls,1);assert.deepEqual(f.requests[0].messages,[]);assert.equal(f.requests[0].prompt,'Prepare only the selected textbook board work.');assert.equal(f.micStarts,0);
+ const generic=fixture();await generic.api.open();generic.document.querySelector('form').dispatchEvent(new generic.window.Event('submit',{cancelable:true}));await tick();assert.equal(generic.calls,0);
 });
