@@ -215,6 +215,74 @@ function renderDemo(card,list){
  const panels=entries.map(([label,body],i)=>row('li','demo-block panel-'+(i%4),label||('Example '+(i+1)),body));
  list.replaceChildren(...panels);
 }
+// Paper previews keep gestures inside the image instead of zooming the whole Ariv page.
+function createPaperZoom(viewport,picture,win=window){
+ if(!viewport?.addEventListener||!picture?.addEventListener)return {reset(){}};
+ const points=new Map(),listeners=[];let scale=1,x=0,y=0,width=0,height=0,baseWidth=0,baseHeight=0,gesture=null;
+ const listen=(target,type,handler,options)=>{target.addEventListener(type,handler,options);listeners.push(()=>target.removeEventListener(type,handler,options));};
+ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+ const point=e=>{const r=viewport.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
+ function draw(){
+  const w=baseWidth*scale,h=baseHeight*scale;
+  x=w<=width?(width-w)/2:clamp(x,width-w,0);y=h<=height?(height-h)/2:clamp(y,height-h,0);
+  picture.style.width=baseWidth+'px';picture.style.height=baseHeight+'px';picture.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+  viewport.classList.toggle('is-zoomed',scale>1);viewport.setAttribute('aria-label','Paper preview, '+Math.round(scale*100)+'% zoom. Pinch to zoom and drag to move. Keyboard: plus, minus, zero and arrow keys.');
+ }
+ function reset(){
+  for(const id of points.keys())try{viewport.releasePointerCapture?.(id);}catch{}
+  points.clear();gesture=null;scale=1;
+  const r=viewport.getBoundingClientRect();width=viewport.clientWidth||r.width;height=viewport.clientHeight||r.height;
+  const iw=picture.naturalWidth||picture.width||1,ih=picture.naturalHeight||picture.height||1,fit=Math.min(width/iw,height/ih);
+  baseWidth=iw*fit;baseHeight=ih*fit;x=(width-baseWidth)/2;y=(height-baseHeight)/2;draw();
+ }
+ function zoom(value,anchor={x:width/2,y:height/2}){
+  if(!baseWidth||!baseHeight)reset();if(!baseWidth||!baseHeight)return;
+  const next=clamp(value,1,6),ax=(anchor.x-x)/scale,ay=(anchor.y-y)/scale;
+  x=anchor.x-ax*next;y=anchor.y-ay*next;scale=next;draw();
+ }
+ function rebase(){
+  const p=[...points.values()];
+  if(p.length>=2){const a=p[0],b=p[1],mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};gesture={kind:'pinch',distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),scale,anchorX:(mid.x-x)/scale,anchorY:(mid.y-y)/scale};}
+  else if(p.length===1)gesture={kind:'drag',start:p[0],x,y};else gesture=null;
+ }
+ function move(){
+  const p=[...points.values()];if(!gesture)return false;
+  if(p.length>=2&&gesture.kind==='pinch'){
+   const a=p[0],b=p[1],next=clamp(gesture.scale*Math.hypot(a.x-b.x,a.y-b.y)/gesture.distance,1,6);
+   x=(a.x+b.x)/2-gesture.anchorX*next;y=(a.y+b.y)/2-gesture.anchorY*next;scale=next;draw();return true;
+  }
+  if(p.length===1&&gesture.kind==='drag'&&scale>1){x=gesture.x+p[0].x-gesture.start.x;y=gesture.y+p[0].y-gesture.start.y;draw();return true;}return false;
+ }
+ const handled=e=>{if(e.cancelable)e.preventDefault();e.stopPropagation();};
+ if(win.PointerEvent){
+  listen(viewport,'pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;points.set(e.pointerId,point(e));rebase();if(scale>1||points.size>=2){for(const id of points.keys())try{viewport.setPointerCapture?.(id);}catch{}handled(e);}},{passive:false});
+  listen(viewport,'pointermove',e=>{if(!points.has(e.pointerId))return;points.set(e.pointerId,point(e));if(move())handled(e);},{passive:false});
+  const end=e=>{if(!points.has(e.pointerId))return;points.delete(e.pointerId);rebase();try{viewport.releasePointerCapture?.(e.pointerId);}catch{}if(scale>1)handled(e);};
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])listen(viewport,type,end,{passive:false});
+ }else{
+  const sync=e=>{points.clear();for(const t of Array.from(e.touches||[]))points.set(t.identifier,point(t));};
+  listen(viewport,'touchstart',e=>{sync(e);rebase();if(points.size>=2||scale>1)handled(e);},{passive:false});
+  listen(viewport,'touchmove',e=>{sync(e);if(move())handled(e);},{passive:false});
+  for(const type of ['touchend','touchcancel'])listen(viewport,type,e=>{sync(e);rebase();if(scale>1)handled(e);},{passive:false});
+ }
+ listen(viewport,'dblclick',e=>{zoom(scale>1?1:2.5,point(e));handled(e);});
+ listen(viewport,'wheel',e=>{if(e.ctrlKey||e.metaKey){zoom(scale*Math.exp(-e.deltaY*.008),point(e));handled(e);}else if(scale>1){x-=e.deltaX;y-=e.deltaY;draw();handled(e);}},{passive:false});
+ listen(viewport,'keydown',e=>{
+  if(e.key==='+'||e.key==='=')zoom(scale+.5);else if(e.key==='-')zoom(scale-.5);else if(e.key==='0')reset();
+  else if(scale>1&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){x+=e.key==='ArrowLeft'?48:e.key==='ArrowRight'?-48:0;y+=e.key==='ArrowUp'?48:e.key==='ArrowDown'?-48:0;draw();}else return;handled(e);
+ });
+ listen(picture,'load',reset);listen(win,'resize',reset);
+ const observer=win.ResizeObserver?new win.ResizeObserver(reset):null;observer?.observe(viewport);
+ picture.draggable=false;viewport.tabIndex=0;reset();
+ return {reset,getState:()=>({scale,x,y,width,height,baseWidth,baseHeight}),destroy(){for(const remove of listeners)remove();observer?.disconnect();points.clear();}};
+}
+let brochureZoom=null;
+function openBrochureImage(src,alt,fallback){
+ const dialog=$('brochureDialog'),picture=$('brochureFullImage');picture.alt=alt;picture.onerror=fallback?()=>{picture.onerror=null;picture.src=fallback;}:null;picture.src=src;
+ if(!dialog.open)dialog.showModal();
+ if(!brochureZoom)brochureZoom=createPaperZoom($('brochureZoomViewport'),picture);
+ brochureZoom.reset();
+}
 const REAL_TOOL_EXAMPLE_ROOT='https://scimentra.github.io/assets/tool-examples/';
 function showSampleAssessment(card,imageData){
  if(!state.publicMode||!state.active||!card||!/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(imageData||''))return false;
@@ -228,7 +296,7 @@ function showSampleAssessment(card,imageData){
  const wrapper=el('li','tool-example'),img=el('img','tool-example-image');
  img.alt='IIT-NEET Foundation Sample Chapter Assessment — '+card.chapter;img.decoding='async';img.src=imageData;
  const open=el('button','demo-btn','Enlarge sample paper');open.type='button';
- function enlarge(){const popup=$('brochureDialog'),picture=$('brochureFullImage');picture.alt=img.alt;picture.onerror=null;picture.src=imageData;if(!popup.open)popup.showModal();}
+ function enlarge(){openBrochureImage(imageData,img.alt);}
  open.onclick=img.onclick=enlarge;wrapper.append(img,open);list.replaceChildren(wrapper);
  $('teachingCardLabel').textContent='IIT-NEET Foundation Sample Chapter Assessment';
  $('teachingCardSource').textContent='20 marks · One-page demonstration copy · Tap to enlarge. Official assessment tests are supplied only to school management.';
@@ -251,7 +319,7 @@ function showToolExamples(tool,examples){
   img.alt=e.caption;img.decoding='async';img.src=e.animated?full:e.imageData;
   img.onerror=()=>{img.onerror=null;img.src=e.imageData;};
   const open=el('button','demo-btn','Enlarge example');open.type='button';
-  function enlarge(){const popup=$('brochureDialog'),picture=$('brochureFullImage');picture.alt=e.caption;picture.onerror=()=>{picture.onerror=null;picture.src=e.imageData;};picture.src=full;if(!popup.open)popup.showModal();}
+  function enlarge(){openBrochureImage(full,e.caption,e.imageData);}
   open.onclick=img.onclick=enlarge;
   card.append(img,el('div','tool-example-caption',e.caption),el('span','tool-example-type',e.type),open);gallery.append(card);
  }
@@ -414,7 +482,7 @@ function showBrochurePanel(card,imageData,preserveTeam=false){
  if(img){const open=el('button','demo-btn brochure-enlarge',card.details?'Enlarge Photo':'View Full Page');open.type='button';
  const problem=el('p','brochure-load-error','The image could not load. Please ask Ariv to show it again.');problem.hidden=true;
  img.onerror=()=>{img.hidden=true;open.disabled=true;problem.hidden=false;};
- open.onclick=()=>{const dialog=$('brochureDialog');const picture=$('brochureFullImage');picture.onerror=null;picture.src=img.src;picture.alt=img.alt;if(!dialog.open)dialog.showModal();};panel.append(problem,open);}
+ open.onclick=()=>openBrochureImage(img.src,img.alt);panel.append(problem,open);}
  if(preserveTeam&&teamTour?.automatic){
   panel.append(el('div','demo-counter team-progress',teamTour.index===0?'Team overview':('Profile '+teamTour.index+' of '+(teamTour.cards.length-1))));
  }else if(preserveTeam&&teamTour){
