@@ -98,7 +98,7 @@ test('the internal Ariv chat receives authorised textbook context and keeps stud
  let opened,launches=0;const source={mode:'textbook',missing:[],references:[{scope,title:'Selected book section',text}]};
  const b=browser(async()=>Response.json(source),{SciMentraArivTools:{isEmbedded:()=>true,isChatEnabled:()=>true,openChat:input=>{opened=input;return true;},toolLaunched:()=>launches++}});
  await b.SciMentraTextbookTools.openChatGPT('Give only one hint. Never reveal the answer.',{context:scope,subtopics:[scope.subtopic],role:'student',title:'Worksheet hint',toolId:'worksheet-student'});
- assert.equal(opened.role,'student');assert.equal(opened.hintOnly,true);assert.equal(opened.title,'Worksheet hint');assert.equal(opened.context.chapter,scope.chapter);assert.ok(opened.prompt.includes(text));assert.match(opened.prompt,/Give only one hint/);assert.doesNotMatch(opened.prompt,/reader-google-token/);assert.equal(launches,0);assert.equal(b.location.href,undefined);
+ assert.equal(opened.role,'student');assert.equal(opened.hintOnly,true);assert.equal(opened.title,'Worksheet hint');assert.equal(opened.toolId,'worksheet-student');assert.equal(opened.context.chapter,scope.chapter);assert.ok(opened.prompt.includes(text));assert.match(opened.prompt,/Give only one hint/);assert.doesNotMatch(opened.prompt,/reader-google-token/);assert.equal(launches,0);assert.equal(b.location.href,undefined);
 });
 
 test('oversized ChatGPT links preserve instructions and material for every matching subtopic',async()=>{

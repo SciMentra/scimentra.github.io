@@ -231,7 +231,7 @@
     const source=await loadSource(options);
     if(embedded&&global.SciMentraArivTools?.isChatEnabled?.()){
       const prepared=prompt+sourcePrompt(source);
-      global.SciMentraArivTools.openChat({prompt:prepared,context:options.context||scopeFromURL(),title:options.title||'SciMentra tool',role:options.role||'teacher',hintOnly:options.hintOnly===true||['practice-me','worksheet-student'].includes(options.toolId)});
+      global.SciMentraArivTools.openChat({prompt:prepared,context:options.context||scopeFromURL(),title:options.title||'SciMentra tool',toolId:options.toolId||'',role:options.role||'teacher',hintOnly:options.hintOnly===true||['practice-me','worksheet-student'].includes(options.toolId)});
       try{if(options.targetWindow&&!options.targetWindow.closed&&options.targetWindow.location.href==='about:blank')options.targetWindow.close();}catch(_){}
       return;
     }
