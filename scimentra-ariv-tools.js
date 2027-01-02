@@ -141,7 +141,7 @@
         workspace=el(doc,'section','sm-ariv-workspace');workspace.id='sm-ariv-workspace';workspace.setAttribute('aria-label','SciMentra live tools');workspace.hidden=true;
         frame=el(doc,'iframe');frame.title='SciMentra live tools';frame.setAttribute('allow','microphone; fullscreen');frame.referrerPolicy='strict-origin-when-cross-origin';
         floating=el(doc,'button','sm-ariv-float');floating.type='button';floating.setAttribute('aria-label','Return to Ariv');floating.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>Ariv<small>Return to conversation</small></span>';floating.onclick=returnToAriv;
-        fallback=el(doc,'div','sm-ariv-fallback');fallback.hidden=true;fallback.append(el(doc,'div','','This browser could not display the tools here.'));const outside=el(doc,'a','','Open tools in a new tab');outside.target='_blank';outside.rel='noopener noreferrer';outside.addEventListener('click',()=>signal('ariv-tools-opening'));fallback.append(outside);
+        fallback=el(doc,'div','sm-ariv-fallback');fallback.hidden=true;fallback.append(el(doc,'div','','This browser could not display the tools here.'));const outside=el(doc,'a','','Open tools in a new tab');outside.target='_blank';outside.rel='noopener noreferrer';outside.addEventListener('click',()=>{win.SciMentraArivCallWindow?.request();signal('ariv-tools-opening');});fallback.append(outside);
         workspace.append(frame,fallback,floating);doc.body.append(workspace);
       }
       const url=new URL(link.href);url.searchParams.set('arivEmbedded','1');url.searchParams.set('arivParentOrigin',win.location.origin);
@@ -156,6 +156,7 @@
       if(!frame||event.origin!==base.slice(0,-1)||event.source!==frame.contentWindow||event.data?.channel!==channel)return;
       if(event.data.type==='ariv-tools-ready'){win.clearTimeout(readyTimer);fallback.hidden=true;}
       if(event.data.type==='ariv-tools-return')returnToAriv();
+      if(event.data.type==='ariv-call-window-request')win.SciMentraArivCallWindow?.request();
       if(event.data.type==='ariv-tool-launched'){signal('ariv-tools-opening');returnToAriv();}
     });
     win.addEventListener('ariv-voice-state',event=>{if(floating)floating.querySelector('small').textContent=event.detail?.connected?(event.detail.muted?'Microphone muted':'Listening'):event.detail?.connecting?'Connecting…':'Return to conversation';});
@@ -172,19 +173,25 @@
         const rows=data.chapters.filter(r=>typeof r.chapter==='string'&&r.chapter.trim()&&Array.isArray(r.subtopics)&&r.subtopics.length&&r.subtopics.every(t=>typeof t==='string'&&t.trim()&&t.length<=240));
         const norm=x=>String(x).toLowerCase().replace(/inroduction/g,'introduction').replace(/[^a-z0-9]/g,'');const row=input.chapter?rows.find(r=>norm(r.chapter)===norm(input.chapter)):rows[0];if(!row)throw Error('The requested chapter is not available for this book. Ask the caller to choose an available chapter.');
         const scope=manualScope(selected.className,selected.subject,row.chapter,row.subtopics.join('\n')),url=new URL(toolPageUrl(role,scope));url.searchParams.set('arivReturnWindow',parentName());
-        link.href=url.href;link.textContent='Open '+titles[role];link.hidden=false;message.textContent='';box.scrollIntoView?.({behavior:'smooth',block:'center'});return {displayed:true,requiresTap:true,role,className:selected.className,subject:selected.subject,chapter:row.chapter,message:'The live '+titles[role]+' button is ready. Ask the caller to tap it. Ariv stays in this screen with a floating microphone button. Tap Ariv to return to this conversation. A separate ChatGPT app can suspend browser audio; never promise otherwise.'};
+        link.href=url.href;link.textContent='Open '+titles[role];link.hidden=false;message.textContent='';box.scrollIntoView?.({behavior:'smooth',block:'center'});return {displayed:true,requiresTap:true,role,className:selected.className,subject:selected.subject,chapter:row.chapter,message:'The live '+titles[role]+' button is ready. Ask the caller to tap it. Ariv stays in this screen with a floating microphone button. Tap Ariv to return to this conversation. Float Ariv can pin the same call in a real picture-in-picture window in supported browsers. If this in-app browser cannot do that, use Open in Chrome. Do not promise microphone access if the phone blocks it.'};
       }catch(error){if(own!==version)return {cancelled:true};message.textContent=error.message||'The tools page could not open. Please ask Ariv to try again.';return {error:message.textContent};}
     }
     link.addEventListener('click',event=>{event.preventDefault();showWorkspace();});
-    return {open,show:role=>open({role}),observe(){},get current(){return current;},get visible(){return viewOpen;},recent:()=>Date.now()-lastCategoryAt<5000};
+    return {open,returnToAriv,show:role=>open({role}),observe(){},get current(){return current;},get visible(){return viewOpen;},recent:()=>Date.now()-lastCategoryAt<5000};
   }
   let menuInstance=null,menuDocument=null;
   let entryWindow=null,entryBridge=null;
   function reserveExternal(){
     if(!entryBridge)return null;
+    requestCallWindow();
     const opened=entryWindow.open('about:blank','_blank');
     if(!opened)return null;
     opened.opener=null;return opened;
+  }
+  function requestCallWindow(){
+    if(!entryBridge)return;
+    try{if(entryWindow.parent.SciMentraArivCallWindow){entryWindow.parent.SciMentraArivCallWindow.request();return;}}catch{}
+    entryWindow.parent.postMessage({type:'ariv-call-window-request',channel:entryBridge.channel},entryBridge.origin);
   }
   function toolLaunched(){if(entryBridge)entryWindow.parent.postMessage({type:'ariv-tool-launched',channel:entryBridge.channel},entryBridge.origin);}
   function installBridge(doc,win){
@@ -246,8 +253,9 @@
     if(!worksheet && focusRequested()) observer.disconnect();
   }
   return {catalog,titles,classes,subjects,selection,toolPageUrl,normalizeScope,scopeFromLink,manualScope,findTool,toolUrl,categoryFromSpeech,installEntry,installMenu:setupMenu,
-    installBridge,reserveExternal,toolLaunched,isEmbedded:()=>Boolean(entryBridge),
+    installBridge,reserveExternal,toolLaunched,requestCallWindow,isEmbedded:()=>Boolean(entryBridge),
     open:input=>menuInstance?.open(input)||Promise.resolve({error:"The live tools panel is unavailable."}),
+    returnToConversation:()=>menuInstance?.returnToAriv(),
     isBrowsing:()=>Boolean(menuInstance?.current),
     observe:text=>menuInstance?.observe(text),
     recentCategoryRequest:()=>Boolean(menuInstance?.recent())};

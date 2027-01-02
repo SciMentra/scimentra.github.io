@@ -238,7 +238,7 @@
         const launch=document.createElement('a');launch.textContent='Open in ChatGPT';launch.href=url;launch.target='_blank';launch.rel='noopener noreferrer';launch.className='sc-textbook-primary';launch.style.cssText='display:block;text-align:center;text-decoration:none;box-sizing:border-box';
         const cancel=document.createElement('button');cancel.type='button';cancel.className='sc-textbook-return';cancel.textContent='Back to tools';
         const dismiss=()=>{dialog.close();dialog.remove();reject(Object.assign(Error('Tool opening cancelled.'),{cancelled:true}));};cancel.onclick=dismiss;dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
-        launch.addEventListener('click',()=>{global.SciMentraArivTools.toolLaunched();setTimeout(()=>{dialog.close();dialog.remove();resolve();},0);});
+        launch.addEventListener('click',()=>{global.SciMentraArivTools.requestCallWindow?.();global.SciMentraArivTools.toolLaunched();setTimeout(()=>{dialog.close();dialog.remove();resolve();},0);});
         dialog.append(heading,note,launch,cancel);document.body.append(dialog);dialog.showModal();
       });
     }

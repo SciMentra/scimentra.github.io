@@ -111,6 +111,6 @@ test('embedded portals keep normal role access and send only channel-bound UI me
  window.location={pathname:'/scimentra-teacher-ai-tools.html',search:new URL(api.toolPageUrl('teacher',scope)).search+'&arivEmbedded=1&arivParentOrigin=https%3A%2F%2Fscimentra.github.io&arivChannel='+channel};window.history={state:null};window.parent={postMessage:(message,origin)=>messages.push({message,origin})};window.open=()=>opened;let roles=0;document.getElementById('role-teacher-btn').click=()=>roles++;
  const previous=global.MutationObserver;global.MutationObserver=class{observe(){}disconnect(){}};try{
   api.installEntry(document,window);assert.equal(roles,1);assert.equal(api.isEmbedded(),true);assert.equal(document.getElementById('sm-ariv-return'),null);assert.deepEqual(messages[0],{message:{type:'ariv-tools-ready',channel},origin:'https://scimentra.github.io'});
-  assert.equal(api.reserveExternal(),opened);assert.equal(opened.opener,null);api.toolLaunched();assert.equal(messages[1].message.type,'ariv-tool-launched');assert.deepEqual(Object.keys(messages[1].message).sort(),['channel','type']);window.open=()=>null;assert.equal(api.reserveExternal(),null);
+  assert.equal(api.reserveExternal(),opened);assert.equal(opened.opener,null);api.toolLaunched();assert.equal(messages[1].message.type,'ariv-call-window-request');assert.equal(messages[2].message.type,'ariv-tool-launched');assert.deepEqual(Object.keys(messages[2].message).sort(),['channel','type']);window.open=()=>null;assert.equal(api.reserveExternal(),null);
  }finally{global.MutationObserver=previous;}
 });

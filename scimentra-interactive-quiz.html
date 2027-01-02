@@ -786,10 +786,10 @@ INTERACTIVE QUIZ REQUIREMENTS:
       createQuizBtn.disabled = false;
     }
   });
-  promptPreview.querySelector('a').addEventListener('click',()=>window.SciMentraArivTools?.toolLaunched());
+  promptPreview.querySelector('a').addEventListener('click',()=>{window.SciMentraArivTools?.requestCallWindow?.();window.SciMentraArivTools?.toolLaunched();});
 
   updateTotal();
 </script>
-<script src="scimentra-ariv-tools.js?v=20270102-floating-tools" data-mode="bridge" defer></script></body>
+<script src="scimentra-ariv-tools.js?v=20270102-call-window" data-mode="bridge" defer></script></body>
 </html>
 
