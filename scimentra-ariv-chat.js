@@ -1,6 +1,14 @@
 /* A same-page OpenAI chat. Voice owns its microphone and is never restarted here. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root?.document)root.SciMentraArivChat=api.install(root.document,root);})(typeof window==='undefined'?null:window,function(){
  'use strict';
+ const MAX_REPLY=180000,MAX_INPUT=400000;
+ function requestHistory(session,initial){
+  if(initial)return [];
+  const history=session.messages.slice();let length=session.prompt.length+history.reduce((n,m)=>n+m.content.length,0);
+  // Keep the authorised source and latest question; omit only older complete pairs.
+  while(length>MAX_INPUT&&history.length>1){length-=history[0].content.length+history[1].content.length;history.splice(0,2);}
+  return history;
+ }
  const make=(doc,tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  function inline(doc,node,text){
   const parts=String(text).split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
@@ -65,7 +73,8 @@ html.sm-ariv-chat-open{overflow:hidden}.sm-chat{position:fixed;inset:0;z-index:1
   }
   function context(input={}){
    const scope=input.context||{},topic=[scope.className,scope.subject,scope.chapter].filter(x=>typeof x==='string').join(' · ').slice(0,700);
-   return {title:String(input.title||'Ariv chat').slice(0,100),topic,prompt:String(input.prompt||'Help the user with SciMentra Foundation subjects and tools. Ask the class and subject when needed.'),role:input.role==='student'?'student':'teacher',hintOnly:input.hintOnly===true,messages:[],initial:Boolean(input.prompt),failed:false};
+   const toolId=String(input.toolId||({'Board Work Generator':'board-work','Board Work':'board-work'})[input.title]||'').slice(0,100);
+   return {title:String(input.title||'Ariv chat').slice(0,100),topic,prompt:String(input.prompt||'Help the user with SciMentra Foundation subjects and tools. Ask the class and subject when needed.'),role:input.role==='student'?'student':'teacher',hintOnly:input.hintOnly===true,toolId,messages:[],initial:Boolean(input.prompt),failed:false};
   }
   async function openTool(details){
    if(!details||typeof details.prompt!=='string'||!details.prompt.trim()||details.prompt.length>80000)throw Error('Select fewer subtopics to open this tool in Ariv.');
@@ -88,14 +97,15 @@ html.sm-ariv-chat-open{overflow:hidden}.sm-chat{position:fixed;inset:0;z-index:1
    if(!session.messages.length)feed.replaceChildren();session.messages.push({role:'user',content:text});bubble('user',text);input.value='';const answer=bubble('assistant','Preparing your reply…');busy(true);setNotice('Preparing reply…');scroll();signal('ariv-chat-activity',{});
    let output='',done=false;
    try{
-    const requestId=win.crypto.randomUUID();const response=await config.request({requestId,prompt:session.prompt,messages:initial?[]:session.messages,role:session.role,hintOnly:session.hintOnly},run.signal);
+    const requestId=win.crypto.randomUUID();const response=await config.request({requestId,prompt:session.prompt,messages:requestHistory(session,initial),role:session.role,hintOnly:session.hintOnly,toolId:session.toolId},run.signal);
     if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||'Chat could not prepare a reply.');}
     if(!response.body)throw Error('Chat did not return a reply.');
     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     function event(block){
      const data=block.split('\n').filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trimStart()).join('\n');if(!data)return;const item=JSON.parse(data);
-     if(item.type==='delta'&&typeof item.text==='string'){output+=item.text;if(output.length>40000)throw Error('Reply too long');if(mine===version){answer.textContent=output;scroll();}}
-     if(item.type==='done'){done=true;if(mine===version)setNotice(item.incomplete?'Reply reached its length limit. Ask to continue.':'Powered by OpenAI · Conversation stays in this tab.');}
+     if(item.type==='delta'&&typeof item.text==='string'){output+=item.text;if(output.length>MAX_REPLY)throw Error('Reply too long');if(mine===version){answer.textContent=output;scroll();}}
+     if(item.type==='status'&&item.message==='Continuing your lesson…'&&mine===version)setNotice(item.message);
+     if(item.type==='done'){done=true;if(mine===version)setNotice(item.incomplete?(item.reason==='usage_limit'?'The reply is saved here. This conversation’s usage limit has been reached.':item.reason==='length'||item.reason==='no_progress'?'This reply is very long. Ask for the remaining section or choose fewer subtopics.':'The reply ended before it was complete. You can ask about the part shown.'):'Powered by OpenAI · Conversation stays in this tab.');}
      if(item.type==='error')throw Error(item.message||'The reply was interrupted.');
     }
     try{for(;;){const chunk=await reader.read();buffer+=decoder.decode(chunk.value||new Uint8Array(),{stream:!chunk.done});let end;while((end=buffer.indexOf('\n\n'))!==-1){event(buffer.slice(0,end));buffer=buffer.slice(end+2);}if(chunk.done)break;}if(buffer.trim())event(buffer);}finally{await reader.cancel().catch(()=>{});}

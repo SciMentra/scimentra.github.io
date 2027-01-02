@@ -49,3 +49,34 @@ test('Send prepares a waiting tool after connection becomes ready, with no text 
  f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();await f.finish();assert.equal(f.calls,1);assert.deepEqual(f.requests[0].messages,[]);assert.equal(f.requests[0].prompt,'Prepare only the selected textbook board work.');assert.equal(f.micStarts,0);
  const generic=fixture();await generic.api.open();generic.document.querySelector('form').dispatchEvent(new generic.window.Event('submit',{cancelable:true}));await tick();assert.equal(generic.calls,0);
 });
+
+test('automatic continuation updates one assistant bubble without another user message or microphone',async()=>{
+ let finishStream;const f=fixture({request:()=>new Response(new ReadableStream({start(c){
+  c.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'delta',text:'First section.'})+'\n\n'+'data: '+JSON.stringify({type:'status',message:'Continuing your lesson…'})+'\n\n'));
+  finishStream=()=>{c.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'delta',text:'\n\nFinal section.'})+'\n\n'+'data: '+JSON.stringify({type:'done',incomplete:false})+'\n\n'));c.close();};
+ }}))});
+ await f.api.openTool({prompt:'Use the selected book section only.',title:'Board Work Generator',toolId:'board-work'});await tick();
+ assert.equal(f.calls,1);assert.equal(f.requests[0].toolId,'board-work');assert.equal(f.document.querySelectorAll('.sm-chat-assistant').length,1);assert.match(f.document.querySelector('.sm-chat-status').textContent,/Continuing your lesson/);
+ finishStream();await f.finish();assert.equal(f.calls,1);assert.equal(f.document.querySelectorAll('.sm-chat-user').length,1);assert.equal(f.document.querySelectorAll('.sm-chat-assistant').length,1);assert.match(f.document.querySelector('.sm-chat-assistant').textContent,/First section.*Final section/s);assert.doesNotMatch(f.document.querySelector('.sm-chat-status').textContent,/Continue|limit/);assert.equal(f.micStarts,0);
+ f.document.querySelector('textarea').value='Explain the last section.';f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();finishStream();await f.finish();
+ assert.equal(f.requests[1].messages.at(-2).content,'First section.\n\nFinal section.');assert.equal(f.requests[1].toolId,'board-work');
+});
+test('long replies render and remain in follow-up history beyond the old 40k limit',async()=>{
+ const long='A complete board explanation. '.repeat(2000);const f=fixture({request:async()=>new Response('data: '+JSON.stringify({type:'delta',text:long})+'\n\n'+'data: '+JSON.stringify({type:'done'})+'\n\n')});
+ await f.api.openTool({prompt:'Selected textbook source.',title:'Board Work',toolId:'board-work'});await f.finish();assert.equal(f.document.querySelectorAll('.sm-chat-copy').length,1);assert.ok(f.document.querySelector('.sm-chat-assistant').textContent.length>40000);
+ f.document.querySelector('textarea').value='Explain the last rule.';f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();await f.finish();
+ assert.equal(f.requests[1].messages.at(-2).content,long);assert.equal(f.requests[1].prompt,'Selected textbook source.');assert.equal(f.micStarts,0);
+});
+test('API history omits only old complete pairs while keeping visible history, source, current question and hint rules',async()=>{
+ const source='Authorised source. '.repeat(3500),long='Detailed teaching response. '.repeat(6000);const f=fixture({request:async()=>new Response('data: '+JSON.stringify({type:'delta',text:long})+'\n\n'+'data: '+JSON.stringify({type:'done'})+'\n\n')});
+ await f.api.openTool({prompt:source,title:'Worksheet hint',toolId:'worksheet-student',role:'student',hintOnly:true});await f.finish();
+ for(const question of ['Older question','Latest question','Current question']){
+  f.document.querySelector('textarea').value=question;f.document.querySelector('form').dispatchEvent(new f.window.Event('submit',{cancelable:true}));await tick();await f.finish();
+ }
+ const last=f.requests.at(-1);assert.equal(last.prompt,source);assert.equal(last.toolId,'worksheet-student');assert.equal(last.hintOnly,true);assert.equal(last.role,'student');assert.equal(last.messages.at(-1).content,'Current question');
+ assert.ok(last.messages.length<7);assert.ok(last.prompt.length+last.messages.reduce((n,m)=>n+m.content.length,0)<=400000);assert.equal(last.messages.length%2,1);assert.equal(f.document.querySelectorAll('.sm-chat-user').length,4);assert.equal(f.document.querySelectorAll('.sm-chat-assistant').length,4);
+});
+test('a genuine usage stop is explained without asking the user to type Continue',async()=>{
+ const f=fixture({request:async()=>new Response('data: '+JSON.stringify({type:'delta',text:'Saved section.'})+'\n\n'+'data: '+JSON.stringify({type:'done',incomplete:true,reason:'usage_limit'})+'\n\n')});
+ await f.api.openTool({prompt:'Board work.',title:'Board Work'});await f.finish();assert.match(f.document.querySelector('.sm-chat-status').textContent,/usage limit/);assert.doesNotMatch(f.document.querySelector('.sm-chat-status').textContent,/Ask to continue/);assert.equal(f.calls,1);
+});
